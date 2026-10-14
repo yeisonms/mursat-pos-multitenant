@@ -6,6 +6,7 @@ import {
     DialogContent,
     DialogHeader,
     DialogTitle,
+    DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import type { Table } from "@/types/database";
@@ -58,7 +59,7 @@ export function MoveTableDialog({ open, onOpenChange, sourceTable }: MoveTableDi
             <DialogContent className="sm:max-w-md max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
                 <DialogHeader className="p-6 pb-4 border-b">
                     <DialogTitle className="text-xl">Trasladar Mesa {sourceTable?.name}</DialogTitle>
-                    <p className="text-sm text-muted-foreground mt-1">Selecciona una mesa disponible (color verde) para mover este pedido.</p>
+                    <DialogDescription className="text-sm text-muted-foreground mt-1">Selecciona una mesa disponible (color verde) para mover este pedido.</DialogDescription>
                 </DialogHeader>
 
                 <div className="flex-1 overflow-hidden flex flex-col bg-secondary/5">

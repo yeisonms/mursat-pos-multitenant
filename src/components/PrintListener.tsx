@@ -106,7 +106,47 @@ export default function PrintListener() {
         }
       });
 
+    // Polling fallback to guarantee printing even if Supabase Realtime websocket disconnects,
+    // drops packets, or if the publication was not enabled in PostgreSQL.
+    const pollPendingJobs = async () => {
+      try {
+        const { data: pendingJobs, error: fetchErr } = await supabase
+          .from("print_jobs")
+          .select("*")
+          .eq("status", "pending")
+          .order("created_at", { ascending: true })
+          .limit(5);
+
+        if (fetchErr || !pendingJobs || pendingJobs.length === 0) return;
+
+        for (const job of pendingJobs) {
+          const { data: claimData, error: claimError } = await supabase
+            .from("print_jobs")
+            .update({ status: "printed" })
+            .eq("id", job.id)
+            .eq("status", "pending")
+            .select("id")
+            .maybeSingle();
+
+          if (claimError || !claimData) continue;
+
+          console.log("🚨 [PrintListener:Poll] Procesando trabajo pendiente recuperado:", job.id);
+          try {
+            await executePrintJob(job.payload as PrintComandaOptions);
+          } catch (err) {
+            console.error("❌ Error procesando trabajo pendiente:", err);
+          }
+        }
+      } catch (e) {
+        // Silent catch for background poll
+      }
+    };
+
+    pollPendingJobs();
+    const pollInterval = setInterval(pollPendingJobs, 4000);
+
     return () => {
+      clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
   }, [isMobile, isPrintModeEnabled]);

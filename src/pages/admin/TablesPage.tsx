@@ -16,6 +16,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAreas, useCreateArea, useTablesByArea, useUpsertTable, useDeleteTable } from "@/hooks/useTables";
@@ -317,6 +318,7 @@ export default function TablesPage() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Nueva Sala</DialogTitle>
+            <DialogDescription className="sr-only">Ingresa el nombre para crear una nueva sala o zona de mesas</DialogDescription>
           </DialogHeader>
           <div>
             <Label>Nombre</Label>

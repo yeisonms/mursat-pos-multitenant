@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useSearchCustomers, useCreateCustomer } from "@/hooks/useCustomers";
 import { cn } from "@/lib/utils";
 import type { Customer } from "@/types/database";
@@ -143,6 +143,7 @@ export function CustomerCombobox({ value, onChange }: Props) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Nuevo Cliente</DialogTitle>
+            <DialogDescription className="sr-only">Formulario para registrar un nuevo cliente</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">

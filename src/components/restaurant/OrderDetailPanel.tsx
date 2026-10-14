@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -341,6 +342,7 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
         <DialogContent className="sm:max-w-sm rounded-2xl border-0 shadow-premium">
           <DialogHeader>
             <DialogTitle className="text-center text-xl font-bold tracking-tight mb-2">Editar Cliente</DialogTitle>
+            <DialogDescription className="sr-only">Modifica el nombre del cliente asociado a esta orden</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 mb-2">
             <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">Nombre del Cliente</Label>
@@ -369,8 +371,10 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
             <DialogTitle className="text-center text-xl font-bold tracking-tight mb-2">
               Cancelar Producto
             </DialogTitle>
+            <DialogDescription className="text-sm text-center text-muted-foreground mb-4">
+              ¿Estás seguro de que deseas cancelar este producto de la orden?
+            </DialogDescription>
           </DialogHeader>
-          <p className="text-sm text-center text-muted-foreground mb-4">¿Estás seguro de que deseas cancelar este producto de la orden?</p>
           <div className="space-y-2 mb-4">
             <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">Motivo de Cancelación</Label>
             <Textarea

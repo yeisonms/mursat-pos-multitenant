@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
 import { useCart } from "@/contexts/CartContext";
 import type { Product, SelectedModifier, ModifierOption } from "@/types/database";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Minus, Plus } from "lucide-react";
@@ -104,7 +104,11 @@ export default function ProductDetailModal({ product, onClose }: Props) {
               <DialogTitle className="text-lg">{product.name}</DialogTitle>
               <span className="text-primary font-bold">{formatPrice(product.price)}</span>
             </div>
-            {product.description && <p className="text-sm text-muted-foreground mt-1">{product.description}</p>}
+            {product.description ? (
+              <DialogDescription className="text-sm text-muted-foreground mt-1">{product.description}</DialogDescription>
+            ) : (
+              <DialogDescription className="sr-only">Detalles y opciones del producto</DialogDescription>
+            )}
           </DialogHeader>
 
           {/* Quantity */}

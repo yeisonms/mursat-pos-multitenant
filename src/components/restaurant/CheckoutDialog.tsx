@@ -263,7 +263,11 @@ export function CheckoutDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
+          {subtitle ? (
+            <DialogDescription>{subtitle}</DialogDescription>
+          ) : (
+            <DialogDescription className="sr-only">Detalles y confirmación de pago</DialogDescription>
+          )}
         </DialogHeader>
         {checkoutContent}
         <DialogFooter>

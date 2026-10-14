@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
@@ -289,6 +290,7 @@ export default function ModifiersPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editingGroup ? "Editar grupo" : "Nuevo grupo modificador"}</DialogTitle>
+            <DialogDescription className="sr-only">Configura las opciones y límites del grupo modificador</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div>
@@ -336,6 +338,7 @@ export default function ModifiersPage() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Nueva opción</DialogTitle>
+            <DialogDescription className="sr-only">Agrega una opción de modificador y su precio extra</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div>

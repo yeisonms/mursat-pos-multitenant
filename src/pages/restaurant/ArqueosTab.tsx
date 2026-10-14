@@ -7,7 +7,7 @@ import { CalendarIcon, Loader2, Printer, Trash2, ArrowLeft } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -180,9 +180,10 @@ export default function ArqueosTab() {
         {/* Dialog Nuevo Arqueo */}
         <Dialog open={showOpenDialog} onOpenChange={setShowOpenDialog}>
           <DialogContent className="sm:max-w-[480px] p-0 overflow-hidden">
-            <div className="bg-amber-500 px-4 py-2">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-white">Nuevo Arqueo de Caja</h2>
-            </div>
+            <DialogHeader className="bg-amber-500 px-4 py-2 text-left">
+              <DialogTitle className="text-sm font-bold uppercase tracking-wide text-white">Nuevo Arqueo de Caja</DialogTitle>
+              <DialogDescription className="sr-only">Formulario para iniciar un nuevo arqueo de caja</DialogDescription>
+            </DialogHeader>
             <div className="p-4 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                 <label className="text-xs font-semibold sm:font-normal text-muted-foreground w-full sm:w-28 shrink-0">Hora de apertura *</label>
@@ -215,9 +216,10 @@ export default function ArqueosTab() {
         {/* Dialog Cerrar Arqueo */}
         <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
           <DialogContent className="sm:max-w-[480px] p-0 overflow-hidden">
-            <div className="bg-red-500 px-4 py-2">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-white">Cerrar Arqueo de Caja</h2>
-            </div>
+            <DialogHeader className="bg-red-500 px-4 py-2 text-left">
+              <DialogTitle className="text-sm font-bold uppercase tracking-wide text-white">Cerrar Arqueo de Caja</DialogTitle>
+              <DialogDescription className="sr-only">Formulario para cerrar el arqueo de caja actual</DialogDescription>
+            </DialogHeader>
             <div className="p-4 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                 <label className="text-xs font-semibold sm:font-normal text-muted-foreground w-full sm:w-28 shrink-0">Hora de cierre *</label>

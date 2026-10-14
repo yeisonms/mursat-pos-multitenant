@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
@@ -647,6 +648,7 @@ export default function TablesMapPage() {
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
               <DialogTitle>Abrir Mesa {dialogTable?.name}</DialogTitle>
+              <DialogDescription className="sr-only">Formulario para ingresar comensales y abrir la mesa</DialogDescription>
             </DialogHeader>
             {openTableForm}
             <DialogFooter>{openTableButton}</DialogFooter>

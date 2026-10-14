@@ -223,7 +223,10 @@ async function sendViaHTTP(payload: Uint8Array, ip: string, port: number): Promi
 export async function printComanda(opts: PrintComandaOptions): Promise<void> {
   try {
     // Send to Supabase to be picked up by the desktop listener
-    const { error } = await supabase.from('print_jobs').insert({ payload: opts as any });
+    const { error } = await supabase.from('print_jobs').insert({ 
+      payload: opts as any,
+      status: 'pending'
+    });
     if (error) throw error;
     console.log("✅ Trabajo de impresión enviado a la nube");
   } catch (err) {
@@ -250,27 +253,24 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
   //    This is more reliable than trusting whatever was stored in the print_jobs payload,
   //    which can have null category_ids if the products query was slow/incomplete at order time.
   const productIds = [...new Set(items.map((i) => i.product_id).filter(Boolean))];
-  if (productIds.length === 0) {
-    console.warn("⚠️ printComanda: Ningún item tiene product_id válido");
-    return;
+
+  let prodCategoryMap = new Map<string, string>();
+  if (productIds.length > 0) {
+    const { data: productRows, error: prodErr } = await supabase
+      .from("products")
+      .select("id, category_id")
+      .in("id", productIds);
+
+    if (prodErr) {
+      console.error("❌ Error consultando products:", prodErr);
+    } else if (productRows) {
+      prodCategoryMap = new Map<string, string>(
+        productRows
+          .filter((p) => p.category_id)
+          .map((p) => [p.id, p.category_id as string])
+      );
+    }
   }
-
-  const { data: productRows, error: prodErr } = await supabase
-    .from("products")
-    .select("id, category_id")
-    .in("id", productIds);
-
-  if (prodErr) {
-    console.error("❌ Error consultando products:", prodErr);
-    return;
-  }
-
-  // Build a fresh category map from live DB data
-  const prodCategoryMap = new Map<string, string>(
-    (productRows || [])
-      .filter((p) => p.category_id)
-      .map((p) => [p.id, p.category_id as string])
-  );
 
   // Enrich items with the freshly resolved category_id
   const enrichedItems = items.map((item) => ({
@@ -278,49 +278,46 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
     category_id: prodCategoryMap.get(item.product_id) ?? item.category_id,
   }));
 
-  const categoryIds = [...new Set(enrichedItems.map((i) => i.category_id).filter(Boolean))] as string[];
-  if (categoryIds.length === 0) {
-    console.warn("⚠️ printComanda: Ningún item tiene category_id. Verifica que los productos tengan categoría asignada.");
-    toast.warning("Sin categorías en los productos", { description: "Los productos del pedido no tienen categoría. Asigna una categoría para habilitar la impresión." });
+  // Fetch all available printers first
+  const { data: allPrinters, error: pErr } = await supabase
+    .from("printers")
+    .select("id, name, ip_address, port");
+
+  if (pErr) {
+    console.error("❌ Error consultando printers:", pErr);
+    return;
+  }
+
+  if (!allPrinters || allPrinters.length === 0) {
+    console.warn("⚠️ printComanda: No hay impresoras registradas en la base de datos.");
+    toast.error("Sin impresoras configuradas", { description: "Registra al menos una impresora en Ajustes → Impresoras." });
     return;
   }
 
   // 2. Get category -> printer mappings
-  const { data: mappings, error: mapErr } = await supabase
-    .from("category_printers")
-    .select("category_id, printer_id")
-    .in("category_id", categoryIds);
-  if (mapErr) { console.error("❌ Error consultando category_printers:", mapErr); return; }
-  if (!mappings || mappings.length === 0) {
-    console.warn("⚠️ printComanda: No hay impresoras asignadas a las categorías:", categoryIds);
-    toast.warning("Sin impresoras asignadas", { description: "Las categorías de estos productos no tienen impresoras configuradas." });
-    return;
-  }
-
-  // 3. Get printer details
-  const printerIds = [...new Set(mappings.map((m) => m.printer_id))];
-  const { data: printers, error: pErr } = await supabase
-    .from("printers")
-    .select("id, name, ip_address, port")
-    .in("id", printerIds);
-  if (pErr) { console.error("❌ Error consultando printers:", pErr); return; }
-  if (!printers || printers.length === 0) {
-    console.warn("⚠️ printComanda: No se encontraron impresoras para IDs:", printerIds);
-    return;
-  }
-  console.log("🖨️ printComanda: Impresoras encontradas:", printers.map(p => `${p.name} (${p.ip_address}:${p.port})`));
-
-  // Build a map: category_id -> printer_ids
+  const categoryIds = [...new Set(enrichedItems.map((i) => i.category_id).filter(Boolean))] as string[];
   const catToPrinters = new Map<string, string[]>();
-  for (const m of mappings) {
-    const arr = catToPrinters.get(m.category_id) || [];
-    arr.push(m.printer_id);
-    catToPrinters.set(m.category_id, arr);
+
+  if (categoryIds.length > 0) {
+    const { data: mappings, error: mapErr } = await supabase
+      .from("category_printers")
+      .select("category_id, printer_id")
+      .in("category_id", categoryIds);
+
+    if (mapErr) {
+      console.error("❌ Error consultando category_printers:", mapErr);
+    } else if (mappings) {
+      for (const m of mappings) {
+        const arr = catToPrinters.get(m.category_id) || [];
+        arr.push(m.printer_id);
+        catToPrinters.set(m.category_id, arr);
+      }
+    }
   }
 
   // Build printer groups
   const printerMap = new Map<string, PrinterTarget>();
-  for (const p of printers) {
+  for (const p of allPrinters) {
     if (!p.ip_address) continue;
     printerMap.set(p.id, {
       printer_id: p.id,
@@ -331,20 +328,37 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
     });
   }
 
-  // Assign items to printers
-  for (const item of items) {
-    if (!item.category_id) continue;
-    const pIds = catToPrinters.get(item.category_id) || [];
-    for (const pid of pIds) {
-      const target = printerMap.get(pid);
-      if (target) {
-        target.items.push(item);
+  // Identify a default printer if an item has no specific printer assigned
+  const defaultPrinter = allPrinters.find((p) => p.name.toLowerCase().includes("cocina") && p.ip_address)
+    || allPrinters.find((p) => p.ip_address);
+  const defaultTarget = defaultPrinter ? printerMap.get(defaultPrinter.id) : undefined;
+
+  // 3. Assign items to printers using enrichedItems
+  for (const item of enrichedItems) {
+    const pIds = (item.category_id && catToPrinters.get(item.category_id)) || [];
+    if (pIds.length > 0) {
+      for (const pid of pIds) {
+        const target = printerMap.get(pid);
+        if (target) {
+          target.items.push(item);
+        }
       }
+    } else if (defaultTarget) {
+      // Fallback: If no printer assigned to this category, route to default printer
+      defaultTarget.items.push(item);
     }
   }
 
-  // 4. Send to each printer
+  // 4. Send to each printer that has items assigned
   const targets = [...printerMap.values()].filter((t) => t.items.length > 0);
+
+  if (targets.length === 0) {
+    console.warn("⚠️ printComanda: Ningún item fue asignado a impresoras con IP válida");
+    return;
+  }
+
+  console.log(`🖨️ [executePrintJob] Enviando comanda a ${targets.length} impresora(s):`, targets.map(t => `${t.printer_name} (${t.items.length} items)`));
+
   const useRawBT = isMobileAndroid();
 
   if (useRawBT) {
