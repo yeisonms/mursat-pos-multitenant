@@ -328,24 +328,19 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
     });
   }
 
-  // Identify a default printer if an item has no specific printer assigned
-  const defaultPrinter = allPrinters.find((p) => p.name.toLowerCase().includes("cocina") && p.ip_address)
-    || allPrinters.find((p) => p.ip_address);
-  const defaultTarget = defaultPrinter ? printerMap.get(defaultPrinter.id) : undefined;
-
-  // 3. Assign items to printers using enrichedItems
+  // 3. Assign items to printers ONLY if their category has an assigned printer
   for (const item of enrichedItems) {
-    const pIds = (item.category_id && catToPrinters.get(item.category_id)) || [];
-    if (pIds.length > 0) {
-      for (const pid of pIds) {
-        const target = printerMap.get(pid);
-        if (target) {
-          target.items.push(item);
-        }
+    if (!item.category_id) {
+      // Unassigned category (e.g. gaseosas sin categoría) -> Do not print in kitchen/parrilla
+      continue;
+    }
+    const pIds = catToPrinters.get(item.category_id) || [];
+    // If the category has no printers assigned (e.g. Bebidas/Gaseosas sin impresora), pIds is empty
+    for (const pid of pIds) {
+      const target = printerMap.get(pid);
+      if (target) {
+        target.items.push(item);
       }
-    } else if (defaultTarget) {
-      // Fallback: If no printer assigned to this category, route to default printer
-      defaultTarget.items.push(item);
     }
   }
 
@@ -353,7 +348,7 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
   const targets = [...printerMap.values()].filter((t) => t.items.length > 0);
 
   if (targets.length === 0) {
-    console.warn("⚠️ printComanda: Ningún item fue asignado a impresoras con IP válida");
+    console.log("ℹ️ printComanda: Ningún item de la orden requiere impresión en cocina/parrilla (ej. gaseosas o productos sin impresora).");
     return;
   }
 

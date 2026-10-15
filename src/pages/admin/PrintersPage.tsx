@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Printer, Wifi, Loader2, CheckCircle2, XCircle, Save, Plus, Trash2, MonitorCheck } from "lucide-react";
 import { PRINT_MODE_KEY } from "@/components/PrintListener";
+import { supabase } from "@/integrations/supabase/client";
 
 type TestStatus = "idle" | "testing" | "success" | "error";
 
@@ -21,6 +22,7 @@ export default function PrintersPage() {
   const [printMode, setPrintMode] = useState(
     () => localStorage.getItem(PRINT_MODE_KEY) === "enabled"
   );
+  const [isClearingQueue, setIsClearingQueue] = useState(false);
 
   const handlePrintModeToggle = (checked: boolean) => {
     const value = checked ? "enabled" : "disabled";
@@ -32,6 +34,25 @@ export default function PrintersPage() {
         ? "Este equipo recibirá y enviará comandas a cocina."
         : "Este equipo no procesará trabajos de impresión.",
     });
+  };
+
+  const handleClearPrintQueue = async () => {
+    if (!confirm("¿Deseas cancelar todos los tickets pendientes acumulados en la cola de impresión?")) return;
+    setIsClearingQueue(true);
+    try {
+      const { error } = await supabase
+        .from("print_jobs")
+        .update({ status: "cancelled" })
+        .eq("status", "pending");
+      if (error) throw error;
+      toast.success("Cola de impresión limpiada", {
+        description: "Se han cancelado todos los tickets pendientes acumulados.",
+      });
+    } catch (err: any) {
+      toast.error("Error al limpiar la cola: " + err.message);
+    } finally {
+      setIsClearingQueue(false);
+    }
   };
 
   const [edits, setEdits] = useState<Record<string, { ip: string; port: string }>>({});
@@ -216,15 +237,27 @@ export default function PrintersPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex items-center gap-3">
-            <Switch
-              id="print-mode"
-              checked={printMode}
-              onCheckedChange={handlePrintModeToggle}
-            />
-            <Label htmlFor="print-mode" className={`font-semibold ${printMode ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
-              {printMode ? "ACTIVO — Escuchando comandas" : "INACTIVO — No imprimirá comandas"}
-            </Label>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <Switch
+                id="print-mode"
+                checked={printMode}
+                onCheckedChange={handlePrintModeToggle}
+              />
+              <Label htmlFor="print-mode" className={`font-semibold ${printMode ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
+                {printMode ? "ACTIVO — Escuchando comandas" : "INACTIVO — No imprimirá comandas"}
+              </Label>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isClearingQueue}
+              onClick={handleClearPrintQueue}
+              className="text-xs text-muted-foreground hover:text-destructive hover:border-destructive/40 gap-1.5 self-start sm:self-auto"
+            >
+              {isClearingQueue ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Limpiar cola de pendientes
+            </Button>
           </div>
         </CardContent>
       </Card>

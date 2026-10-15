@@ -51,6 +51,32 @@ export default function PrintListener() {
 
     console.log("📡 Modo Impresión ACTIVO — escuchando trabajos de Supabase...");
 
+    // Tiempo máximo de antigüedad de un ticket para ser impreso automáticamente (5 minutos).
+    // Evita imprimir tickets viejos acumulados de días o meses anteriores.
+    const MAX_JOB_AGE_MS = 5 * 60 * 1000;
+
+    // Al iniciar el modo impresión, depura inmediatamente todos los tickets viejos que hayan quedado pendientes
+    // en la base de datos para no saturar la impresora con cientos de órdenes del pasado.
+    const purgeOldJobs = async () => {
+      try {
+        const cutoffIso = new Date(Date.now() - MAX_JOB_AGE_MS).toISOString();
+        const { error } = await supabase
+          .from("print_jobs")
+          .update({ status: "expired" })
+          .eq("status", "pending")
+          .lt("created_at", cutoffIso);
+
+        if (error) {
+          console.error("Error al purgar cola antigua de impresión:", error);
+        } else {
+          console.log("🧹 Cola antigua de impresión depurada (tickets viejos marcados como expired).");
+        }
+      } catch (err) {
+        console.error("Error en purgeOldJobs:", err);
+      }
+    };
+    purgeOldJobs();
+
     const channel = supabase
       .channel("print-jobs-listener")
       .on(
@@ -61,11 +87,17 @@ export default function PrintListener() {
           table: "print_jobs",
         },
         async (payload) => {
+          // Si el trabajo recibido tiene más de 5 minutos de creado, lo descartamos
+          const jobTime = payload.new.created_at ? new Date(payload.new.created_at).getTime() : Date.now();
+          if (Date.now() - jobTime > MAX_JOB_AGE_MS) {
+            console.log("⏳ Ignorando y expirando trabajo antiguo recibido por Realtime:", payload.new.id);
+            await supabase.from("print_jobs").update({ status: "expired" }).eq("id", payload.new.id);
+            return;
+          }
+
           console.log("🚨 ¡TRABAJO DE IMPRESIÓN DETECTADO!", payload.new);
 
           // 2. Reclamar el trabajo atómicamente para evitar impresiones duplicadas
-          // Si hay 2 pestañas abiertas (o React Strict Mode), ambas intentarán actualizarlo,
-          // pero la base de datos solo le dará permiso a una.
           const { data: claimData, error: claimError } = await supabase
             .from("print_jobs")
             .update({ status: "printed" })
@@ -87,7 +119,6 @@ export default function PrintListener() {
             
           } catch (error) {
             console.error("Error procesando trabajo de impresión en segundo plano:", error);
-            // Opcional: Podríamos revertir el status a 'pending' aquí si falla
             toast.error("Fallo de Impresión", {
               description: "No se pudo enviar el ticket a la impresora física.",
             });
@@ -106,14 +137,15 @@ export default function PrintListener() {
         }
       });
 
-    // Polling fallback to guarantee printing even if Supabase Realtime websocket disconnects,
-    // drops packets, or if the publication was not enabled in PostgreSQL.
+    // Polling fallback: solo procesa tickets creados en los últimos 5 minutos
     const pollPendingJobs = async () => {
       try {
+        const cutoffIso = new Date(Date.now() - MAX_JOB_AGE_MS).toISOString();
         const { data: pendingJobs, error: fetchErr } = await supabase
           .from("print_jobs")
           .select("*")
           .eq("status", "pending")
+          .gte("created_at", cutoffIso)
           .order("created_at", { ascending: true })
           .limit(5);
 
@@ -130,7 +162,7 @@ export default function PrintListener() {
 
           if (claimError || !claimData) continue;
 
-          console.log("🚨 [PrintListener:Poll] Procesando trabajo pendiente recuperado:", job.id);
+          console.log("🚨 [PrintListener:Poll] Procesando trabajo reciente recuperado:", job.id);
           try {
             await executePrintJob(job.payload as PrintComandaOptions);
           } catch (err) {

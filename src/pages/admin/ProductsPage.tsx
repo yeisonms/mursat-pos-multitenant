@@ -382,11 +382,12 @@ export default function ProductsPage() {
             </div>
             <div>
               <Label>Categoría</Label>
-              <Select value={form.category_id} onValueChange={(v) => setForm({ ...form, category_id: v })}>
+              <Select value={form.category_id || "none"} onValueChange={(v) => setForm({ ...form, category_id: v === "none" ? "" : v })}>
                 <SelectTrigger>
                   <SelectValue placeholder="Selecciona categoría" />
                 </SelectTrigger>
                 <SelectContent className="bg-popover z-50">
+                  <SelectItem value="none">Sin categoría (No imprime en cocina)</SelectItem>
                   {loadingCategories ? (
                     <div className="flex items-center justify-center py-3">
                       <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -398,6 +399,9 @@ export default function ProductsPage() {
                   )}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Los productos sin categoría o con categoría sin impresora asignada no se imprimirán en cocina/parrilla.
+              </p>
             </div>
             {/* Modifier Groups Multi-Select */}
             <div>
