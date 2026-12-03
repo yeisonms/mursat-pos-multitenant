@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { ArrowRight, ArrowLeft } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowRight } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCreateOrder } from "@/hooks/useOrders";
 import { useToast } from "@/hooks/use-toast";
@@ -26,7 +29,7 @@ interface Props {
 }
 
 export function NewDeliverySheet({ open, onOpenChange }: Props) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const { toast } = useToast();
   const createOrder = useCreateOrder();
   const { info } = useRestaurantInfo();
@@ -39,7 +42,29 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryPhone, setDeliveryPhone] = useState("");
   const [deliveryFee, setDeliveryFee] = useState<string>(String(defaultFee));
+  const [deliveryPersonId, setDeliveryPersonId] = useState<string>("auto");
   const [cart, setCart] = useState<CartItem[]>([]);
+
+  const { data: drivers = [] } = useQuery({
+    queryKey: ["active-drivers"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("role", "domiciliario")
+        .eq("is_active", true)
+        .order("full_name", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as { id: string; full_name: string | null }[];
+    },
+    enabled: open,
+  });
+
+  useEffect(() => {
+    if (open && role === "domiciliario" && user?.id) {
+      setDeliveryPersonId(user.id);
+    }
+  }, [open, role, user?.id]);
 
   const total = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
 
@@ -50,6 +75,7 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
     setDeliveryAddress("");
     setDeliveryPhone("");
     setDeliveryFee(String(info?.default_delivery_fee ?? 0));
+    setDeliveryPersonId(role === "domiciliario" && user?.id ? user.id : "auto");
     setCart([]);
   };
 
@@ -82,11 +108,13 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
   };
 
   const handleCloseOrder = async () => {
+    const selectedDriver = deliveryPersonId !== "auto" ? deliveryPersonId : null;
     try {
       await createOrder.mutateAsync({
         order: {
           table_id: null,
-          waiter_id: user?.id || null,
+          waiter_id: selectedDriver || user?.id || null,
+          delivery_person_id: selectedDriver,
           client_name: customerSelection.displayName || null,
           customer_id: customerSelection.customer?.id || null,
           general_notes: notes || null,
@@ -156,6 +184,22 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
                     onChange={(e) => setDeliveryFee(e.target.value)}
                   />
                 </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Domiciliario (opcional)</Label>
+                <Select value={deliveryPersonId} onValueChange={setDeliveryPersonId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Asignar automáticamente al cobrar" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Sin asignar (se asigna a quien lo entregue)</SelectItem>
+                    {drivers.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        🛵 {d.full_name || "Domiciliario"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Comentario General</Label>

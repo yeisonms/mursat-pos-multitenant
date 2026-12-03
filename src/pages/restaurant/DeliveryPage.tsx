@@ -1,21 +1,48 @@
-import { useState } from "react";
-import { Search, Plus, Loader2, Truck, MapPin, Phone, ChevronRight } from "lucide-react";
+import { useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Plus,
+  Loader2,
+  Truck,
+  MapPin,
+  Phone,
+  ChevronRight,
+  ClipboardCheck,
+  UserCheck,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useOrders } from "@/hooks/useOrders";
 import { useOrderItems } from "@/hooks/useOrderItems";
 import { NewDeliverySheet } from "@/components/restaurant/NewDeliverySheet";
 import { WebOrderInboxCard } from "@/components/restaurant/WebOrderInboxCard";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { CheckoutDialog } from "@/components/restaurant/CheckoutDialog";
+import { DeliveryControlPanel } from "@/components/restaurant/DeliveryControlPanel";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
+import { useAuth } from "@/contexts/AuthContext";
+import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
+import { getDeliveryPersonId } from "@/lib/deliveryUtils";
 import type { Order } from "@/types/database";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const statusLabels: Record<string, string> = {
@@ -32,7 +59,19 @@ const statusFilters = [
 
 export default function DeliveryPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
+  const { user, role } = useAuth();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") === "entregados" ? "entregados" : "activos";
+  const setActiveTab = (tab: "activos" | "entregados") => {
+    if (tab === "activos") {
+      searchParams.delete("tab");
+      setSearchParams(searchParams, { replace: true });
+    } else {
+      setSearchParams({ tab: "entregados" }, { replace: true });
+    }
+  };
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -44,19 +83,88 @@ export default function DeliveryPage() {
 
   const isMobile = useIsMobile();
   const qc = useQueryClient();
+  const canManageDrivers = ["admin", "subadmin", "cajero"].includes(role || "");
+
+  const { data: profiles = [] } = useQuery({
+    queryKey: ["delivery-profiles"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, role")
+        .order("full_name", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as { id: string; full_name: string | null; role: string | null }[];
+    },
+  });
+
+  const profileNameMap = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p.id, p.full_name || "Sin nombre"])),
+    [profiles]
+  );
+  const profileRoleMap = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p.id, p.role || ""])),
+    [profiles]
+  );
+  const activeDrivers = useMemo(
+    () => profiles.filter((p) => p.role === "domiciliario"),
+    [profiles]
+  );
+
+  // Contador rápido de entregados hoy para la pestaña de Control y Cuadre
+  const todayFromIso = startOfDay(new Date()).toISOString();
+  const todayToIso = endOfDay(new Date()).toISOString();
+  const { data: todayOrders = [] } = useQuery<Order[]>({
+    queryKey: ["delivered-orders-today", todayFromIso, todayToIso],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("type", "domicilio")
+        .neq("status", "cancelado")
+        .gte("created_at", todayFromIso)
+        .lte("created_at", todayToIso)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as Order[];
+    },
+    refetchInterval: 8000,
+  });
+
+  const deliveredTodayCount = useMemo(() => {
+    const delivered = todayOrders.filter((o) =>
+      ["cerrado", "entregado"].includes(o.status)
+    );
+    if (role === "domiciliario" && user?.id) {
+      return delivered.filter(
+        (o) => getDeliveryPersonId(o, profileRoleMap) === user.id
+      ).length;
+    }
+    return delivered.length;
+  }, [todayOrders, role, user?.id, profileRoleMap]);
 
   const { data: inboxOrders = [], isLoading: loadInbox } = useOrders(["pendiente_online"]);
   const webInbox = inboxOrders.filter((o) => o.type === "domicilio");
 
   const { data: allActive = [], isLoading: loadActive } = useOrders(["pendiente", "en_preparacion"]);
-  const activeDeliveries = allActive.filter((o) => o.type === "domicilio");
+  const activeDeliveries = useMemo(() => {
+    const list = allActive.filter((o) => o.type === "domicilio");
+    if (role === "domiciliario" && user?.id) {
+      // Un domiciliario ve pedidos asignados a él o pedidos sin repartidor asignado aún
+      return list.filter((o) => {
+        const dId = getDeliveryPersonId(o, profileRoleMap);
+        return !dId || dId === user.id;
+      });
+    }
+    return list;
+  }, [allActive, role, user?.id, profileRoleMap]);
 
   const filtered = activeDeliveries.filter((o) => {
     if (statusFilter !== "all" && o.status !== statusFilter) return false;
     if (searchTerm) {
       return (
         o.client_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(o.order_number).includes(searchTerm)
+        String(o.order_number).includes(searchTerm) ||
+        o.delivery_address?.toLowerCase().includes(searchTerm.toLowerCase())
       );
     }
     return true;
@@ -68,10 +176,49 @@ export default function DeliveryPage() {
   const checkoutActiveItems = checkoutItems.filter((i) => i.status !== "cancelado");
   const consumedTotal = checkoutActiveItems.reduce((s, i) => s + i.quantity * i.unit_price, 0);
 
+  const handleAssignDriver = async (order: Order, driverValue: string) => {
+    const newDriverId = driverValue === "none" ? null : driverValue;
+    try {
+      let { error } = await supabase
+        .from("orders")
+        .update({
+          delivery_person_id: newDriverId,
+          ...(newDriverId ? { waiter_id: newDriverId } : {}),
+        })
+        .eq("id", order.id);
+
+      if (
+        error &&
+        (String(error.message || "").includes("delivery_person_id") ||
+          error.code === "PGRST204")
+      ) {
+        const retry = await supabase
+          .from("orders")
+          .update({ waiter_id: newDriverId })
+          .eq("id", order.id);
+        error = retry.error;
+      }
+
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["delivered-orders-today"] });
+      toast.success(
+        newDriverId
+          ? `Asignado a ${profileNameMap[newDriverId] || "domiciliario"}`
+          : "Domiciliario desasignado"
+      );
+    } catch (err: any) {
+      toast.error("Error al asignar domiciliario: " + (err?.message || ""));
+    }
+  };
+
   const handleCheckout = async (data: { tipAmount: number; paymentMethod: string; grandTotal: number }) => {
     if (!checkoutOrder) return;
     setClosing(true);
     try {
+      // Marcar localmente antes del UPDATE para evitar duplicar el chime de notificación en este mismo equipo
+      useDeliveryNotificationStore.getState().markLocallyClosed(checkoutOrder.id);
+
       const { data: openRegisters } = await supabase
         .from("cash_registers")
         .select("id")
@@ -88,21 +235,57 @@ export default function DeliveryPage() {
       });
       if (payErr) throw payErr;
 
-      const { error: orderErr } = await supabase
+      // Si quien cierra el pedido desde su celular tiene rol "domiciliario", se auto-asigna como repartidor de la entrega
+      const currentAssigned = getDeliveryPersonId(checkoutOrder, profileRoleMap);
+      const effectiveDriverId =
+        role === "domiciliario" && user?.id
+          ? user.id
+          : currentAssigned || null;
+
+      const finalOrderTotal = consumedTotal + (checkoutOrder.delivery_fee ?? 0);
+      const closedAtIso = new Date().toISOString();
+
+      let { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
-          total_amount: consumedTotal,
+          total_amount: finalOrderTotal,
           tip_amount: data.tipAmount,
-          closed_at: new Date().toISOString(),
+          closed_at: closedAtIso,
           payment_method: data.paymentMethod,
+          delivery_person_id: effectiveDriverId,
+          ...(effectiveDriverId ? { waiter_id: effectiveDriverId } : {}),
         })
         .eq("id", checkoutOrder.id);
+
+      // Respaldo automático si aún no se ha corrido setup-delivery-control.sql
+      if (
+        orderErr &&
+        (String(orderErr.message || "").includes("delivery_person_id") ||
+          orderErr.code === "PGRST204")
+      ) {
+        const retry = await supabase
+          .from("orders")
+          .update({
+            status: "cerrado",
+            total_amount: finalOrderTotal,
+            tip_amount: data.tipAmount,
+            closed_at: closedAtIso,
+            payment_method: data.paymentMethod,
+            ...(effectiveDriverId ? { waiter_id: effectiveDriverId } : {}),
+          })
+          .eq("id", checkoutOrder.id);
+        orderErr = retry.error;
+      }
+
       if (orderErr) throw orderErr;
 
       qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["delivered-orders-today"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
-      toast.success("Domicilio cerrado y cobro registrado");
+      toast.success(
+        `Domicilio #${checkoutOrder.order_number} entregado (${data.paymentMethod})`
+      );
       setCheckoutOrder(null);
       setSelectedOrderId(null);
     } catch (err: any) {
@@ -116,8 +299,8 @@ export default function DeliveryPage() {
     <CheckoutDialog
       open={!!checkoutOrder}
       onOpenChange={(v) => { if (!v) setCheckoutOrder(null); }}
-      title="Cerrar Domicilio"
-      subtitle={`Pedido #${checkoutOrder?.order_number ?? ""}`}
+      title="Entregar y Cerrar Domicilio"
+      subtitle={`Pedido #${checkoutOrder?.order_number ?? ""} • ${checkoutOrder?.client_name ?? "Cliente"}`}
       consumedTotal={consumedTotal + (checkoutOrder?.delivery_fee ?? 0)}
       closing={closing}
       tipRate={tipRate}
@@ -125,18 +308,157 @@ export default function DeliveryPage() {
     />
   );
 
-  // ─── MOBILE LAYOUT ───
+  // Barra superior de pestañas operativas: En Curso vs Entregados y Cuadre
+  const modeTabsBar = (
+    <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-card shrink-0">
+      <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl">
+        <button
+          onClick={() => setActiveTab("activos")}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "activos"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Truck className="h-4 w-4 text-primary" />
+          <span>En Curso</span>
+          <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] bg-primary/10 text-primary font-bold">
+            {activeDeliveries.length + webInbox.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("entregados")}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+            activeTab === "entregados"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ClipboardCheck className="h-4 w-4 text-emerald-600" />
+          <span>{role === "domiciliario" ? "Mis Entregas / Cuadre" : "Entregados y Cuadre"}</span>
+          <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] bg-emerald-100 text-emerald-800 font-bold">
+            {deliveredTodayCount}
+          </span>
+        </button>
+      </div>
+
+      {!isMobile && activeTab === "activos" && (
+        <div className="flex items-center gap-2.5 flex-1 justify-end max-w-lg">
+          <Input
+            placeholder="Buscar por cliente, dirección o ID..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="h-9 max-w-xs"
+          />
+          <Button
+            onClick={() => setSheetOpen(true)}
+            className="h-9 gap-1.5 whitespace-nowrap px-4 bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" /> Crear pedido
+          </Button>
+        </div>
+      )}
+
+      {!isMobile && activeTab === "entregados" && (
+        <Button
+          onClick={() => setSheetOpen(true)}
+          size="sm"
+          className="h-9 gap-1.5 whitespace-nowrap px-4 bg-primary text-primary-foreground hover:bg-primary/90"
+        >
+          <Plus className="h-4 w-4" /> Crear pedido
+        </Button>
+      )}
+    </div>
+  );
+
+  // Bloque reutilizable de cabecera de dirección + asignación de domiciliario en el detalle
+  const renderOrderDeliveryBanner = (order: Order) => {
+    const currentDriverId = getDeliveryPersonId(order, profileRoleMap);
+    return (
+      <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-200 space-y-2">
+        {order.delivery_address && (
+          <div className="flex items-start gap-1.5 text-sm">
+            <MapPin className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
+            <span className="font-medium text-blue-900">{order.delivery_address}</span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            {order.delivery_phone && (
+              <div className="flex items-center gap-1 text-sm text-blue-700">
+                <Phone className="h-3.5 w-3.5" />
+                <span>{order.delivery_phone}</span>
+              </div>
+            )}
+            {(order.delivery_fee ?? 0) > 0 && (
+              <span className="text-xs font-semibold text-blue-600 bg-blue-100 px-2 py-0.5 rounded">
+                Envío: ${(order.delivery_fee ?? 0).toLocaleString("es-CO")}
+              </span>
+            )}
+          </div>
+
+          {/* Selector rápido de domiciliario para Admin / Cajero */}
+          {canManageDrivers && (
+            <div className="flex items-center gap-1.5">
+              <UserCheck className="h-3.5 w-3.5 text-blue-700" />
+              <Select
+                value={currentDriverId || "none"}
+                onValueChange={(val) => handleAssignDriver(order, val)}
+              >
+                <SelectTrigger className="h-7 text-xs bg-white border-blue-200 w-[180px]">
+                  <SelectValue placeholder="Asignar domiciliario" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin asignar (auto al cobrar)</SelectItem>
+                  {activeDrivers.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      🛵 {d.full_name || "Domiciliario"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // Si está activa la pestaña de Control y Cuadre, renderizar el panel unificado (móvil y desktop)
+  if (activeTab === "entregados") {
+    return (
+      <div className="flex flex-col h-full">
+        {modeTabsBar}
+        <DeliveryControlPanel />
+        <NewDeliverySheet open={sheetOpen} onOpenChange={setSheetOpen} />
+      </div>
+    );
+  }
+
+  // ─── MOBILE LAYOUT (EN CURSO) ───
   if (isMobile) {
     return (
       <div className="flex flex-col h-full">
+        {modeTabsBar}
+
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
           <div className="flex-1">
-            <Label className="text-xs text-muted-foreground">Buscar domicilio</Label>
-            <Input placeholder="" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="mt-1" />
+            <Input
+              placeholder="Buscar domicilio..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="h-9"
+            />
           </div>
-          <Button onClick={() => setSheetOpen(true)} className="mt-5 h-9 px-3 gap-1.5 whitespace-nowrap bg-primary text-primary-foreground hover:bg-primary/90">
-            <Plus className="h-4 w-4" /> Crear pedido
-          </Button>
+          {role !== "domiciliario" && (
+            <Button
+              onClick={() => setSheetOpen(true)}
+              className="h-9 px-3 gap-1.5 whitespace-nowrap bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" /> Crear pedido
+            </Button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 px-4 pb-3">
@@ -144,27 +466,35 @@ export default function DeliveryPage() {
             <button
               key={f.value}
               onClick={() => setStatusFilter(f.value)}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${statusFilter === f.value
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground"
-                }`}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                statusFilter === f.value
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}
             >
               {f.label}
             </button>
           ))}
         </div>
 
-        {/* Delivery inbox */}
-        {webInbox.length > 0 && (
+        {/* Delivery inbox (solo visible para Caja / Admin) */}
+        {role !== "domiciliario" && webInbox.length > 0 && (
           <div className="px-4 pb-2">
             <div className="bg-orange-50 rounded-lg border border-orange-200 space-y-0 overflow-hidden">
               <div className="flex items-center gap-2 px-4 py-2 border-b border-orange-100">
                 <Truck className="h-4 w-4 text-orange-600" />
-                <span className="text-xs font-bold uppercase text-orange-700">Web - Domicilio ({webInbox.length})</span>
+                <span className="text-xs font-bold uppercase text-orange-700">
+                  Web - Domicilio ({webInbox.length})
+                </span>
               </div>
               <div className="divide-y divide-orange-100/50">
                 {webInbox.map((o) => (
-                  <WebOrderInboxCard key={o.id} order={o} restaurantName={restaurantInfo?.restaurant_name ?? undefined} compact />
+                  <WebOrderInboxCard
+                    key={o.id}
+                    order={o}
+                    restaurantName={restaurantInfo?.restaurant_name ?? undefined}
+                    compact
+                  />
                 ))}
               </div>
             </div>
@@ -174,29 +504,49 @@ export default function DeliveryPage() {
         {/* Delivery list */}
         <div className="flex-1 overflow-auto">
           {loadActive ? (
-            <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            <div className="flex justify-center py-8">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            </div>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">Sin domicilios en curso.</p>
+            <p className="text-sm text-muted-foreground text-center py-8">
+              Sin domicilios en curso.
+            </p>
           ) : (
             <div className="divide-y divide-border">
-              {filtered.map((o) => (
-                <button
-                  key={o.id}
-                  onClick={() => setSelectedOrderId(o.id)}
-                  className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-muted/50 active:bg-muted transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm">Pedido {o.order_number}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {format(new Date(o.created_at), "M/d HH:mm")} - {o.client_name ?? "—"}
-                    </p>
-                    {o.delivery_address && (
-                      <p className="text-[11px] text-muted-foreground truncate">📍 {o.delivery_address}</p>
-                    )}
-                  </div>
-                  <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
-                </button>
-              ))}
+              {filtered.map((o) => {
+                const dId = getDeliveryPersonId(o, profileRoleMap);
+                const dName = dId ? profileNameMap[dId] : null;
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => setSelectedOrderId(o.id)}
+                    className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-muted/50 active:bg-muted transition-colors"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-sm">Pedido #{o.order_number}</p>
+                        <span className="text-xs font-bold text-primary">
+                          ${(o.total_amount || 0).toLocaleString("es-CO")}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {format(new Date(o.created_at), "HH:mm")} • {o.client_name ?? "Cliente"}
+                      </p>
+                      {o.delivery_address && (
+                        <p className="text-xs text-foreground/80 truncate">
+                          📍 {o.delivery_address}
+                        </p>
+                      )}
+                      {dName && (
+                        <p className="text-[11px] text-emerald-700 font-medium">
+                          🛵 {dName}
+                        </p>
+                      )}
+                    </div>
+                    <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -206,35 +556,22 @@ export default function DeliveryPage() {
         {selectedOrder && (
           <div className="fixed inset-0 z-50 bg-background flex flex-col">
             <div className="bg-navbar text-navbar-foreground h-14 flex items-center px-4 gap-3 shrink-0">
-              <Button variant="ghost" size="icon" className="text-navbar-foreground hover:bg-white/10" onClick={() => setSelectedOrderId(null)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-navbar-foreground hover:bg-white/10"
+                onClick={() => setSelectedOrderId(null)}
+              >
                 <ChevronRight className="h-5 w-5 rotate-180" />
               </Button>
-              <h2 className="font-bold">Pedido {selectedOrder.order_number}</h2>
+              <h2 className="font-bold">Pedido #{selectedOrder.order_number}</h2>
             </div>
-            {(selectedOrder.delivery_address || selectedOrder.delivery_phone) && (
-              <div className="px-4 py-2 bg-blue-50 border-b border-blue-200 space-y-1">
-                {selectedOrder.delivery_address && (
-                  <div className="flex items-start gap-1.5 text-sm">
-                    <MapPin className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
-                    <span className="font-medium text-blue-900">{selectedOrder.delivery_address}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-4">
-                  {selectedOrder.delivery_phone && (
-                    <div className="flex items-center gap-1 text-sm text-blue-700">
-                      <Phone className="h-3.5 w-3.5" /><span>{selectedOrder.delivery_phone}</span>
-                    </div>
-                  )}
-                  {(selectedOrder.delivery_fee ?? 0) > 0 && (
-                    <span className="text-xs font-semibold text-blue-600 bg-blue-100 px-2 py-0.5 rounded">
-                      Envío: ${(selectedOrder.delivery_fee ?? 0).toLocaleString()}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
+            {renderOrderDeliveryBanner(selectedOrder)}
             <div className="flex-1 overflow-auto">
-              <OrderDetailPanel order={selectedOrder} onCheckout={(order) => setCheckoutOrder(order)} />
+              <OrderDetailPanel
+                order={selectedOrder}
+                onCheckout={(order) => setCheckoutOrder(order)}
+              />
             </div>
           </div>
         )}
@@ -244,17 +581,10 @@ export default function DeliveryPage() {
     );
   }
 
-  // ─── DESKTOP LAYOUT ───
+  // ─── DESKTOP LAYOUT (EN CURSO) ───
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card">
-        <div className="flex-1 max-w-md">
-          <Input placeholder="Buscar por cliente o ID..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-        </div>
-        <Button onClick={() => setSheetOpen(true)} className="gap-2 whitespace-nowrap px-4 bg-primary text-primary-foreground hover:bg-primary/90">
-          <Plus className="h-4 w-4" /> Crear pedido
-        </Button>
-      </div>
+      {modeTabsBar}
 
       <div className="flex flex-1 overflow-hidden">
         <div className="w-2/5 overflow-auto border-r border-border flex flex-col">
@@ -268,11 +598,17 @@ export default function DeliveryPage() {
                 </span>
               </div>
               {loadInbox ? (
-                <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
+                <div className="flex justify-center py-4">
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                </div>
               ) : (
                 <div className="divide-y divide-border">
                   {webInbox.map((o) => (
-                    <WebOrderInboxCard key={o.id} order={o} restaurantName={restaurantInfo?.restaurant_name ?? undefined} />
+                    <WebOrderInboxCard
+                      key={o.id}
+                      order={o}
+                      restaurantName={restaurantInfo?.restaurant_name ?? undefined}
+                    />
                   ))}
                 </div>
               )}
@@ -281,50 +617,78 @@ export default function DeliveryPage() {
 
           {/* Active deliveries */}
           <div className="flex-1 overflow-auto">
-            <div className="px-4 py-2 bg-muted/50 flex items-center gap-2">
-              <Truck className="h-4 w-4 text-primary" />
-              <span className="text-xs font-bold uppercase tracking-wide">Domicilios Activos ({filtered.length})</span>
+            <div className="px-4 py-2 bg-muted/50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4 text-primary" />
+                <span className="text-xs font-bold uppercase tracking-wide">
+                  Domicilios Activos ({filtered.length})
+                </span>
+              </div>
             </div>
             {loadActive ? (
-              <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              <div className="flex justify-center py-8">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              </div>
             ) : filtered.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-8">Sin domicilios en curso.</p>
+              <p className="text-sm text-muted-foreground text-center py-8">
+                Sin domicilios en curso.
+              </p>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-16 text-xs">ID</TableHead>
                     <TableHead className="text-xs">Hora</TableHead>
-                    <TableHead className="text-xs">Estado</TableHead>
-                    <TableHead className="text-xs">Cliente</TableHead>
+                    <TableHead className="text-xs">Cliente / Repartidor</TableHead>
                     <TableHead className="text-right text-xs">Total</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((o) => (
-                    <TableRow
-                      key={o.id}
-                      className={`cursor-pointer transition-colors ${selectedOrderId === o.id ? "bg-yellow-100 hover:bg-yellow-100" : "hover:bg-muted/50"}`}
-                      onClick={() => setSelectedOrderId(o.id)}
-                    >
-                      <TableCell className="font-mono text-xs font-bold">{o.order_number}</TableCell>
-                      <TableCell className="text-xs">{format(new Date(o.created_at), "HH:mm")}</TableCell>
-                      <TableCell>
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700 border border-blue-300">
-                          {statusLabels[o.status] ?? o.status}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        <div>{o.client_name ?? "—"}</div>
-                        {o.delivery_address && (
-                          <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">📍 {o.delivery_address}</div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-sm">
-                        ${(o.total_amount || 0).toLocaleString()}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {filtered.map((o) => {
+                    const dId = getDeliveryPersonId(o, profileRoleMap);
+                    const dName = dId ? profileNameMap[dId] : null;
+                    return (
+                      <TableRow
+                        key={o.id}
+                        className={`cursor-pointer transition-colors ${
+                          selectedOrderId === o.id
+                            ? "bg-yellow-100 hover:bg-yellow-100"
+                            : "hover:bg-muted/50"
+                        }`}
+                        onClick={() => setSelectedOrderId(o.id)}
+                      >
+                        <TableCell className="font-mono text-xs font-bold">
+                          #{o.order_number}
+                        </TableCell>
+                        <TableCell className="text-xs whitespace-nowrap">
+                          <div>{format(new Date(o.created_at), "HH:mm")}</div>
+                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-blue-100 text-blue-700 border border-blue-300">
+                            {statusLabels[o.status] ?? o.status}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <div className="font-medium">{o.client_name ?? "—"}</div>
+                          {o.delivery_address && (
+                            <div className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                              📍 {o.delivery_address}
+                            </div>
+                          )}
+                          {dName ? (
+                            <div className="text-[11px] font-semibold text-emerald-700 mt-0.5">
+                              🛵 {dName}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-muted-foreground italic mt-0.5">
+                              Sin repartidor asignado
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-medium text-sm whitespace-nowrap">
+                          ${(o.total_amount || 0).toLocaleString("es-CO")}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}
@@ -335,30 +699,12 @@ export default function DeliveryPage() {
         <div className="w-3/5 h-full overflow-hidden">
           {selectedOrder ? (
             <div className="flex flex-col h-full">
-              {(selectedOrder.delivery_address || selectedOrder.delivery_phone) && (
-                <div className="px-4 py-2 bg-blue-50 border-b border-blue-200 space-y-1">
-                  {selectedOrder.delivery_address && (
-                    <div className="flex items-start gap-1.5 text-sm">
-                      <MapPin className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
-                      <span className="font-medium text-blue-900">{selectedOrder.delivery_address}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-4">
-                    {selectedOrder.delivery_phone && (
-                      <div className="flex items-center gap-1 text-sm text-blue-700">
-                        <Phone className="h-3.5 w-3.5" /><span>{selectedOrder.delivery_phone}</span>
-                      </div>
-                    )}
-                    {(selectedOrder.delivery_fee ?? 0) > 0 && (
-                      <span className="text-xs font-semibold text-blue-600 bg-blue-100 px-2 py-0.5 rounded">
-                        Envío: ${(selectedOrder.delivery_fee ?? 0).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
+              {renderOrderDeliveryBanner(selectedOrder)}
               <div className="flex-1 overflow-hidden">
-                <OrderDetailPanel order={selectedOrder} onCheckout={(order) => setCheckoutOrder(order)} />
+                <OrderDetailPanel
+                  order={selectedOrder}
+                  onCheckout={(order) => setCheckoutOrder(order)}
+                />
               </div>
             </div>
           ) : (

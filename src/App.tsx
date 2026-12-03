@@ -31,10 +31,16 @@ import StorePage from "@/pages/store/StorePage";
 import CheckoutPage from "@/pages/store/CheckoutPage";
 import { AudioAlertProvider } from "@/components/AudioAlertProvider";
 import PrintListener from "@/components/PrintListener";
+import { DeliveryNotificationListener } from "@/components/DeliveryNotificationListener";
 
 function RoleRedirect() {
   const { role } = useAuth();
-  const dest = role === "admin" ? "/restaurant/counter" : "/restaurant/tables";
+  const dest =
+    role === "admin"
+      ? "/restaurant/counter"
+      : role === "domiciliario"
+      ? "/restaurant/delivery"
+      : "/restaurant/tables";
   return <Navigate to={dest} replace />;
 }
 
@@ -50,6 +56,7 @@ const App = () => (
           <BrowserRouter>
             <AudioAlertProvider>
               <PrintListener />
+              <DeliveryNotificationListener />
               <Routes>
                 <Route path="/menu" element={<StorePage />} />
                 <Route path="/menu/checkout" element={<CheckoutPage />} />

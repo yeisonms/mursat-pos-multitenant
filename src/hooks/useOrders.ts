@@ -29,11 +29,36 @@ export function useCreateOrder() {
       order: Omit<Order, "id" | "order_number" | "created_at">;
       items: Omit<OrderItem, "id" | "order_id">[];
     }) => {
-      const { data: newOrder, error: orderError } = await supabase
+      let { data: newOrder, error: orderError } = await supabase
         .from("orders")
         .insert(order)
         .select()
         .single();
+
+      // Respaldo seguro si aún no se ha ejecutado setup-delivery-control.sql en Supabase
+      if (
+        orderError &&
+        (String(orderError.message || "").includes("delivery_person_id") ||
+          orderError.code === "PGRST204")
+      ) {
+        const {
+          delivery_person_id,
+          delivery_settled,
+          delivery_settled_at,
+          ...legacyOrder
+        } = order;
+        const retry = await supabase
+          .from("orders")
+          .insert({
+            ...legacyOrder,
+            waiter_id: delivery_person_id || legacyOrder.waiter_id,
+          })
+          .select()
+          .single();
+        newOrder = retry.data;
+        orderError = retry.error;
+      }
+
       if (orderError) throw orderError;
 
       if (items.length > 0) {

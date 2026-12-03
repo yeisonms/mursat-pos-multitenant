@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
 
 interface NavSection {
   title: string;
@@ -194,6 +195,7 @@ export default function AdminLayout() {
             </Sheet>
             <h1 className="text-lg font-bold">{pageTitle}</h1>
           </div>
+          <DeliveryNotificationsBell variant="dark" />
         </header>
         <main className="flex-1 overflow-auto">
           <Outlet />
@@ -230,15 +232,18 @@ export default function AdminLayout() {
               })}
             </nav>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleLogout}
-            className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl h-10 px-4"
-          >
-            <LogOut className="h-4 w-4 mr-2" />
-            <span className="text-sm font-medium">Cerrar Sesión</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <DeliveryNotificationsBell variant="light" />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLogout}
+              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl h-10 px-4"
+            >
+              <LogOut className="h-4 w-4 mr-2" />
+              <span className="text-sm font-medium">Cerrar Sesión</span>
+            </Button>
+          </div>
         </div>
       </header>
 

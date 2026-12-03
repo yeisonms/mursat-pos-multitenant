@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { classifyPaymentMethod, getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import type { Order, OrderItem } from "@/types/database";
 
 type PeriodType = "diario" | "semanal" | "mensual" | "rango";
@@ -129,7 +130,11 @@ export default function SalesTab() {
       result = result.filter((o) => map[statusFilter]?.includes(o.status));
     }
     if (typeFilter !== "all") result = result.filter((o) => o.type === typeFilter);
-    if (waiterFilter !== "all") result = result.filter((o) => o.waiter_id === waiterFilter);
+    if (waiterFilter !== "all") {
+      result = result.filter(
+        (o) => o.delivery_person_id === waiterFilter || o.waiter_id === waiterFilter
+      );
+    }
     if (paymentFilter !== "all") result = result.filter((o) => o.payment_method?.toLowerCase() === paymentFilter.toLowerCase());
     return result;
   }, [orders, statusFilter, typeFilter, waiterFilter, paymentFilter]);
@@ -138,11 +143,24 @@ export default function SalesTab() {
     const count = filtered.length;
     const totalMoney = filtered.reduce((s, o) => s + o.total_amount, 0);
     const totalPeople = filtered.reduce((s, o) => s + (o.diner_count ?? 0), 0);
+    let efectivo = 0;
+    let transferencia = 0;
+    let credito = 0;
+    for (const o of filtered) {
+      if (!["cerrado", "entregado"].includes(o.status)) continue;
+      const cat = classifyPaymentMethod(o.payment_method);
+      if (cat === "efectivo") efectivo += o.total_amount;
+      else if (cat === "credito") credito += o.total_amount;
+      else transferencia += o.total_amount;
+    }
     return {
       count,
       avgSale: count ? totalMoney / count : 0,
       people: totalPeople,
       avgPerson: totalPeople ? totalMoney / totalPeople : 0,
+      efectivo,
+      transferencia,
+      credito,
       total: totalMoney,
     };
   }, [filtered]);
@@ -315,9 +333,18 @@ export default function SalesTab() {
               { label: "Hora de cierre", value: selectedOrder.status === "cerrado" && selectedOrder.closed_at ? format(new Date(selectedOrder.closed_at), "dd/MM/yy HH:mm:ss") : "" },
               { label: "Tipo", value: typeLabels[selectedOrder.type] ?? selectedOrder.type },
               { label: "Estado", value: statusLabel(selectedOrder.status) },
+              { label: "Medio de pago", value: selectedOrder.payment_method ?? "—" },
               { label: "Mesa", value: selectedOrder.table_id ? tableMap[selectedOrder.table_id] ?? "" : "" },
               { label: "Personas", value: String(selectedOrder.diner_count ?? 1) },
-              { label: "Mesero", value: selectedOrder.waiter_id ? profileMap[selectedOrder.waiter_id] ?? "" : "" },
+              {
+                label: selectedOrder.type === "domicilio" ? "Domiciliario" : "Mesero",
+                value:
+                  (selectedOrder.delivery_person_id
+                    ? profileMap[selectedOrder.delivery_person_id]
+                    : selectedOrder.waiter_id
+                    ? profileMap[selectedOrder.waiter_id]
+                    : "") ?? "",
+              },
             ].map((row) => (
               <div key={row.label} className="flex items-start">
                 <span className="text-xs text-muted-foreground w-24 shrink-0">{row.label}</span>
@@ -366,17 +393,17 @@ export default function SalesTab() {
         <div>Del {format(from, "dd/MM/yy HH:mm")} hs al {format(to, "dd/MM/yy HH:mm")} hs</div>
         <div>{filtered.length} registros</div>
       </div>
-      <div className="flex items-center gap-3 md:gap-6 overflow-x-auto">
+      <div className="flex items-center gap-3 md:gap-5 overflow-x-auto">
         {[
-          { label: "Ventas", value: String(kpis.count) },
-          { label: "Prom/venta", value: `$${Math.round(kpis.avgSale).toLocaleString()}` },
-          { label: "Personas", value: String(kpis.people) },
-          { label: "Prom/persona", value: `$${Math.round(kpis.avgPerson).toLocaleString()}` },
-          { label: "Total", value: `$${kpis.total.toLocaleString()}` },
+          { label: "Ventas", value: String(kpis.count), cls: "text-foreground" },
+          { label: "Efectivo", value: `$${kpis.efectivo.toLocaleString()}`, cls: "text-emerald-700" },
+          { label: "Transferencias", value: `$${kpis.transferencia.toLocaleString()}`, cls: "text-violet-700" },
+          { label: "Crédito", value: `$${kpis.credito.toLocaleString()}`, cls: "text-amber-700" },
+          { label: "Total", value: `$${kpis.total.toLocaleString()}`, cls: "text-foreground" },
         ].map((k) => (
           <div key={k.label} className="text-right shrink-0">
             <div className="text-[10px] text-muted-foreground">{k.label}</div>
-            <div className="text-sm font-bold text-foreground">{k.value}</div>
+            <div className={cn("text-sm font-bold", k.cls)}>{k.value}</div>
           </div>
         ))}
       </div>
@@ -401,19 +428,22 @@ export default function SalesTab() {
               <TableHead className="hidden md:table-cell w-14">Mesa</TableHead>
               <TableHead className="hidden md:table-cell">Cam / Rep</TableHead>
               <TableHead className="hidden md:table-cell">Cliente</TableHead>
-              <TableHead className="hidden md:table-cell w-24">Facturación</TableHead>
+              <TableHead className="w-28">Medio Pago</TableHead>
+              <TableHead className="hidden lg:table-cell w-24">Facturación</TableHead>
               <TableHead className="text-right w-24 pr-4">Total</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-muted-foreground py-8 text-sm">
+                <TableCell colSpan={10} className="text-center text-muted-foreground py-8 text-sm">
                   Sin ventas en este rango.
                 </TableCell>
               </TableRow>
             )}
-            {filtered.map((o) => (
+            {filtered.map((o) => {
+              const staffId = o.delivery_person_id || o.waiter_id;
+              return (
               <TableRow
                 key={o.id}
                 onClick={() => handleSelectOrder(o.id)}
@@ -427,17 +457,27 @@ export default function SalesTab() {
                 <TableCell className="hidden md:table-cell">{format(new Date(o.created_at), "dd/MM/yy HH:mm:ss")}</TableCell>
                 <TableCell>{o.status === "cerrado" && o.closed_at ? format(new Date(o.closed_at), "dd/MM/yy HH:mm:ss") : format(new Date(o.created_at), "dd/MM/yy HH:mm")}</TableCell>
                 <TableCell>{renderStatusBadge(o.status)}</TableCell>
-                <TableCell className="hidden md:table-cell text-center">{o.table_id ? tableMap[o.table_id] ?? "" : ""}</TableCell>
-                <TableCell className="hidden md:table-cell">{o.waiter_id ? profileMap[o.waiter_id] ?? "" : ""}</TableCell>
+                <TableCell className="hidden md:table-cell text-center">{o.table_id ? tableMap[o.table_id] ?? "" : o.type === "domicilio" ? "🛵" : ""}</TableCell>
+                <TableCell className="hidden md:table-cell">{staffId ? profileMap[staffId] ?? "" : ""}</TableCell>
                 <TableCell className="hidden md:table-cell">{o.client_name ?? ""}</TableCell>
-                <TableCell className="hidden md:table-cell">
+                <TableCell>
+                  {o.payment_method ? (
+                    <span className={cn("inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border capitalize", getPaymentBadgeClasses(o.payment_method))}>
+                      {o.payment_method}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground text-[11px]">—</span>
+                  )}
+                </TableCell>
+                <TableCell className="hidden lg:table-cell">
                   <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground border-muted-foreground/30">
                     No facturado
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right font-medium pr-4">${o.total_amount.toLocaleString()}</TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}

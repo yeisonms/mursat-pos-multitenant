@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DateTimeHeader } from "@/components/ui/DateTimeHeader";
+import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
 
 interface MobileNavItem {
   title: string;
@@ -94,6 +95,7 @@ export default function RestaurantLayout() {
             <h1 className="text-lg font-bold">Restaurante</h1>
           </div>
           <div className="flex items-center gap-1">
+            <DeliveryNotificationsBell variant="dark" />
             <Button variant="ghost" size="icon" className="text-white hover:bg-white/10" onClick={() => window.location.reload()}>
               <RefreshCw className="h-5 w-5" />
             </Button>
@@ -140,10 +142,13 @@ export default function RestaurantLayout() {
               })}
             </nav>
           </div>
-          <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-white/80 hover:text-red-400 hover:bg-white/10">
-            <LogOut className="h-4 w-4 mr-1" />
-            <span className="text-xs">Salir</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <DeliveryNotificationsBell variant="dark" />
+            <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-white/80 hover:text-red-400 hover:bg-white/10">
+              <LogOut className="h-4 w-4 mr-1" />
+              <span className="text-xs">Salir</span>
+            </Button>
+          </div>
         </div>
       </header>
       <main className="flex-1 overflow-auto">

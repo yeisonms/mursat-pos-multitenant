@@ -42,6 +42,9 @@ export interface Order {
   delivery_address: string | null;
   delivery_phone: string | null;
   delivery_fee: number | null;
+  delivery_person_id?: string | null;
+  delivery_settled?: boolean | null;
+  delivery_settled_at?: string | null;
   rejection_reason: string | null;
   estimated_time: number | null;
 }
