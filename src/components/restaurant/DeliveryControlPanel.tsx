@@ -53,6 +53,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
+import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -79,6 +80,7 @@ export function DeliveryControlPanel() {
   const [settleFilter, setSettleFilter] = useState<SettleFilter>("all");
   const [search, setSearch] = useState("");
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
 
   const fromIso = startOfDay(selectedDate).toISOString();
   const toIso = endOfDay(selectedDate).toISOString();
@@ -531,11 +533,20 @@ export function DeliveryControlPanel() {
 
         {/* 3. Transferencias */}
         <div className="bg-violet-50/70 dark:bg-violet-950/20 rounded-xl border border-violet-200 p-4 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-violet-800 dark:text-violet-300">
+          <div className="flex items-center justify-between text-violet-800 dark:text-violet-300 gap-1">
             <span className="text-xs font-bold uppercase tracking-wider">
               Transferencias
             </span>
-            <Smartphone className="h-4 w-4 text-violet-600" />
+            {canSettle ? (
+              <button
+                onClick={() => setReconcileOpen(true)}
+                className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-600 text-white hover:bg-violet-700 transition-colors"
+              >
+                Cruzar transferYA
+              </button>
+            ) : (
+              <Smartphone className="h-4 w-4 text-violet-600" />
+            )}
           </div>
           <div className="mt-2">
             <span className="text-2xl font-extrabold text-violet-900 dark:text-violet-200">
@@ -1001,6 +1012,14 @@ export function DeliveryControlPanel() {
           )}
         </DialogContent>
       </Dialog>
+
+      {canSettle && (
+        <TransferReconciliationDialog
+          open={reconcileOpen}
+          onOpenChange={setReconcileOpen}
+          defaultShiftDate={format(selectedDate, "yyyy-MM-dd")}
+        />
+      )}
     </div>
   );
 }

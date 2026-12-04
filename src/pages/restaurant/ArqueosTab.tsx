@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { format, startOfDay, endOfDay, differenceInMinutes } from "date-fns";
-import { CalendarIcon, Loader2, Printer, Trash2, ArrowLeft } from "lucide-react";
+import { CalendarIcon, Loader2, Printer, Trash2, ArrowLeft, Smartphone } from "lucide-react";
+import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +48,7 @@ export default function ArqueosTab() {
   const [openDate, setOpenDate] = useState(format(now, "yyyy-MM-dd"));
   const [openTime, setOpenTime] = useState(format(now, "HH:mm:ss"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showReconcileDialog, setShowReconcileDialog] = useState(false);
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -162,6 +164,14 @@ export default function ArqueosTab() {
   }, [registers]);
 
   const selectedRegister = registers.find((r) => r.id === selectedId);
+  const selectedRegisterColombiaDate = selectedRegister
+    ? new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Bogota",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(selectedRegister.opened_at))
+    : undefined;
 
   return (
     <div className="flex h-full relative">
@@ -172,9 +182,20 @@ export default function ArqueosTab() {
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
           <h1 className="text-sm font-bold tracking-tight uppercase text-foreground">Arqueos</h1>
-          <Button size="sm" className="bg-amber-500 hover:bg-amber-600 text-white text-xs h-8" onClick={handleOpenDialog}>
-            Abrir la caja
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-violet-300 text-violet-800 hover:bg-violet-50 text-xs h-8 gap-1.5 font-semibold"
+              onClick={() => setShowReconcileDialog(true)}
+            >
+              <Smartphone className="h-3.5 w-3.5 text-violet-600" />
+              Conciliar Transferencias
+            </Button>
+            <Button size="sm" className="bg-amber-500 hover:bg-amber-600 text-white text-xs h-8" onClick={handleOpenDialog}>
+              Abrir la caja
+            </Button>
+          </div>
         </div>
 
         {/* Dialog Nuevo Arqueo */}
@@ -238,6 +259,21 @@ export default function ArqueosTab() {
                   min={0}
                   className="h-9 sm:h-8 text-xs border-red-300 focus-visible:ring-red-400 w-full sm:flex-1"
                 />
+              </div>
+              <div className="rounded-lg border border-violet-200 bg-violet-50/70 p-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-violet-900 font-medium">
+                  Cierre nocturno (23:30 COT): verifica los pagos con transferYA
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs border-violet-300 text-violet-800 bg-white hover:bg-violet-100 shrink-0 gap-1"
+                  onClick={() => setShowReconcileDialog(true)}
+                >
+                  <Smartphone className="h-3 w-3" />
+                  Conciliar
+                </Button>
               </div>
             </div>
             <DialogFooter className="px-4 pb-4 flex flex-col sm:flex-row sm:justify-end gap-2 sm:gap-0">
@@ -392,6 +428,15 @@ export default function ArqueosTab() {
           <ScrollArea className="flex-1">
             <div className="p-4 space-y-4">
               {/* Info general */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full h-8 text-xs font-semibold border-violet-300 text-violet-800 bg-violet-50/60 hover:bg-violet-100 gap-1.5"
+                onClick={() => setShowReconcileDialog(true)}
+              >
+                <Smartphone className="h-3.5 w-3.5 text-violet-600" />
+                Conciliar Transferencias (transferYA)
+              </Button>
               <div className="space-y-2">
                 {[
                   { label: "Hora de apertura", value: format(new Date(selectedRegister.opened_at), "dd/MM/yy HH:mm:ss") },
@@ -479,6 +524,13 @@ export default function ArqueosTab() {
           </div>
         )}
       </div>
+
+      <TransferReconciliationDialog
+        open={showReconcileDialog}
+        onOpenChange={setShowReconcileDialog}
+        defaultShiftDate={selectedRegisterColombiaDate}
+        cashRegisterId={selectedRegister?.id ?? null}
+      />
     </div>
   );
 }

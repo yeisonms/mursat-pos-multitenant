@@ -136,6 +136,32 @@ export interface PaymentMethod {
   created_at: string;
 }
 
+export interface TransferReconciliation {
+  id: string;
+  order_id: string;
+  cash_register_id: string | null;
+  shift_date: string;
+  status: "auto_matched" | "manual_matched" | "manual_approved";
+  transferya_notification_id: string | null;
+  transferya_snapshot: Record<string, unknown> | null;
+  notes: string | null;
+  verified_by: string | null;
+  verified_at: string;
+}
+
+export interface CashRegister {
+  id: string;
+  opened_at: string;
+  closed_at: string | null;
+  opened_by: string | null;
+  start_amount: number;
+  end_amount: number | null;
+  total_sold: number;
+  total_withdrawn: number;
+  difference: number | null;
+  status: string;
+}
+
 export interface ExpenseCategory {
   id: string;
   name: string;
