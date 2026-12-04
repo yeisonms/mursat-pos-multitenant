@@ -61,8 +61,8 @@ VITE_SUPABASE_ANON_KEY=tu-anon-key`}
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Tras guardar <code className="font-mono">.env</code>, recarga esta página o reinicia{" "}
-            <code className="font-mono">npm run dev</code>.
+            Tras guardar <code className="font-mono">.env</code>, detén y reinicia{" "}
+            <code className="font-mono">npm run dev</code> (<code className="font-mono">Ctrl + C</code> y vuelve a ejecutarlo) y recarga esta página.
           </p>
         </CardContent>
       </Card>

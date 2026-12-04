@@ -26,25 +26,25 @@ export function DateTimeHeader() {
     const timeStr = format(time, "HH:mm");
 
     return (
-        <div className="w-full flex justify-between items-center bg-white px-6 py-2 border-b-[5px] border-[#F26522] relative shrink-0">
+        <div className="w-full flex justify-between items-center bg-card px-6 py-2 border-b-[4px] border-primary/80 relative shrink-0">
             {/* Settings Icon - Left */}
             <button
                 onClick={() => navigate("/admin/settings")}
-                className="text-[#F26522] hover:bg-muted p-2 rounded-full transition-colors focus:outline-none"
+                className="text-primary hover:bg-pastel-pink/60 p-2 rounded-full transition-colors focus:outline-none"
             >
-                <Settings className="w-8 h-8" strokeWidth={1.5} />
+                <Settings className="w-7 h-7" strokeWidth={1.6} />
             </button>
 
             {/* Date & Time Clock - Right */}
-            <div className="flex items-center text-[#4A5568]">
+            <div className="flex items-center text-foreground">
                 {/* Date Container (Stacked Text) */}
                 <div className="flex flex-col items-end justify-center mr-3 font-semibold text-[13px] leading-[14px]">
                     <span className="tracking-wider text-muted-foreground">{dayName}</span>
-                    <span className="tracking-wider">{dateStr}</span>
+                    <span className="tracking-wider text-primary">{dateStr}</span>
                 </div>
 
                 {/* Large Time Display */}
-                <div className="text-4xl font-light text-[#42526E] tracking-tight">
+                <div className="text-4xl font-light text-foreground tracking-tight">
                     {timeStr}
                 </div>
             </div>

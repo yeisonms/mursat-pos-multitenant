@@ -1,4 +1,4 @@
-import { Package, Grid3X3, ShoppingCart, LayoutGrid, Settings } from "lucide-react";
+import { Package, Grid3X3, ShoppingCart, LayoutGrid, Settings, IceCreamCone } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
   Sidebar,
@@ -28,9 +28,18 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarContent>
         {!collapsed && (
-          <div className="px-4 py-5 border-b border-border">
-            <h2 className="text-lg font-bold tracking-tight text-foreground">🍽️ Mi Restaurante</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Panel Administrativo</p>
+          <div className="px-4 py-5 border-b border-border bg-pastel-pink/30">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary shrink-0">
+                <IceCreamCone className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="font-headline text-base font-bold tracking-tight text-primary leading-tight">
+                  Las Delicias de Tueta
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">Panel Administrativo</p>
+              </div>
+            </div>
           </div>
         )}
 

@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   TrendingDown,
+  IceCreamCone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -159,9 +160,16 @@ export default function AdminLayout() {
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-72 p-0 flex flex-col">
-                <div className="px-5 py-5 border-b border-border">
-                  <p className="text-base font-bold">🍽️ Mi Restaurante</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">Panel de gestión</p>
+                <div className="px-5 py-5 border-b border-border bg-pastel-pink/35">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
+                      <IceCreamCone className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="font-headline text-base font-bold text-primary leading-tight">Las Delicias de Tueta</p>
+                      <p className="text-xs text-muted-foreground">Panel de gestión</p>
+                    </div>
+                  </div>
                 </div>
                 <nav className="flex-1 py-2 overflow-y-auto">
                   {visibleMobileItems.map((item) => {
@@ -206,12 +214,19 @@ export default function AdminLayout() {
 
   // Desktop layout
   return (
-    <div className="min-h-screen flex flex-col w-full bg-background/50">
+    <div className="min-h-screen flex flex-col w-full bg-background">
       {/* Top Icon Bar */}
-      <header className="bg-card/80 backdrop-blur-xl border-b border-white/20 shadow-premium sticky top-0 z-40">
+      <header className="bg-card/90 backdrop-blur-xl border-b border-border/70 shadow-premium-soft sticky top-0 z-40">
         <div className="flex items-center h-16 px-6 gap-4 justify-between">
           <div className="flex items-center gap-6">
-            <span className="text-xl font-bold text-primary tracking-tight">🍽️ Mi Restaurante</span>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-pastel-pink flex items-center justify-center text-primary shadow-sm">
+                <IceCreamCone className="h-5 w-5" />
+              </div>
+              <span className="font-headline text-xl font-bold text-primary tracking-tight">
+                Las Delicias de Tueta
+              </span>
+            </div>
             <nav className="flex items-center gap-1">
               {visibleSections.map((section) => {
                 const isActive = section.match.some((m) => currentPath.startsWith(m));
@@ -219,9 +234,9 @@ export default function AdminLayout() {
                   <NavLink
                     key={section.url}
                     to={section.url}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all font-medium text-sm ${isActive
-                      ? "text-primary bg-primary/10 shadow-inner"
-                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
+                    className={`flex items-center gap-2 px-4 py-2 rounded-full transition-all font-medium text-sm ${isActive
+                      ? "text-primary bg-pastel-pink/75 font-semibold shadow-sm"
+                      : "text-muted-foreground hover:text-primary hover:bg-secondary/80"
                       }`}
                     activeClassName=""
                   >

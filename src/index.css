@@ -1,62 +1,73 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    /* Premium Soft Light Background */
-    --background: 0 0% 98%;
-    /* Dark elegant slate for text */
-    --foreground: 220 10% 15%;
+    /* Las Delicias de Tueta — Pastel Gelateria Design System (Stitch) */
+    /* Vanilla Rose Canvas (#FEF8FA) */
+    --background: 340 60% 98%;
+    /* Deep Berry Cocoa Ink (#2A1520) */
+    --foreground: 330 33% 14%;
 
-    /* Crisp white for elevated cards */
+    /* Pure Cream White for Elevated Cards */
     --card: 0 0% 100%;
-    --card-foreground: 220 10% 15%;
+    --card-foreground: 330 33% 14%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 220 10% 15%;
+    --popover-foreground: 330 33% 14%;
 
-    /* Sophisticated vibrant Terracotta/Coral for primary actions */
-    --primary: 12 85% 55%;
+    /* Refined Berry Rose Primary (#AE3264) */
+    --primary: 336 55% 44%;
     --primary-foreground: 0 0% 100%;
 
-    /* Soft minimal secondary */
-    --secondary: 0 0% 95%;
-    --secondary-foreground: 220 10% 20%;
+    /* Soft Blush Secondary (#F9EEF3) */
+    --secondary: 336 45% 95%;
+    --secondary-foreground: 330 22% 28%;
 
-    --muted: 0 0% 93%;
-    --muted-foreground: 220 5% 45%;
+    /* Warm Rose-Tinted Neutral Surface (#F5EBF0) */
+    --muted: 335 30% 94%;
+    --muted-foreground: 332 16% 39%;
 
-    /* Soft peach for accents */
-    --accent: 15 90% 95%;
-    --accent-foreground: 12 85% 45%;
+    /* Strawberry Milk Accent (#FED8E9) */
+    --accent: 334 92% 92%;
+    --accent-foreground: 334 70% 31%;
 
-    --destructive: 0 84% 60%;
+    /* Accessible Berry Crimson Error (#BA1A1A) */
+    --destructive: 0 75% 42%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Subtle borders */
-    --border: 0 0% 90%;
-    --input: 0 0% 90%;
-    --ring: 12 85% 55%;
+    /* Delicate Blush Borders (#EAD3DC) */
+    --border: 336 35% 88%;
+    --input: 338 34% 84%;
+    --ring: 336 55% 44%;
 
-    /* Refined border radius */
-    --radius: 0.75rem;
+    /* Soft Boutique Geometry */
+    --radius: 0.875rem;
 
-    /* Admin Navbar - Elegant dark tone */
-    --navbar: 220 20% 12%;
-    --navbar-foreground: 0 0% 100%;
+    /* Refined Deep Berry-Plum Navbar (#4A2536) */
+    --navbar: 332 33% 22%;
+    --navbar-foreground: 340 60% 98%;
 
-    /* Clean Sidebar */
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 220 10% 15%;
-    --sidebar-primary: 12 85% 55%;
+    /* Pastel Auxiliary Tokens (from Stitch) */
+    --pastel-pink: 346 100% 93%;
+    --pastel-pink-foreground: 334 70% 31%;
+    --pastel-blush: 333 95% 92%;
+    --pastel-blush-foreground: 330 24% 30%;
+    --pastel-mint: 161 36% 88%;
+    --pastel-mint-foreground: 165 18% 24%;
+    --pastel-lavender: 280 48% 95%;
+    --pastel-lavender-foreground: 285 24% 30%;
+
+    /* Boutique Sidebar */
+    --sidebar-background: 336 100% 99%;
+    --sidebar-foreground: 330 33% 14%;
+    --sidebar-primary: 336 55% 44%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 15 90% 95%;
-    --sidebar-accent-foreground: 12 85% 45%;
-    --sidebar-border: 0 0% 92%;
-    --sidebar-ring: 12 85% 55%;
+    --sidebar-accent: 334 92% 93%;
+    --sidebar-accent-foreground: 334 70% 31%;
+    --sidebar-border: 336 35% 90%;
+    --sidebar-ring: 336 55% 44%;
   }
 }
 
@@ -66,8 +77,12 @@
   }
 
   body {
-    @apply bg-background text-foreground;
-    font-family: 'Inter', sans-serif;
+    @apply bg-background text-foreground antialiased selection:bg-accent selection:text-accent-foreground;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  .font-headline {
+    font-family: 'Playfair Display', Georgia, serif;
   }
 
   /* Mobile touch-friendly targets */

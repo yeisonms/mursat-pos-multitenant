@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
-import { LogOut, ArrowLeft, Menu, RefreshCw, UtensilsCrossed, Monitor, Truck, Settings, DollarSign } from "lucide-react";
+import { LogOut, ArrowLeft, Menu, RefreshCw, UtensilsCrossed, Monitor, Truck, DollarSign, IceCreamCone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -49,17 +49,23 @@ export default function RestaurantLayout() {
     return (
       <div className="min-h-screen flex flex-col w-full bg-background">
         {/* Mobile Navbar */}
-        <header className="bg-[#555555] text-white h-14 flex items-center px-4 justify-between shrink-0 z-50">
+        <header className="bg-navbar text-navbar-foreground h-14 flex items-center px-4 justify-between shrink-0 z-50 shadow-sm">
           <div className="flex items-center gap-3">
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
+                <Button variant="ghost" size="icon" className="text-navbar-foreground hover:bg-white/10">
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-72 p-0 flex flex-col">
-                <div className="px-5 py-5 border-b border-border">
-                  <p className="text-sm text-muted-foreground">Restaurante</p>
+                <div className="px-5 py-5 border-b border-border bg-pastel-pink/35 flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
+                    <IceCreamCone className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="font-headline text-sm font-bold text-primary">Las Delicias de Tueta</p>
+                    <p className="text-xs text-muted-foreground">Punto de Venta</p>
+                  </div>
                 </div>
                 <nav className="flex-1 py-2">
                   {visibleMobileItems.map((item) => {
@@ -92,7 +98,7 @@ export default function RestaurantLayout() {
                 </div>
               </SheetContent>
             </Sheet>
-            <h1 className="text-lg font-bold">Restaurante</h1>
+            <h1 className="font-headline text-lg font-bold tracking-tight">Las Delicias de Tueta</h1>
           </div>
           <div className="flex items-center gap-1">
             <DeliveryNotificationsBell variant="dark" />
@@ -114,25 +120,28 @@ export default function RestaurantLayout() {
       {/* Dynamic Date & Time Widget (image_0.png) */}
       <DateTimeHeader />
 
-      {/* POS Sub-Navigation Bar (Dark Grey) */}
-      <header className="bg-[#555555] text-white shadow-sm">
+      {/* POS Sub-Navigation Bar (Deep Berry Plum) */}
+      <header className="bg-navbar text-navbar-foreground shadow-sm">
         <div className="flex items-center h-12 px-4 justify-between">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/admin/products")} className="text-white/80 hover:bg-white/10 hover:text-white">
+            <Button variant="ghost" size="sm" onClick={() => navigate("/admin/products")} className="text-navbar-foreground/85 hover:bg-white/10 hover:text-navbar-foreground rounded-full">
               <ArrowLeft className="h-4 w-4 mr-1" />
               <span className="text-xs">Admin</span>
             </Button>
-            <span className="text-lg font-bold tracking-tight">Restaurante</span>
-            <nav className="flex items-center gap-0.5 ml-4">
+            <div className="flex items-center gap-2">
+              <IceCreamCone className="h-4 w-4 text-pastel-pink" />
+              <span className="font-headline text-lg font-bold tracking-tight">Las Delicias de Tueta</span>
+            </div>
+            <nav className="flex items-center gap-1 ml-4">
               {desktopTabs.map((tab) => {
                 const isActive = location.pathname.startsWith(tab.url);
                 return (
                   <NavLink
                     key={tab.url}
                     to={tab.url}
-                    className={`px-5 py-2 rounded-md text-sm font-medium transition-colors ${isActive
-                      ? "text-primary-foreground bg-primary"
-                      : "text-navbar-foreground/70 hover:text-navbar-foreground hover:bg-white/10"
+                    className={`px-5 py-1.5 rounded-full text-sm font-medium transition-colors ${isActive
+                      ? "text-primary-foreground bg-primary shadow-sm"
+                      : "text-navbar-foreground/75 hover:text-navbar-foreground hover:bg-white/10"
                       }`}
                     activeClassName=""
                   >
@@ -144,7 +153,7 @@ export default function RestaurantLayout() {
           </div>
           <div className="flex items-center gap-2">
             <DeliveryNotificationsBell variant="dark" />
-            <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-white/80 hover:text-red-400 hover:bg-white/10">
+            <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full">
               <LogOut className="h-4 w-4 mr-1" />
               <span className="text-xs">Salir</span>
             </Button>

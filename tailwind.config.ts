@@ -61,6 +61,21 @@ export default {
           DEFAULT: "hsl(var(--navbar))",
           foreground: "hsl(var(--navbar-foreground))",
         },
+        pastel: {
+          pink: "hsl(var(--pastel-pink))",
+          "pink-foreground": "hsl(var(--pastel-pink-foreground))",
+          blush: "hsl(var(--pastel-blush))",
+          "blush-foreground": "hsl(var(--pastel-blush-foreground))",
+          mint: "hsl(var(--pastel-mint))",
+          "mint-foreground": "hsl(var(--pastel-mint-foreground))",
+          lavender: "hsl(var(--pastel-lavender))",
+          "lavender-foreground": "hsl(var(--pastel-lavender-foreground))",
+        },
+      },
+      fontFamily: {
+        sans: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
+        headline: ["'Playfair Display'", "Georgia", "serif"],
+        display: ["'Playfair Display'", "Georgia", "serif"],
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -90,9 +105,9 @@ export default {
         "accordion-up": "accordion-up 0.2s ease-out",
       },
       boxShadow: {
-        'premium': '0 4px 20px -2px rgba(0, 0, 0, 0.05)',
-        'premium-hover': '0 10px 30px -4px rgba(0, 0, 0, 0.08)',
-        'premium-soft': '0 2px 10px -2px rgba(0, 0, 0, 0.03)',
+        'premium': '0 10px 30px -10px rgba(174, 50, 100, 0.10), 0 4px 12px -4px rgba(56, 34, 46, 0.04)',
+        'premium-hover': '0 16px 36px -12px rgba(174, 50, 100, 0.16), 0 6px 16px -4px rgba(56, 34, 46, 0.06)',
+        'premium-soft': '0 4px 16px -4px rgba(174, 50, 100, 0.07)',
       }
     },
   },
