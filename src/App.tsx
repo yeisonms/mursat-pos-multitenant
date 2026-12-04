@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { isSupabaseConfigured } from "@/integrations/supabase/client";
+import { SupabaseSetupScreen } from "@/components/SupabaseSetupScreen";
 
 import AdminLayout from "@/layouts/AdminLayout";
 import RestaurantLayout from "@/layouts/RestaurantLayout";
@@ -46,8 +48,13 @@ function RoleRedirect() {
 
 const queryClient = new QueryClient();
 
-const App = () => (
-  <QueryClientProvider client={queryClient}>
+const App = () => {
+  if (!isSupabaseConfigured) {
+    return <SupabaseSetupScreen />;
+  }
+
+  return (
+    <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <Toaster />
       <Sonner />
@@ -115,6 +122,7 @@ const App = () => (
       </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
-);
+  );
+};
 
 export default App;
