@@ -20,6 +20,7 @@ export interface Product {
   is_tax_included: boolean;
   is_favorite: boolean;
   is_visible_online: boolean;
+  track_inventory?: boolean;
 }
 
 export interface Order {
@@ -47,6 +48,7 @@ export interface Order {
   delivery_settled_at?: string | null;
   rejection_reason: string | null;
   estimated_time: number | null;
+  inventory_deducted?: boolean;
 }
 
 export interface SelectedModifier {
@@ -181,4 +183,92 @@ export interface Expense {
   created_at: string;
   expense_categories?: ExpenseCategory;
   cash_registers?: CashRegister;
+}
+
+export type SupplyCategory =
+  | "insumo"
+  | "fruta"
+  | "helado"
+  | "topping"
+  | "lacteo"
+  | "empaque"
+  | "bebida"
+  | "otro";
+
+export type SupplyUnit =
+  | "und"
+  | "g"
+  | "kg"
+  | "ml"
+  | "l"
+  | "oz"
+  | "bola"
+  | "porcion";
+
+export interface SupplyItem {
+  id: string;
+  sku: string | null;
+  name: string;
+  category: SupplyCategory;
+  unit: SupplyUnit;
+  current_stock: number;
+  min_stock: number;
+  unit_cost: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type RecipeOrderTypeScope =
+  | "all"
+  | "mesa"
+  | "llevar_domicilio"
+  | "domicilio"
+  | "recoger";
+
+export interface ProductRecipeItem {
+  id: string;
+  product_id: string;
+  supply_item_id: string;
+  quantity_per_unit: number;
+  waste_percentage: number;
+  applies_to_order_type: RecipeOrderTypeScope;
+  notes: string | null;
+  created_at?: string;
+  supply_items?: Pick<SupplyItem, "id" | "name" | "unit" | "unit_cost" | "is_active">;
+}
+
+export interface ModifierOptionRecipeItem {
+  id: string;
+  modifier_option_id: string;
+  supply_item_id: string;
+  quantity_per_selection: number;
+  created_at?: string;
+  supply_items?: Pick<SupplyItem, "id" | "name" | "unit" | "unit_cost" | "is_active">;
+}
+
+export type InventoryMovementType =
+  | "inventario_inicial"
+  | "compra_entrada"
+  | "venta_salida"
+  | "reversion_cancelacion"
+  | "merma_desperdicio"
+  | "ajuste_positivo"
+  | "ajuste_negativo";
+
+export interface InventoryMovement {
+  id: string;
+  supply_item_id: string;
+  movement_type: InventoryMovementType;
+  quantity: number;
+  previous_stock: number;
+  new_stock: number;
+  unit_cost: number;
+  total_cost: number;
+  reference_order_id: string | null;
+  reference_order_item_id: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  supply_items?: Pick<SupplyItem, "id" | "name" | "unit" | "category">;
 }

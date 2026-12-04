@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { recipeAppliesToOrderType } from "@/hooks/useInventory";
+import type { RecipeOrderTypeScope } from "@/types/database";
 
 export interface OrderItemRow {
   id: string;
@@ -44,7 +46,17 @@ export function useOrderItems(orderId: string | null) {
 export function useAddOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ orderId, productId, quantity, unitPrice }: { orderId: string; productId: string; quantity: number; unitPrice: number }) => {
+    mutationFn: async ({
+      orderId,
+      productId,
+      quantity,
+      unitPrice,
+    }: {
+      orderId: string;
+      productId: string;
+      quantity: number;
+      unitPrice: number;
+    }) => {
       const { error } = await supabase.from("order_items").insert({
         order_id: orderId,
         product_id: productId,
@@ -60,23 +72,160 @@ export function useAddOrderItem() {
   });
 }
 
+async function computeItemSupplyQuantities(params: {
+  productId: string;
+  quantity: number;
+  modifiers: any[];
+  orderType: "mesa" | "domicilio" | "recoger";
+}): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+
+  // 1. Verificar si el producto tiene track_inventory activo y cargar su receta
+  const [{ data: product }, { data: prodRecipes }] = await Promise.all([
+    supabase
+      .from("products")
+      .select("track_inventory")
+      .eq("id", params.productId)
+      .maybeSingle(),
+    supabase
+      .from("product_recipes")
+      .select("supply_item_id, quantity_per_unit, waste_percentage, applies_to_order_type")
+      .eq("product_id", params.productId),
+  ]);
+
+  if (product?.track_inventory !== false && prodRecipes && prodRecipes.length > 0) {
+    for (const r of prodRecipes) {
+      const scope = (r.applies_to_order_type || "all") as RecipeOrderTypeScope;
+      if (!recipeAppliesToOrderType(scope, params.orderType)) continue;
+      const qty =
+        Number(r.quantity_per_unit) *
+        (1 + Number(r.waste_percentage || 0) / 100) *
+        Number(params.quantity);
+      if (qty > 0) {
+        totals.set(r.supply_item_id, (totals.get(r.supply_item_id) || 0) + qty);
+      }
+    }
+  }
+
+  // 2. Cargar recetas de opciones de modificadores seleccionadas
+  const optionIds = Array.isArray(params.modifiers)
+    ? params.modifiers
+        .map((m: any) => m?.option_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+
+  if (optionIds.length > 0) {
+    const { data: modRecipes } = await supabase
+      .from("modifier_option_recipes")
+      .select("modifier_option_id, supply_item_id, quantity_per_selection")
+      .in("modifier_option_id", optionIds);
+
+    if (modRecipes && modRecipes.length > 0) {
+      // Contar cuántas veces se eligió cada option_id
+      const counts = new Map<string, number>();
+      for (const id of optionIds) {
+        counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      for (const mr of modRecipes) {
+        const times = counts.get(mr.modifier_option_id) || 1;
+        const qty =
+          Number(mr.quantity_per_selection) * times * Number(params.quantity);
+        if (qty > 0) {
+          totals.set(mr.supply_item_id, (totals.get(mr.supply_item_id) || 0) + qty);
+        }
+      }
+    }
+  }
+
+  return totals;
+}
+
 export function useCancelOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ itemId, reason, orderId }: { itemId: string; reason: string; orderId: string }) => {
+    mutationFn: async ({
+      itemId,
+      reason,
+      orderId,
+      wasPrepared = false,
+    }: {
+      itemId: string;
+      reason: string;
+      orderId: string;
+      wasPrepared?: boolean;
+    }) => {
+      const taggedReason = wasPrepared
+        ? `[Preparado / Merma] ${reason}`
+        : `[No preparado] ${reason}`;
+
       const { data: canceledItem, error } = await supabase
         .from("order_items")
-        .update({ status: "cancelado", cancellation_reason: reason })
+        .update({ status: "cancelado", cancellation_reason: taggedReason })
         .eq("id", itemId)
         .select()
         .single();
       if (error) throw error;
 
-      if (canceledItem) {
+      const { data: orderData } = await supabase
+        .from("orders")
+        .select("total_amount, order_number, type, inventory_deducted")
+        .eq("id", orderId)
+        .single();
+
+      if (canceledItem && orderData) {
         const discount = canceledItem.quantity * canceledItem.unit_price;
-        const { data: orderData } = await supabase.from("orders").select("total_amount").eq("id", orderId).single();
-        if (orderData) {
-          await supabase.from("orders").update({ total_amount: Math.max(0, orderData.total_amount - discount) }).eq("id", orderId);
+        await supabase
+          .from("orders")
+          .update({ total_amount: Math.max(0, orderData.total_amount - discount) })
+          .eq("id", orderId);
+
+        const orderType = (orderData.type || "mesa") as "mesa" | "domicilio" | "recoger";
+        const alreadyDeducted = Boolean(orderData.inventory_deducted);
+
+        // Caso 1: Orden abierta (aún no había descontado stock) y el producto SÍ fue preparado -> registrar merma
+        if (wasPrepared && !alreadyDeducted && canceledItem.product_id) {
+          const { error: wasteRpcErr } = await supabase.rpc("register_order_item_waste", {
+            p_order_item_id: itemId,
+            p_reason: reason,
+          });
+
+          // Respaldo automático usando register_inventory_movement (ya desplegada en schema_limpio)
+          if (wasteRpcErr) {
+            const totals = await computeItemSupplyQuantities({
+              productId: canceledItem.product_id,
+              quantity: canceledItem.quantity,
+              modifiers: Array.isArray(canceledItem.modifiers) ? canceledItem.modifiers : [],
+              orderType,
+            });
+
+            for (const [supplyId, qty] of totals.entries()) {
+              await supabase.rpc("register_inventory_movement", {
+                p_supply_item_id: supplyId,
+                p_movement_type: "merma_desperdicio",
+                p_quantity: Math.round(qty * 1000) / 1000,
+                p_notes: `Merma por cancelación en orden #${orderData.order_number}: ${reason}`,
+              });
+            }
+          }
+        }
+
+        // Caso 2: Orden que ya había descontado stock y el ítem NO fue preparado -> reintegrar stock útil
+        if (!wasPrepared && alreadyDeducted && canceledItem.product_id) {
+          const totals = await computeItemSupplyQuantities({
+            productId: canceledItem.product_id,
+            quantity: canceledItem.quantity,
+            modifiers: Array.isArray(canceledItem.modifiers) ? canceledItem.modifiers : [],
+            orderType,
+          });
+
+          for (const [supplyId, qty] of totals.entries()) {
+            await supabase.rpc("register_inventory_movement", {
+              p_supply_item_id: supplyId,
+              p_movement_type: "reversion_cancelacion",
+              p_quantity: Math.round(qty * 1000) / 1000,
+              p_notes: `Reversión por ítem no preparado en orden #${orderData.order_number}: ${reason}`,
+            });
+          }
         }
       }
 
@@ -85,6 +234,8 @@ export function useCancelOrderItem() {
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["order-items", vars.orderId] });
       qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["supply_items"] });
+      qc.invalidateQueries({ queryKey: ["inventory_movements"] });
     },
   });
 }

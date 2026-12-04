@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { generateUUID } from "@/lib/utils";
 
 export function useProductImageUpload() {
   const [uploading, setUploading] = useState(false);
@@ -8,7 +9,7 @@ export function useProductImageUpload() {
     setUploading(true);
     try {
       const ext = file.name.split(".").pop();
-      const fileName = `${crypto.randomUUID()}.${ext}`;
+      const fileName = `${generateUUID()}.${ext}`;
       const { error } = await supabase.storage
         .from("product-images")
         .upload(fileName, file, { cacheControl: "3600", upsert: false });

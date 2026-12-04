@@ -39,6 +39,7 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
   const { info: restaurantInfo } = useRestaurantInfo();
   const [cancelItem, setCancelItem] = useState<OrderItemRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [wasPreparedWaste, setWasPreparedWaste] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [editClientOpen, setEditClientOpen] = useState(false);
   const [editingClientName, setEditingClientName] = useState("");
@@ -81,10 +82,16 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
         itemId: cancelItem.id,
         reason: cancelReason.trim(),
         orderId: order.id,
+        wasPrepared: wasPreparedWaste,
       });
       setCancelItem(null);
       setCancelReason("");
-      toast.success("Producto cancelado correctamente");
+      setWasPreparedWaste(false);
+      toast.success(
+        wasPreparedWaste
+          ? "Producto cancelado y merma registrada en inventario"
+          : "Producto cancelado sin afectar stock útil"
+      );
     } catch (err: any) {
       console.error(err);
       toast.error("Error al cancelar: " + (err.message || "Desconocido"));
@@ -365,35 +372,101 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
       </Dialog>
 
       {/* Cancel confirmation dialog */}
-      <Dialog open={!!cancelItem} onOpenChange={(v) => { if (!v) setCancelItem(null); }}>
-        <DialogContent className="sm:max-w-sm rounded-2xl border-0 shadow-premium">
+      <Dialog
+        open={!!cancelItem}
+        onOpenChange={(v) => {
+          if (!v) {
+            setCancelItem(null);
+            setWasPreparedWaste(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl border-0 shadow-premium">
           <DialogHeader>
-            <DialogTitle className="text-center text-xl font-bold tracking-tight mb-2">
+            <DialogTitle className="text-center text-xl font-bold tracking-tight mb-1">
               Cancelar Producto
             </DialogTitle>
-            <DialogDescription className="text-sm text-center text-muted-foreground mb-4">
-              ¿Estás seguro de que deseas cancelar este producto de la orden?
+            <DialogDescription className="text-sm text-center text-muted-foreground mb-2">
+              {cancelItem
+                ? `${cancelItem.quantity}x ${cancelItem.product_name ?? "Producto"}`
+                : "¿Deseas cancelar este producto de la orden?"}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 mb-4">
-            <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">Motivo de Cancelación</Label>
-            <Textarea
-              placeholder="Ej. El cliente cambió de opinión..."
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              rows={3}
-              className="resize-none rounded-xl bg-secondary/30 border-border/50 focus:border-primary/50 transition-colors"
-            />
+
+          <div className="space-y-4 mb-3">
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">
+                Estado del producto en cocina / barra
+              </Label>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWasPreparedWaste(false)}
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    !wasPreparedWaste
+                      ? "border-primary bg-pastel-pink/50 ring-2 ring-primary/20"
+                      : "border-border/60 bg-background hover:bg-secondary/40"
+                  }`}
+                >
+                  <div className="text-sm font-semibold text-foreground">
+                    No fue preparado / Sin desperdicio
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    Conserva o reintegra los insumos al stock útil.
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setWasPreparedWaste(true)}
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    wasPreparedWaste
+                      ? "border-destructive bg-destructive/10 ring-2 ring-destructive/20"
+                      : "border-border/60 bg-background hover:bg-secondary/40"
+                  }`}
+                >
+                  <div className="text-sm font-semibold text-foreground">
+                    Ya fue preparado / Desperdicio (Merma)
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    No devuelve al stock útil y registra la salida como merma en el Kardex.
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">
+                Motivo de Cancelación *
+              </Label>
+              <Textarea
+                placeholder="Ej. El cliente cambió de sabor..."
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                rows={2}
+                className="resize-none rounded-xl bg-secondary/30 border-border/50 focus:border-primary/50 transition-colors"
+              />
+            </div>
           </div>
-          <DialogFooter className="gap-3 sm:gap-0 flex-col sm:flex-row">
-            <Button variant="ghost" className="w-full sm:w-auto rounded-xl h-11" onClick={() => setCancelItem(null)}>Atrás</Button>
+
+          <DialogFooter className="gap-3 sm:gap-2 flex-col sm:flex-row">
+            <Button
+              variant="ghost"
+              className="w-full sm:w-auto rounded-xl h-11"
+              onClick={() => {
+                setCancelItem(null);
+                setWasPreparedWaste(false);
+              }}
+            >
+              Atrás
+            </Button>
             <Button
               className="w-full sm:w-auto rounded-xl h-11 bg-destructive hover:bg-destructive/90 text-white shadow-soft"
               disabled={!cancelReason.trim() || cancelItemMut.isPending}
               onClick={handleConfirmCancel}
             >
               {cancelItemMut.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Confirmar
+              Confirmar cancelación
             </Button>
           </DialogFooter>
         </DialogContent>

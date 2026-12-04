@@ -1,5 +1,17 @@
-import { useState, useEffect } from "react";
-import { Search, ArrowLeft, MessageSquare, X, Check, Minus, Plus, Loader2, Trash2, ShoppingCart } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import {
+  Search,
+  ArrowLeft,
+  MessageSquare,
+  X,
+  Check,
+  Minus,
+  Plus,
+  Loader2,
+  Trash2,
+  ShoppingCart,
+  AlertCircle,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -7,11 +19,11 @@ import { useFavoriteProducts, useSearchProducts } from "@/hooks/useOrders";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
 import { useCategories } from "@/hooks/useCategories";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import type { CartItem } from "./NewOrderSheet";
-import type { Product, SelectedModifier } from "@/types/database";
+import type { Product, SelectedModifier, ModifierGroup, ModifierOption } from "@/types/database";
 
 interface Props {
   cart: CartItem[];
@@ -26,22 +38,71 @@ interface Props {
   mode?: "counter" | "mesa";
 }
 
-export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRemoveFromCart, onUpdateCartItem, onCloseOrder, isSubmitting, onBack, mode = "counter" }: Props) {
+export type ModifierSelectionsMap = Record<string, SelectedModifier[]>;
+
+export function getMissingModifierGroups(
+  groups: (ModifierGroup & { options: ModifierOption[] })[],
+  selections: ModifierSelectionsMap
+): (ModifierGroup & { options: ModifierOption[] })[] {
+  return groups.filter((g) => {
+    if (g.min_selection <= 0) return false;
+    // Si el grupo no tiene opciones cargadas aún o configuradas, no bloquear con opciones vacías
+    if (!g.options || g.options.length === 0) return false;
+    const count = (selections[g.id] || []).length;
+    const requiredMin = Math.min(g.min_selection, g.options.length);
+    return count < requiredMin;
+  });
+}
+
+export function calculateModifiersExtra(
+  groups: (ModifierGroup & { options: ModifierOption[] })[],
+  selections: ModifierSelectionsMap
+): number {
+  let totalExtra = 0;
+  for (const group of groups) {
+    const selected = selections[group.id] || [];
+    if (selected.length === 0) continue;
+    const prices = selected.map((m) => Number(m.price_extra || 0));
+    if (group.price_logic === "max") {
+      totalExtra += Math.max(...prices);
+    } else if (group.price_logic === "average") {
+      totalExtra += Math.round(prices.reduce((a, b) => a + b, 0) / prices.length);
+    } else {
+      totalExtra += prices.reduce((a, b) => a + b, 0);
+    }
+  }
+  return totalExtra;
+}
+
+export function OrderStep2({
+  cart,
+  existingItems = [],
+  total,
+  onAddToCart,
+  onRemoveFromCart,
+  onUpdateCartItem,
+  onCloseOrder,
+  isSubmitting,
+  onBack,
+  mode = "counter",
+}: Props) {
   const [search, setSearch] = useState("");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [qty, setQty] = useState(1);
   const [itemNotes, setItemNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
   const [editingCartIndex, setEditingCartIndex] = useState<number | null>(null);
-  const [selectedModifiers, setSelectedModifiers] = useState<Record<string, SelectedModifier>>({});
+  const [selectedModifiers, setSelectedModifiers] = useState<ModifierSelectionsMap>({});
+  const [showModifierValidation, setShowModifierValidation] = useState(false);
   const [showMobileCart, setShowMobileCart] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
 
   const isMobile = useIsMobile();
-  const { role } = useAuth();
   const { data: favorites = [], isLoading: loadFav } = useFavoriteProducts();
   const { data: searchResults = [] } = useSearchProducts(search);
-  const { data: modifierGroups = [] } = useProductModifierGroups(editingProduct?.id ?? null);
+  const { data: modifierGroups = [], isLoading: loadingModifiers } = useProductModifierGroups(
+    editingProduct?.id ?? null
+  );
   const { data: categories = [] } = useCategories();
 
   // Fetch products by category
@@ -67,8 +128,9 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
   useEffect(() => {
     if (editingProduct && editingCartIndex === null) {
       setSelectedModifiers({});
+      setShowModifierValidation(false);
     }
-  }, [editingProduct?.id]);
+  }, [editingProduct?.id, editingCartIndex]);
 
   const handleSelectProduct = (p: Product) => {
     setEditingProduct(p);
@@ -77,47 +139,125 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
     setShowNotes(false);
     setEditingCartIndex(null);
     setSelectedModifiers({});
+    setShowModifierValidation(false);
   };
 
   const handleEditCartItem = (index: number) => {
     const item = cart[index];
-    setEditingProduct({ id: item.product_id, name: item.product_name, price: item.unit_price } as Product);
+    const existingExtra = (item.modifiers || []).reduce(
+      (sum, m) => sum + Number(m.price_extra || 0),
+      0
+    );
+    setEditingProduct({
+      id: item.product_id,
+      name: item.product_name,
+      price: Math.max(0, item.unit_price - existingExtra),
+    } as Product);
     setQty(item.quantity);
     setItemNotes(item.notes || "");
     setShowNotes(!!item.notes);
     setEditingCartIndex(index);
-    const mods: Record<string, SelectedModifier> = {};
-    (item.modifiers || []).forEach((m) => { mods[m.group_id] = m; });
+    setShowModifierValidation(false);
+
+    const mods: ModifierSelectionsMap = {};
+    (item.modifiers || []).forEach((m) => {
+      if (!mods[m.group_id]) mods[m.group_id] = [];
+      mods[m.group_id].push(m);
+    });
     setSelectedModifiers(mods);
   };
 
-  const handleModifierChange = (groupId: string, optionId: string) => {
+  const handleSingleModifierChange = (groupId: string, optionId: string) => {
     const group = modifierGroups.find((g) => g.id === groupId);
     const option = group?.options.find((o) => o.id === optionId);
     if (!group || !option) return;
     setSelectedModifiers((prev) => ({
       ...prev,
-      [groupId]: {
-        group_id: groupId,
-        group_name: group.name,
-        option_id: option.id,
-        option_name: option.name,
-        price_extra: option.price_extra,
-      },
+      [groupId]: [
+        {
+          group_id: groupId,
+          group_name: group.name,
+          option_id: option.id,
+          option_name: option.name,
+          price_extra: option.price_extra,
+        },
+      ],
     }));
   };
 
-  const modifierExtra = Object.values(selectedModifiers).reduce((sum, m) => sum + m.price_extra, 0);
+  const handleMultiModifierToggle = (
+    group: ModifierGroup & { options: ModifierOption[] },
+    option: ModifierOption
+  ) => {
+    setSelectedModifiers((prev) => {
+      const current = prev[group.id] || [];
+      const exists = current.some((m) => m.option_id === option.id);
+      if (exists) {
+        return {
+          ...prev,
+          [group.id]: current.filter((m) => m.option_id !== option.id),
+        };
+      }
+      if (current.length >= group.max_selection) {
+        toast.warning(
+          `Máximo ${group.max_selection} opciones en "${group.public_name || group.name}"`
+        );
+        return prev;
+      }
+      return {
+        ...prev,
+        [group.id]: [
+          ...current,
+          {
+            group_id: group.id,
+            group_name: group.name,
+            option_id: option.id,
+            option_name: option.name,
+            price_extra: option.price_extra,
+          },
+        ],
+      };
+    });
+  };
+
+  const missingRequiredGroups = useMemo(
+    () => getMissingModifierGroups(modifierGroups, selectedModifiers),
+    [modifierGroups, selectedModifiers]
+  );
+
+  const modifierExtra = useMemo(
+    () => calculateModifiersExtra(modifierGroups, selectedModifiers),
+    [modifierGroups, selectedModifiers]
+  );
+
+  const flatModifiers = useMemo(
+    () => Object.values(selectedModifiers).flat(),
+    [selectedModifiers]
+  );
 
   const handleConfirm = () => {
     if (!editingProduct) return;
+    if (loadingModifiers) {
+      toast.info("Cargando opciones del producto...");
+      return;
+    }
+
+    if (missingRequiredGroups.length > 0) {
+      setShowModifierValidation(true);
+      const missingNames = missingRequiredGroups
+        .map((g) => `${g.public_name || g.name} (mín. ${g.min_selection})`)
+        .join(", ");
+      toast.error(`Debes seleccionar: ${missingNames}`);
+      return;
+    }
+
     const cartItem: CartItem = {
       product_id: editingProduct.id,
       product_name: editingProduct.name,
       quantity: qty,
       unit_price: editingProduct.price + modifierExtra,
       notes: itemNotes || null,
-      modifiers: Object.values(selectedModifiers),
+      modifiers: flatModifiers,
     };
     if (editingCartIndex !== null) {
       onUpdateCartItem(editingCartIndex, cartItem);
@@ -127,16 +267,109 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
     setEditingProduct(null);
     setEditingCartIndex(null);
     setSelectedModifiers({});
+    setShowModifierValidation(false);
   };
 
   const handleCancel = () => {
     setEditingProduct(null);
     setEditingCartIndex(null);
     setSelectedModifiers({});
+    setShowModifierValidation(false);
   };
 
   const itemTotal = editingProduct ? qty * (editingProduct.price + modifierExtra) : 0;
-  const existingTotal = existingItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
+
+  const renderModifierSelector = (
+    group: ModifierGroup & { options: ModifierOption[] },
+    compact = false
+  ) => {
+    const selectedList = selectedModifiers[group.id] || [];
+    const isRequired = group.min_selection > 0 && group.options.length > 0;
+    const isMissing = missingRequiredGroups.some((m) => m.id === group.id);
+    const showErrorRing = showModifierValidation && isMissing;
+
+    if (group.max_selection <= 1) {
+      return (
+        <div key={group.id} className="space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-foreground/80">
+              {group.public_name || group.name}
+              {isRequired && <span className="text-destructive ml-1">* Obligatorio</span>}
+            </span>
+            {showErrorRing && (
+              <span className="text-destructive font-semibold">Selecciona 1 opción</span>
+            )}
+          </div>
+          <Select
+            value={selectedList[0]?.option_id || ""}
+            onValueChange={(val) => handleSingleModifierChange(group.id, val)}
+          >
+            <SelectTrigger
+              className={`${compact ? "h-8 text-xs" : "h-10"} bg-white ${
+                showErrorRing
+                  ? "border-destructive ring-2 ring-destructive/20"
+                  : isRequired && selectedList.length === 0
+                  ? "border-amber-400"
+                  : ""
+              }`}
+            >
+              <SelectValue
+                placeholder={`--- Elige ${group.public_name || group.name} ---`}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {group.options.map((opt) => (
+                <SelectItem key={opt.id} value={opt.id}>
+                  {opt.name} {opt.price_extra > 0 ? `(+$${opt.price_extra.toLocaleString()})` : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      );
+    }
+
+    // Multi-select (ej. elegir 2 sabores o varios toppings)
+    return (
+      <div
+        key={group.id}
+        className={`rounded-lg border p-2 space-y-1.5 bg-white ${
+          showErrorRing ? "border-destructive ring-2 ring-destructive/20" : "border-border/70"
+        }`}
+      >
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-semibold text-foreground">
+            {group.public_name || group.name}
+            {isRequired && <span className="text-destructive ml-1">* Obligatorio</span>}
+          </span>
+          <span className="text-muted-foreground">
+            {selectedList.length}/{group.max_selection}
+            {isRequired ? ` (mín. ${group.min_selection})` : ""}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {group.options.map((opt) => {
+            const active = selectedList.some((m) => m.option_id === opt.id);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleMultiModifierToggle(group, opt)}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                  active
+                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                    : "bg-secondary/40 text-foreground border-border hover:bg-secondary"
+                }`}
+              >
+                {opt.name}
+                {opt.price_extra > 0 ? ` +$${opt.price_extra.toLocaleString()}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   // Mobile layout
   if (isMobile) {
@@ -225,6 +458,7 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
 
     // Mobile product editing overlay
     if (editingProduct) {
+      const hasMissing = !loadingModifiers && missingRequiredGroups.length > 0;
       return (
         <div className="flex flex-col h-full bg-background">
           <div className="bg-primary text-primary-foreground h-14 flex items-center px-4 gap-3 shrink-0">
@@ -248,31 +482,22 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
             </div>
 
             {/* Modifiers */}
-            {modifierGroups.length > 0 && (
-              <div className="space-y-3">
-                <p className="text-sm font-semibold text-muted-foreground">Modificadores</p>
-                {modifierGroups.map((group) => (
-                  <Select key={group.id} value={selectedModifiers[group.id]?.option_id || ""} onValueChange={(val) => handleModifierChange(group.id, val)}>
-                    <SelectTrigger className="h-10">
-                      <SelectValue placeholder={group.public_name || group.name} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {group.options.map((opt) => (
-                        <SelectItem key={opt.id} value={opt.id}>
-                          {opt.name} {opt.price_extra > 0 ? `(+$${opt.price_extra.toLocaleString()})` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ))}
+            {loadingModifiers ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                <Loader2 className="h-4 w-4 animate-spin" /> Cargando opciones...
               </div>
-            )}
+            ) : modifierGroups.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-muted-foreground">Sabores / Modificadores</p>
+                {modifierGroups.map((group) => renderModifierSelector(group, false))}
+              </div>
+            ) : null}
 
             {/* Notes */}
             <div className="space-y-2">
               <p className="text-sm font-semibold text-muted-foreground">Comentario</p>
               <Input
-                placeholder="Ej: Sin cebolla, bien cocido..."
+                placeholder="Ej: Sin salsa, con servilletas..."
                 value={itemNotes}
                 onChange={(e) => setItemNotes(e.target.value)}
               />
@@ -280,8 +505,18 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
           </div>
 
           {/* Confirm button */}
-          <div className="border-t border-border p-4 bg-card">
-            <Button className="w-full h-12 text-base font-semibold" onClick={handleConfirm}>
+          <div className="border-t border-border p-4 bg-card space-y-2">
+            {hasMissing && (
+              <p className="text-xs text-destructive font-medium flex items-center gap-1.5">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                Selecciona las opciones obligatorias para continuar
+              </p>
+            )}
+            <Button
+              className={`w-full h-12 text-base font-semibold ${hasMissing ? "opacity-60" : ""}`}
+              onClick={handleConfirm}
+              disabled={loadingModifiers}
+            >
               <Check className="h-5 w-5 mr-2" />
               {editingCartIndex !== null ? "Actualizar" : "Agregar"} — $ {itemTotal.toLocaleString()}
             </Button>
@@ -414,7 +649,7 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
             onClick={() => setShowMobileCart(true)}
           >
             <ShoppingCart className="h-5 w-5" />
-            {mode === "mesa" ? "Confirmar" : "Confirmar"}
+            Confirmar
             {cart.length > 0 && (
               <span className="ml-1">({cart.length}) — ${total.toLocaleString()}</span>
             )}
@@ -424,7 +659,9 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
     );
   }
 
-  // Desktop layout (unchanged)
+  // Desktop layout
+  const hasMissingDesktop = !loadingModifiers && missingRequiredGroups.length > 0;
+
   return (
     <div className="flex flex-col h-full">
       {/* Top bar */}
@@ -454,8 +691,26 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
             <Button size="icon" variant="ghost" onClick={() => setShowNotes(!showNotes)} className="h-8 w-8 shrink-0 text-amber-800">
               <MessageSquare className="h-4 w-4" />
             </Button>
-            <Button size="icon" className="h-8 w-8 shrink-0 bg-green-600 hover:bg-green-700" onClick={handleConfirm}>
-              <Check className="h-3.5 w-3.5 text-white" />
+            <Button
+              size="icon"
+              disabled={loadingModifiers}
+              title={
+                hasMissingDesktop
+                  ? "Selecciona primero las opciones obligatorias"
+                  : "Confirmar ítem"
+              }
+              className={`h-8 w-8 shrink-0 transition-colors ${
+                hasMissingDesktop
+                  ? "bg-amber-300 hover:bg-amber-400 text-amber-950"
+                  : "bg-green-600 hover:bg-green-700 text-white"
+              }`}
+              onClick={handleConfirm}
+            >
+              {loadingModifiers ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
             </Button>
             <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-destructive" onClick={handleCancel}>
               <X className="h-4 w-4" />
@@ -466,26 +721,26 @@ export function OrderStep2({ cart, existingItems = [], total, onAddToCart, onRem
               <Input placeholder="Comentario del ítem..." value={itemNotes} onChange={(e) => setItemNotes(e.target.value)} className="h-8 text-xs bg-white" />
             </div>
           )}
-          {modifierGroups.length > 0 && (
-            <div className="bg-amber-50 px-3 py-2 border-t border-amber-200 space-y-2">
-              {modifierGroups.map((group) => (
-                <Select key={group.id} value={selectedModifiers[group.id]?.option_id || ""} onValueChange={(val) => handleModifierChange(group.id, val)}>
-                  <SelectTrigger className="h-8 text-xs bg-white">
-                    <SelectValue placeholder={`--- ${group.public_name || group.name} ---`} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {group.options.map((opt) => (
-                      <SelectItem key={opt.id} value={opt.id}>
-                        {opt.name} {opt.price_extra > 0 ? `(+$${opt.price_extra.toLocaleString()})` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ))}
+          {loadingModifiers ? (
+            <div className="bg-amber-50 px-3 py-2 border-t border-amber-200 flex items-center gap-2 text-xs text-amber-800">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Cargando sabores/modificadores...
             </div>
-          )}
-          <div className="bg-amber-50 px-3 py-1.5 border-t border-amber-200">
-            <p className="text-xs font-semibold text-amber-800">Total a confirmar: ${itemTotal.toLocaleString()}</p>
+          ) : modifierGroups.length > 0 ? (
+            <div className="bg-amber-50 px-3 py-2 border-t border-amber-200 space-y-2">
+              {modifierGroups.map((group) => renderModifierSelector(group, true))}
+            </div>
+          ) : null}
+          <div className="bg-amber-50 px-3 py-1.5 border-t border-amber-200 flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-amber-800">
+              Total a confirmar: ${itemTotal.toLocaleString()}
+            </p>
+            {hasMissingDesktop && (
+              <span className="text-[11px] font-semibold text-destructive flex items-center gap-1">
+                <AlertCircle className="h-3 w-3" />
+                Falta: {missingRequiredGroups.map((g) => g.public_name || g.name).join(", ")}
+              </span>
+            )}
           </div>
         </div>
       )}

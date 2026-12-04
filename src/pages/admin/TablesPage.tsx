@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAreas, useCreateArea, useTablesByArea, useUpsertTable, useDeleteTable } from "@/hooks/useTables";
 import { toast } from "sonner";
+import { generateUUID } from "@/lib/utils";
 import type { Table } from "@/types/database";
 
 const GRID_ROWS = 8;
@@ -73,10 +74,14 @@ export default function TablesPage() {
   };
 
   const handleSave = async () => {
-    if (!selectedAreaId || !selectedCell || !formName.trim()) return;
+    if (!selectedAreaId || !selectedCell) return;
+    if (!formName.trim()) {
+      toast.error("Ingresa el número o nombre de la mesa");
+      return;
+    }
     try {
       await upsertTable.mutateAsync({
-        id: selectedTable?.id || crypto.randomUUID(),
+        id: selectedTable?.id || generateUUID(),
         name: formName.trim(),
         area_id: selectedAreaId,
         x_position: selectedCell.x,
@@ -88,8 +93,11 @@ export default function TablesPage() {
       toast.success(selectedTable ? "Mesa actualizada" : "Mesa creada");
       setSelectedCell(null);
       setSelectedTable(null);
-    } catch {
-      toast.error("Error al guardar mesa");
+    } catch (err: any) {
+      console.error("Error guardando mesa:", err);
+      toast.error("Error al guardar mesa", {
+        description: err?.message || "Verifica tu conexión con Supabase",
+      });
     }
   };
 

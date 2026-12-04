@@ -71,6 +71,7 @@ export function useCreateOrder() {
             quantity: item.quantity,
             unit_price: item.unit_price,
             notes: finalNotes || null,
+            modifiers: modifiers ?? [],
             status: "activo",
           };
         });

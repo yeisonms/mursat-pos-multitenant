@@ -170,6 +170,7 @@ export default function TableTakeOrderPage() {
           quantity: item.quantity,
           unit_price: item.unit_price,
           notes: finalNotes || null,
+          modifiers: item.modifiers ?? [],
           status: "activo",
         };
       });
@@ -327,6 +328,8 @@ export default function TableTakeOrderPage() {
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
       qc.invalidateQueries({ queryKey: ["tables"] });
+      qc.invalidateQueries({ queryKey: ["supply_items"] });
+      qc.invalidateQueries({ queryKey: ["inventory_movements"] });
 
       setCheckoutOpen(false);
 

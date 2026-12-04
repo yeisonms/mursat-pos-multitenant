@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback } from "react";
+import { generateUUID } from "@/lib/utils";
 import type { SelectedModifier } from "@/types/database";
 
 export interface CartItem {
@@ -37,7 +38,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [schedule, setSchedule] = useState<ScheduleOption>({ type: "asap" });
 
   const addItem = useCallback((item: Omit<CartItem, "id">) => {
-    const id = crypto.randomUUID();
+    const id = generateUUID();
     setItems((prev) => [...prev, { ...item, id }]);
   }, []);
 

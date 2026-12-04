@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Plus, Pencil, Trash2, Search, Loader2, Upload, X, ImageIcon, ChevronDown, Star } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Loader2, Upload, X, ImageIcon, ChevronDown, Star, FileSpreadsheet } from "lucide-react";
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from "@/hooks/useProducts";
 import { useCategories } from "@/hooks/useCategories";
 import { useModifierGroups } from "@/hooks/useModifiers";
@@ -17,7 +17,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
 import type { Product } from "@/types/database";
-import { ImportProductsModal } from "@/components/admin/ImportProductsModal";
+import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
+import { ProductRecipeEditor } from "@/components/admin/ProductRecipeEditor";
+import {
+  useSupplyItems,
+  fetchProductRecipes,
+  saveProductRecipes,
+  type ProductRecipeDraft,
+} from "@/hooks/useInventory";
 
 const emptyForm = {
   name: "",
@@ -29,12 +36,14 @@ const emptyForm = {
   is_available: true,
   is_tax_included: false,
   is_visible_online: true,
+  track_inventory: true,
 };
 
 export default function ProductsPage() {
   const { data: products = [], isLoading: loadingProducts, refetch: refetchProducts } = useProducts();
   const { data: categories = [], isLoading: loadingCategories } = useCategories();
   const { data: modifierGroups = [] } = useModifierGroups();
+  const { data: supplies = [] } = useSupplyItems(false);
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const deleteProduct = useDeleteProduct();
@@ -49,6 +58,7 @@ export default function ProductsPage() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedModifierGroups, setSelectedModifierGroups] = useState<string[]>([]);
+  const [recipeRows, setRecipeRows] = useState<ProductRecipeDraft[]>([]);
   const [modifierPopoverOpen, setModifierPopoverOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,6 +69,7 @@ export default function ProductsPage() {
     setImageFile(null);
     setImagePreview(null);
     setSelectedModifierGroups([]);
+    setRecipeRows([]);
     setDialogOpen(true);
   };
 
@@ -74,15 +85,28 @@ export default function ProductsPage() {
       is_available: p.is_available,
       is_tax_included: p.is_tax_included,
       is_visible_online: p.is_visible_online ?? true,
+      track_inventory: p.track_inventory ?? true,
     });
     setImageFile(null);
     setImagePreview(p.image_url || null);
-    // Load assigned modifier groups
-    const { data } = await supabase
-      .from("product_modifiers")
-      .select("group_id")
-      .eq("product_id", p.id);
+    // Load assigned modifier groups & product recipe
+    const [{ data }, existingRecipes] = await Promise.all([
+      supabase
+        .from("product_modifiers")
+        .select("group_id")
+        .eq("product_id", p.id),
+      fetchProductRecipes(p.id).catch(() => []),
+    ]);
     setSelectedModifierGroups((data || []).map((r: any) => r.group_id));
+    setRecipeRows(
+      existingRecipes.map((r) => ({
+        supply_item_id: r.supply_item_id,
+        quantity_per_unit: Number(r.quantity_per_unit),
+        waste_percentage: Number(r.waste_percentage || 0),
+        applies_to_order_type: r.applies_to_order_type || "all",
+        notes: r.notes,
+      }))
+    );
     setDialogOpen(true);
   };
 
@@ -141,10 +165,12 @@ export default function ProductsPage() {
       if (editing) {
         await updateProduct.mutateAsync({ id: editing.id, ...payload });
         await saveModifierGroups(editing.id);
+        await saveProductRecipes(editing.id, recipeRows);
         toast({ title: "Producto actualizado" });
       } else {
         const newProduct = await createProduct.mutateAsync(payload as Omit<Product, "id">);
         await saveModifierGroups(newProduct.id);
+        await saveProductRecipes(newProduct.id, recipeRows);
         toast({ title: "Producto creado" });
       }
       setDialogOpen(false);
@@ -254,9 +280,9 @@ export default function ProductsPage() {
             <Button
               variant="outline"
               onClick={() => setImportModalOpen(true)}
-              className="w-full sm:w-auto rounded-xl shadow-premium gap-2 h-10 border-green-600 text-green-700 hover:bg-green-50"
+              className="w-full sm:w-auto rounded-xl shadow-premium gap-2 h-10 border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
             >
-              <Upload className="h-4 w-4" /> Importar Excel
+              <FileSpreadsheet className="h-4 w-4" /> Excel Maestro
             </Button>
 
             <Button onClick={openCreate} className="w-full sm:w-auto rounded-xl shadow-premium gap-2 h-10">
@@ -356,7 +382,7 @@ export default function ProductsPage() {
 
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>{editing ? "Editar Producto" : "Nuevo Producto"}</DialogTitle>
             <DialogDescription className="sr-only">Formulario para configurar información, precio y opciones del producto</DialogDescription>
@@ -458,6 +484,21 @@ export default function ProductsPage() {
                 </div>
               )}
             </div>
+
+            {/* Receta / Insumos asociados */}
+            <ProductRecipeEditor
+              supplies={supplies}
+              rows={recipeRows}
+              onChange={setRecipeRows}
+              trackInventory={form.track_inventory}
+              onTrackInventoryChange={(checked) =>
+                setForm({ ...form, track_inventory: checked })
+              }
+              onApplyCalculatedCost={(calculated) =>
+                setForm({ ...form, cost: calculated })
+              }
+            />
+
             <div>
               <Label>Imagen del producto</Label>
               <input
@@ -524,11 +565,14 @@ export default function ProductsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Import Modal */}
-      <ImportProductsModal
+      {/* Master Excel Import / Export Modal */}
+      <MasterExcelModal
         open={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        onSuccess={() => refetchProducts()}
+        onOpenChange={(open) => {
+          setImportModalOpen(open);
+          if (!open) refetchProducts();
+        }}
+        defaultFocus="full"
       />
     </div>
   );

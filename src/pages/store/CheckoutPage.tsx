@@ -52,6 +52,7 @@ export default function CheckoutPage() {
           item.notes,
           item.modifiers.length > 0 ? item.modifiers.map((m) => m.option_name).join(", ") : null,
         ].filter(Boolean).join(" | ") || null,
+        modifiers: item.modifiers ?? [],
         status: "activo",
       }));
 

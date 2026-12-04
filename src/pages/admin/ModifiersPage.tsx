@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Loader2, Plus, Pencil, Trash2 } from "lucide-react";
+import { useState, useMemo } from "react";
+import { Loader2, Plus, Pencil, Trash2, Package } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,7 +38,12 @@ import {
   useDeleteModifierOption,
   useAssociatedProducts,
 } from "@/hooks/useModifiers";
-import type { ModifierGroup } from "@/types/database";
+import {
+  useSupplyItems,
+  useModifierOptionRecipesByOptions,
+  useSaveModifierOptionRecipes,
+} from "@/hooks/useInventory";
+import type { ModifierGroup, ModifierOption } from "@/types/database";
 
 const PRICE_LOGIC_LABELS: Record<string, string> = {
   sum: "Suma",
@@ -73,6 +79,46 @@ export default function ModifiersPage() {
   const { data: associatedProducts } = useAssociatedProducts(selectedId);
   const createOption = useCreateModifierOption();
   const deleteOption = useDeleteModifierOption();
+
+  // Recetas por opción de modificador (ej. Sabor Fresa -> 90g helado; Cono -> 1 und)
+  const { data: supplies = [] } = useSupplyItems(true);
+  const optionIds = useMemo(() => (options ?? []).map((o) => o.id), [options]);
+  const { data: optionRecipes = [] } = useModifierOptionRecipesByOptions(optionIds);
+  const saveOptionRecipes = useSaveModifierOptionRecipes();
+
+  const [recipeOption, setRecipeOption] = useState<ModifierOption | null>(null);
+  const [optionRecipeRows, setOptionRecipeRows] = useState<
+    { supply_item_id: string; quantity_per_selection: number }[]
+  >([]);
+
+  const openOptionRecipeModal = (opt: ModifierOption) => {
+    setRecipeOption(opt);
+    const current = optionRecipes
+      .filter((r) => r.modifier_option_id === opt.id)
+      .map((r) => ({
+        supply_item_id: r.supply_item_id,
+        quantity_per_selection: Number(r.quantity_per_selection),
+      }));
+    setOptionRecipeRows(current);
+  };
+
+  const handleSaveOptionRecipes = async () => {
+    if (!recipeOption) return;
+    try {
+      await saveOptionRecipes.mutateAsync({
+        modifierOptionId: recipeOption.id,
+        rows: optionRecipeRows,
+      });
+      toast({ title: `Receta guardada para "${recipeOption.name}"` });
+      setRecipeOption(null);
+    } catch (e: any) {
+      toast({
+        title: "Error al guardar receta de opción",
+        description: e?.message,
+        variant: "destructive",
+      });
+    }
+  };
 
   const openCreateGroup = () => {
     setEditingGroup(null);
@@ -247,20 +293,44 @@ export default function ModifiersPage() {
                 </Button>
               </div>
               <div className="divide-y divide-border">
-                {options?.map((o) => (
-                  <div key={o.id} className="flex items-center justify-between px-4 py-2 text-sm">
-                    <span>{o.name}</span>
-                    <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                      <span>${o.price_extra}</span>
-                      <button
-                        className="text-destructive hover:text-destructive/80"
-                        onClick={() => deleteOption.mutate({ id: o.id, groupId: selected.id })}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                {options?.map((o) => {
+                  const linkedCount = optionRecipes.filter(
+                    (r) => r.modifier_option_id === o.id
+                  ).length;
+                  return (
+                    <div key={o.id} className="flex items-center justify-between px-4 py-2 text-sm gap-2">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="truncate">{o.name}</span>
+                        {linkedCount > 0 && (
+                          <Badge
+                            variant="secondary"
+                            className="text-[10px] px-1.5 py-0 rounded-full bg-pastel-pink/80 text-primary"
+                          >
+                            {linkedCount} insumo{linkedCount > 1 ? "s" : ""}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-muted-foreground text-xs shrink-0">
+                        <span>${o.price_extra}</span>
+                        <button
+                          type="button"
+                          title="Configurar insumos que descuenta esta opción"
+                          className="text-primary hover:text-primary/80 p-1 rounded hover:bg-pastel-pink/50"
+                          onClick={() => openOptionRecipeModal(o)}
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          className="text-destructive hover:text-destructive/80 p-1"
+                          onClick={() => deleteOption.mutate({ id: o.id, groupId: selected.id })}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {(!options || options.length === 0) && (
                   <p className="px-4 py-3 text-xs text-muted-foreground">Sin opciones</p>
                 )}
@@ -355,6 +425,119 @@ export default function ModifiersPage() {
             <Button onClick={handleSaveOption} disabled={createOption.isPending}>
               {createOption.isPending && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
               Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Option Recipe Modal (Sabores / Conos / Toppings -> Insumos) */}
+      <Dialog open={!!recipeOption} onOpenChange={(v) => !v && setRecipeOption(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Insumos para: {recipeOption?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Asocia los insumos que se descontarán cada vez que el cliente elija esta opción (ej. 90 g de helado o 1 cono waffle).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            {supplies.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Primero registra insumos activos en <strong>Inventario (/admin/insumos)</strong>.
+              </p>
+            ) : (
+              <>
+                {optionRecipeRows.map((row, idx) => {
+                  const sup = supplies.find((s) => s.id === row.supply_item_id);
+                  return (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Select
+                        value={row.supply_item_id}
+                        onValueChange={(v) =>
+                          setOptionRecipeRows((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, supply_item_id: v } : r))
+                          )
+                        }
+                      >
+                        <SelectTrigger className="flex-1 h-9 text-xs">
+                          <SelectValue placeholder="Insumo..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {supplies.map((s) => (
+                            <SelectItem key={s.id} value={s.id} className="text-xs">
+                              {s.name} ({s.unit})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <div className="relative w-28 shrink-0">
+                        <Input
+                          type="number"
+                          step="0.001"
+                          min="0.001"
+                          value={row.quantity_per_selection}
+                          onChange={(e) =>
+                            setOptionRecipeRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? { ...r, quantity_per_selection: Number(e.target.value) }
+                                  : r
+                              )
+                            )
+                          }
+                          className="h-9 text-xs pr-9"
+                        />
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">
+                          {sup?.unit || ""}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive shrink-0"
+                        onClick={() =>
+                          setOptionRecipeRows((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  );
+                })}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs gap-1.5 border-primary/30 text-primary"
+                  onClick={() =>
+                    setOptionRecipeRows((prev) => [
+                      ...prev,
+                      { supply_item_id: supplies[0].id, quantity_per_selection: 1 },
+                    ])
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" /> Agregar insumo
+                </Button>
+              </>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRecipeOption(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSaveOptionRecipes}
+              disabled={saveOptionRecipes.isPending}
+            >
+              {saveOptionRecipes.isPending && (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              )}
+              Guardar receta
             </Button>
           </DialogFooter>
         </DialogContent>
