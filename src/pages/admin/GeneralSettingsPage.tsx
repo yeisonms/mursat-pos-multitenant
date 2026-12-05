@@ -62,12 +62,12 @@ export default function GeneralSettingsPage() {
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="restaurant_name">Nombre del Restaurante</Label>
+              <Label htmlFor="restaurant_name">Nombre del Negocio</Label>
               <Input
                 id="restaurant_name"
                 value={form.restaurant_name}
                 onChange={(e) => setForm((f) => ({ ...f, restaurant_name: e.target.value }))}
-                placeholder="Mi Restaurante"
+                placeholder="Mi Negocio"
               />
             </div>
             <div className="space-y-2">

@@ -207,7 +207,7 @@ async function sendViaHTTP(payload: Uint8Array, ip: string, port: number): Promi
     } else {
       console.error("❌ Error enviando ticket al proxy:", err);
       toast.error("Error de conexión con la caja", {
-        description: "Asegúrate de tener la consola negra 'start.bat' de Sinver Print Proxy abierta.",
+        description: "Asegúrate de tener la consola negra 'start.bat' de Tueta Print Proxy abierta.",
       });
     }
     throw err; // Re-throw to handle it in printing loop
@@ -331,7 +331,7 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
   // 3. Assign items to printers ONLY if their category has an assigned printer
   for (const item of enrichedItems) {
     if (!item.category_id) {
-      // Unassigned category (e.g. gaseosas sin categoría) -> Do not print in kitchen/parrilla
+      // Unassigned category (e.g. productos sin categoría) -> Do not print in kitchen/barra
       continue;
     }
     const pIds = catToPrinters.get(item.category_id) || [];
@@ -348,7 +348,7 @@ export async function executePrintJob(opts: PrintComandaOptions): Promise<void> 
   const targets = [...printerMap.values()].filter((t) => t.items.length > 0);
 
   if (targets.length === 0) {
-    console.log("ℹ️ printComanda: Ningún item de la orden requiere impresión en cocina/parrilla (ej. gaseosas o productos sin impresora).");
+    console.log("ℹ️ printComanda: Ningún item de la orden requiere impresión en cocina/barra (ej. productos sin impresora).");
     return;
   }
 

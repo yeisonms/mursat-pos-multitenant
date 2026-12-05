@@ -2,7 +2,7 @@
 
 ## Project info
 
-**URL**: sirvo v2
+**URL**: Las Delicias de Tueta
 
 ## How can I edit this code?
 

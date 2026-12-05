@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useHasPermission } from "@/hooks/useRolePermissions";
-import { Search, Plus, Check, Pencil, X, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw } from "lucide-react";
+import { Search, Plus, Check, Pencil, X, Minus, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -39,6 +39,7 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
   const { info: restaurantInfo } = useRestaurantInfo();
   const [cancelItem, setCancelItem] = useState<OrderItemRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelQty, setCancelQty] = useState(1);
   const [wasPreparedWaste, setWasPreparedWaste] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [editClientOpen, setEditClientOpen] = useState(false);
@@ -83,14 +84,16 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
         reason: cancelReason.trim(),
         orderId: order.id,
         wasPrepared: wasPreparedWaste,
+        cancelQuantity: cancelQty,
       });
       setCancelItem(null);
       setCancelReason("");
+      setCancelQty(1);
       setWasPreparedWaste(false);
       toast.success(
         wasPreparedWaste
-          ? "Producto cancelado y merma registrada en inventario"
-          : "Producto cancelado sin afectar stock útil"
+          ? `Cancelación (${cancelQty}x) y merma registradas en inventario`
+          : `Cancelación (${cancelQty}x) registrada sin afectar stock útil`
       );
     } catch (err: any) {
       console.error(err);
@@ -150,7 +153,7 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
 
       await printControlReceipt({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        restaurantName: (restaurantInfo as any)?.restaurant_name ?? "MI RESTAURANTE",
+        restaurantName: (restaurantInfo as any)?.restaurant_name ?? "MI NEGOCIO",
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         nit: (restaurantInfo as any)?.nit ?? "",
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -280,12 +283,21 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
                       ))}
                     </div>
                   )}
-                  {item.notes && <p className="text-[13px] font-semibold text-foreground/90 mt-1.5 leading-snug bg-secondary/10 p-1.5 rounded-md border-l-2 border-primary/50">{item.notes}</p>}
+                  {item.notes &&
+                    item.notes.trim() !==
+                      (item.modifiers || []).map((m: any) => m.option_name).join(", ").trim() && (
+                    <p className="text-[13px] font-semibold text-foreground/90 mt-1.5 leading-snug bg-secondary/10 p-1.5 rounded-md border-l-2 border-primary/50">{item.notes}</p>
+                  )}
                 </div>
                 <div className="flex flex-col items-end gap-2 pt-1">
                   <span className="text-sm font-bold text-foreground">${(item.quantity * item.unit_price).toLocaleString()}</span>
                   <button
-                    onClick={() => { setCancelItem(item); setCancelReason(""); }}
+                    onClick={() => {
+                      setCancelItem(item);
+                      setCancelReason("");
+                      setCancelQty(1);
+                      setWasPreparedWaste(false);
+                    }}
                     className="text-muted-foreground/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-all"
                     title="Cancelar item"
                   >
@@ -394,6 +406,44 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
           </DialogHeader>
 
           <div className="space-y-4 mb-3">
+            {cancelItem && cancelItem.quantity > 1 && (
+              <div className="flex items-center justify-between p-3 rounded-xl bg-secondary/40 border border-border/60">
+                <div>
+                  <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">
+                    Cantidad a cancelar
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    De {cancelItem.quantity} unidades en la orden
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="h-8 w-8 rounded-lg"
+                    disabled={cancelQty <= 1}
+                    onClick={() => setCancelQty((q) => Math.max(1, q - 1))}
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </Button>
+                  <span className="w-8 text-center font-bold text-sm">{cancelQty}</span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="h-8 w-8 rounded-lg"
+                    disabled={cancelQty >= cancelItem.quantity}
+                    onClick={() =>
+                      setCancelQty((q) => Math.min(cancelItem.quantity, q + 1))
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">
                 Estado del producto en cocina / barra

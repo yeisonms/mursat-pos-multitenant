@@ -113,7 +113,7 @@ export default function CheckoutPage() {
       {/* Mini header */}
       <header className="sticky top-0 z-20 bg-background border-b border-border px-4 py-3">
         <div className="max-w-5xl mx-auto flex items-center gap-3">
-          <h1 className="text-lg font-bold">{info?.description || "Mi Restaurante"}</h1>
+          <h1 className="text-lg font-bold">{info?.description || "Mi Negocio"}</h1>
           <span className="text-xs px-2 py-0.5 bg-destructive text-destructive-foreground rounded-full">
             {deliveryMethod === "pickup" ? "Para retirar" : "Domicilio"}
           </span>

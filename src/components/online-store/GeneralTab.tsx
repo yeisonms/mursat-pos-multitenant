@@ -84,7 +84,7 @@ export function GeneralTab({ info }: Props) {
       <CardContent className="space-y-5">
         {/* Logo */}
         <div className="space-y-2">
-          <Label>Logo del Restaurante</Label>
+          <Label>Logo del Negocio</Label>
           <div
             className="relative w-32 h-32 rounded-full border-2 border-dashed border-border bg-muted/40 flex items-center justify-center overflow-hidden cursor-pointer hover:border-primary/50 transition-colors mx-auto"
             onClick={() => logoRef.current?.click()}
@@ -123,7 +123,7 @@ export function GeneralTab({ info }: Props) {
               id="desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ej: La Sinverguenceria Burguer"
+              placeholder="Ej: Mi Negocio"
             />
           </div>
           <div className="space-y-2">
@@ -132,7 +132,7 @@ export function GeneralTab({ info }: Props) {
               id="slog"
               value={slogan}
               onChange={(e) => setSlogan(e.target.value)}
-              placeholder="Ej: Disfruta de la mejor comida al carbón..."
+              placeholder="Ej: Los mejores sabores para ti..."
             />
           </div>
         </div>
@@ -176,7 +176,7 @@ export function GeneralTab({ info }: Props) {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="contacto@restaurante.com"
+                placeholder="contacto@minegocio.com"
                 className="pl-3"
               />
             </div>
@@ -208,7 +208,7 @@ export function GeneralTab({ info }: Props) {
                 id="fb"
                 value={facebookUrl}
                 onChange={(e) => setFacebookUrl(e.target.value)}
-                placeholder="https://facebook.com/mi-restaurante"
+                placeholder="https://facebook.com/mi-negocio"
                 className="pl-10"
               />
             </div>
@@ -223,7 +223,7 @@ export function GeneralTab({ info }: Props) {
                 id="ig"
                 value={instagramUrl}
                 onChange={(e) => setInstagramUrl(e.target.value)}
-                placeholder="https://instagram.com/mi-restaurante"
+                placeholder="https://instagram.com/mi-negocio"
                 className="pl-10"
               />
             </div>

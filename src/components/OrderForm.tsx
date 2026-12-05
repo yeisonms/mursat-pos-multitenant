@@ -46,14 +46,14 @@ const OrderForm = ({ data, onChange }: OrderFormProps) => {
     <div className="space-y-5">
       <div>
         <label className="block text-sm font-medium text-muted-foreground mb-1.5">
-          Nombre del Restaurante
+          Nombre del Negocio
         </label>
         <input
           type="text"
           value={data.restaurant}
           onChange={(e) => updateField("restaurant", e.target.value)}
           className="w-full bg-secondary border border-border rounded-md px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          placeholder="Mi Restaurante"
+          placeholder="Mi Negocio"
         />
       </div>
 

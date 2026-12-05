@@ -9,7 +9,7 @@ export interface RolePermission {
 }
 
 export const PERMISSION_CATEGORIES = {
-  RESTAURANTE: [
+  ÓRDENES: [
     { key: "close_sales", label: "Cerrar ventas" },
     { key: "charge_table", label: "Cobrar mesa" },
     { key: "print_control", label: "Imprimir control de Mesa" },

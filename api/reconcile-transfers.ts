@@ -113,15 +113,15 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: "Método no permitido" });
   }
 
-  // 1. Validar variables de entorno de Sinver y sesión del usuario autenticado
-  const sinverUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const sinverAnonKey =
+  // 1. Validar variables de entorno de Tueta y sesión del usuario autenticado
+  const tuetaUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const tuetaAnonKey =
     process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 
-  if (!sinverUrl || !sinverAnonKey) {
+  if (!tuetaUrl || !tuetaAnonKey) {
     return res.status(500).json({
       error: "Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en el entorno del servidor.",
-      code: "MISSING_SINVER_CONFIG",
+      code: "MISSING_TUETA_CONFIG",
     });
   }
 
@@ -132,7 +132,7 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: "No autenticado. Token requerido." });
   }
 
-  const sinverClient = createClient(sinverUrl, sinverAnonKey, {
+  const tuetaClient = createClient(tuetaUrl, tuetaAnonKey, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   });
@@ -140,13 +140,13 @@ export default async function handler(req: any, res: any) {
   const {
     data: { user },
     error: authError,
-  } = await sinverClient.auth.getUser(token);
+  } = await tuetaClient.auth.getUser(token);
 
   if (authError || !user) {
     return res.status(401).json({ error: "Sesión inválida o expirada." });
   }
 
-  const { data: callerProfile } = await sinverClient
+  const { data: callerProfile } = await tuetaClient
     .from("profiles")
     .select("id, role, full_name")
     .eq("id", user.id)
@@ -189,7 +189,7 @@ export default async function handler(req: any, res: any) {
           return res.status(400).json({ error: "Faltan orderId o shiftDate." });
         }
 
-        const { error } = await sinverClient.from("transfer_reconciliations").upsert(
+        const { error } = await tuetaClient.from("transfer_reconciliations").upsert(
           {
             order_id: orderId,
             cash_register_id: cashRegisterId || null,
@@ -266,7 +266,7 @@ export default async function handler(req: any, res: any) {
           colombia_time: formatColombiaTime(eventMs),
         };
 
-        const { error } = await sinverClient.from("transfer_reconciliations").upsert(
+        const { error } = await tuetaClient.from("transfer_reconciliations").upsert(
           {
             order_id: orderId,
             cash_register_id: cashRegisterId || null,
@@ -297,7 +297,7 @@ export default async function handler(req: any, res: any) {
         if (!orderId) {
           return res.status(400).json({ error: "Falta orderId." });
         }
-        const { error } = await sinverClient
+        const { error } = await tuetaClient
           .from("transfer_reconciliations")
           .delete()
           .eq("order_id", orderId);
@@ -332,7 +332,7 @@ export default async function handler(req: any, res: any) {
             verified_at: new Date().toISOString(),
           }));
 
-          const { error } = await sinverClient
+          const { error } = await tuetaClient
             .from("transfer_reconciliations")
             .upsert(rows, { onConflict: "order_id" });
           if (error) throw error;
@@ -347,7 +347,7 @@ export default async function handler(req: any, res: any) {
       if (msg.includes("transfer_reconciliations") || err?.code === "PGRST205" || err?.code === "42P01") {
         return res.status(500).json({
           error:
-            "Falta ejecutar el script setup-transfer-reconciliation.sql en el SQL Editor del Supabase de Sinver.",
+            "Falta ejecutar el script setup-transfer-reconciliation.sql en el SQL Editor del Supabase de Tueta.",
           code: "MISSING_RECONCILIATION_TABLE",
         });
       }
@@ -439,8 +439,8 @@ export default async function handler(req: any, res: any) {
         .filter((n) => n.event_ms >= shiftStartMs && n.event_ms <= shiftEndMs && n.amount > 0);
     }
 
-    // 4. Consultar pedidos del turno en Sinver (hasta 23:30:00 hora Colombia, sin cancelados)
-    const { data: sinverOrdersRaw, error: ordersError } = await sinverClient
+    // 4. Consultar pedidos del turno en Tueta (hasta 23:30:00 hora Colombia, sin cancelados)
+    const { data: tuetaOrdersRaw, error: ordersError } = await tuetaClient
       .from("orders")
       .select("*")
       .gte("created_at", shiftStartIso)
@@ -449,12 +449,12 @@ export default async function handler(req: any, res: any) {
       .order("created_at", { ascending: true });
 
     if (ordersError) {
-      throw new Error(`Error consultando pedidos en Sinver: ${ordersError.message}`);
+      throw new Error(`Error consultando pedidos en Tueta: ${ordersError.message}`);
     }
 
     // Filtrar pedidos pagados por transferencia (excluye pedidos cuyo cierre pasó después de medianoche al día siguiente)
     const shiftMidnightEndMs = Date.parse(`${shiftDate}T23:59:59.999-05:00`);
-    const transferOrders = (sinverOrdersRaw ?? []).filter((o: any) => {
+    const transferOrders = (tuetaOrdersRaw ?? []).filter((o: any) => {
       if (!isTransferMethod(o.payment_method)) return false;
       if (o.closed_at && Date.parse(o.closed_at) > shiftMidnightEndMs) return false;
       return true;
@@ -465,15 +465,15 @@ export default async function handler(req: any, res: any) {
     // Consultar payments de esos pedidos, perfiles y conciliaciones guardadas
     const [paymentsRes, profilesRes, reconciliationsRes] = await Promise.all([
       orderIds.length > 0
-        ? sinverClient
+        ? tuetaClient
             .from("payments")
             .select("id, order_id, amount, method, created_at")
             .in("order_id", orderIds)
             .order("created_at", { ascending: true })
         : Promise.resolve({ data: [], error: null }),
-      sinverClient.from("profiles").select("id, full_name, role"),
+      tuetaClient.from("profiles").select("id, full_name, role"),
       orderIds.length > 0
-        ? sinverClient
+        ? tuetaClient
             .from("transfer_reconciliations")
             .select("*")
             .in("order_id", orderIds)
@@ -509,7 +509,7 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // Preparar estructura normalizada de pedidos de transferencia de Sinver
+    // Preparar estructura normalizada de pedidos de transferencia de Tueta
     const notifById = new Map<string, NormalizedNotification>(
       validNotifications.map((n) => [n.id, n])
     );
@@ -521,7 +521,7 @@ export default async function handler(req: any, res: any) {
       const rawPaymentAmount = payment ? Math.round(Number(payment.amount || 0)) : null;
 
       // Regla de negocio: las propinas se pagan en efectivo aparte y NO hacen parte de la transferencia.
-      // En Sinver, payments.amount suele guardar (total_amount + tip_amount), así que descontamos tip_amount si viene sumada.
+      // En Tueta, payments.amount suele guardar (total_amount + tip_amount), así que descontamos tip_amount si viene sumada.
       const transferAmount =
         rawPaymentAmount !== null
           ? rawTip > 0 && rawPaymentAmount === rawOrderTotal + rawTip

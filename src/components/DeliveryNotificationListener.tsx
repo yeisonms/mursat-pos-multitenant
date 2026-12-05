@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
 import { getDeliveryPersonId, playDeliveryCompletedSound } from "@/lib/deliveryUtils";
-import type { Order } from "@/types/database";
+import type { Order, SupplyItem } from "@/types/database";
 
 /**
  * Escucha en tiempo real (Supabase Realtime + respaldo por polling ligero)
@@ -26,6 +26,8 @@ export function DeliveryNotificationListener() {
   const processedIdsRef = useRef<Set<string>>(new Set());
   const mountedAtIsoRef = useRef<string>(new Date().toISOString());
   const profilesCacheRef = useRef<Record<string, { full_name: string; role: string }>>({});
+  const supplyStatusRef = useRef<Map<string, "ok" | "low" | "out">>(new Map());
+  const supplyBaselineReadyRef = useRef(false);
 
   useEffect(() => {
     if (!shouldListen) return;
@@ -45,6 +47,71 @@ export function DeliveryNotificationListener() {
     };
 
     ensureProfilesLoaded();
+
+    const getSupplyLevel = (item: SupplyItem): "ok" | "low" | "out" => {
+      const stock = Number(item.current_stock || 0);
+      const min = Number(item.min_stock || 0);
+      if (stock <= 0) return "out";
+      if (stock <= min) return "low";
+      return "ok";
+    };
+
+    const checkLowStockTransitions = async () => {
+      try {
+        const { data } = await supabase
+          .from("supply_items")
+          .select("*")
+          .eq("is_active", true);
+        if (!data) return;
+
+        const items = data as SupplyItem[];
+        if (!supplyBaselineReadyRef.current) {
+          for (const item of items) {
+            supplyStatusRef.current.set(item.id, getSupplyLevel(item));
+          }
+          supplyBaselineReadyRef.current = true;
+          return;
+        }
+
+        let anyChanged = false;
+        for (const item of items) {
+          const prevLevel = supplyStatusRef.current.get(item.id) ?? "ok";
+          const nextLevel = getSupplyLevel(item);
+          if (prevLevel !== nextLevel) {
+            anyChanged = true;
+            supplyStatusRef.current.set(item.id, nextLevel);
+
+            if (nextLevel === "out" && prevLevel !== "out") {
+              toast.error(`Insumo agotado: ${item.name}`, {
+                description: `Stock actual: ${Number(item.current_stock)} ${item.unit} (mín. ${Number(item.min_stock)} ${item.unit})`,
+                duration: 9000,
+                action: {
+                  label: "Ver inventario",
+                  onClick: () => navigate("/admin/insumos?filter=low-stock"),
+                },
+              });
+            } else if (nextLevel === "low" && prevLevel === "ok") {
+              toast.warning(`Stock bajo: ${item.name}`, {
+                description: `Quedan ${Number(item.current_stock)} ${item.unit} (mínimo: ${Number(item.min_stock)} ${item.unit})`,
+                duration: 8000,
+                action: {
+                  label: "Ver inventario",
+                  onClick: () => navigate("/admin/insumos?filter=low-stock"),
+                },
+              });
+            }
+          }
+        }
+
+        if (anyChanged) {
+          qc.invalidateQueries({ queryKey: ["supply_items"] });
+        }
+      } catch {
+        // Silencioso en segundo plano
+      }
+    };
+
+    checkLowStockTransitions();
 
     const handleDeliveredOrder = async (order: Order) => {
       if (order.type !== "domicilio" || order.status !== "cerrado") return;
@@ -107,6 +174,11 @@ export function DeliveryNotificationListener() {
         (payload) => {
           const updated = payload.new as Order;
           const previousStatus = (payload.old as Partial<Order> | undefined)?.status;
+          if (updated?.status === "cerrado" && previousStatus !== "cerrado") {
+            qc.invalidateQueries({ queryKey: ["supply_items"] });
+            qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+            setTimeout(() => checkLowStockTransitions(), 600);
+          }
           if (
             updated?.type === "domicilio" &&
             updated?.status === "cerrado" &&
@@ -140,7 +212,10 @@ export function DeliveryNotificationListener() {
       }
     };
 
-    const interval = setInterval(pollRecentClosures, 8000);
+    const interval = setInterval(() => {
+      pollRecentClosures();
+      checkLowStockTransitions();
+    }, 10000);
 
     return () => {
       clearInterval(interval);

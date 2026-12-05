@@ -32,7 +32,7 @@ const allMainSections: NavSection[] = [
   { title: "Inventario", url: "/admin/insumos", icon: Package, match: ["/admin/insumos"] },
   { title: "Ventas", url: "/admin/sales", icon: DollarSign, match: ["/admin/sales"], allowedRoles: ["admin"] },
   { title: "Gastos", url: "/admin/gastos", icon: TrendingDown, match: ["/admin/gastos"], allowedRoles: ["admin"] },
-  { title: "Restaurante", url: "/restaurant/counter", icon: ShoppingCart, match: ["/restaurant"] },
+  { title: "Órdenes", url: "/restaurant/counter", icon: ShoppingCart, match: ["/restaurant"] },
   { title: "Tienda Online", url: "/admin/online-store", icon: Store, match: ["/admin/online-store"], allowedRoles: ["admin"] },
   { title: "Configuración", url: "/admin/tables", icon: Settings, match: ["/admin/tables", "/admin/settings", "/admin/team", "/admin/printers", "/admin/payment-methods", "/admin/permissions"], allowedRoles: ["admin"] },
 ];

@@ -1,5 +1,5 @@
 {
-    "name": "sinver-print-proxy",
+    "name": "tueta-print-proxy",
     "version": "1.0.0",
     "description": "Local Print Proxy for forwarding raw thermal printer commands",
     "main": "index.js",

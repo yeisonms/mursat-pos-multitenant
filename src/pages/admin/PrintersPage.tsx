@@ -28,7 +28,7 @@ export default function PrintersPage() {
     const value = checked ? "enabled" : "disabled";
     localStorage.setItem(PRINT_MODE_KEY, value);
     setPrintMode(checked);
-    window.dispatchEvent(new CustomEvent("sinver_print_mode_changed", { detail: value }));
+    window.dispatchEvent(new CustomEvent("tueta_print_mode_changed", { detail: value }));
     toast.success(checked ? "✅ Modo Impresión Activado" : "🔕 Modo Impresión Desactivado", {
       description: checked
         ? "Este equipo recibirá y enviará comandas a cocina."

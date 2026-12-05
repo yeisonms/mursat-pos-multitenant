@@ -75,7 +75,7 @@ export function useRestaurantInfo() {
       if (!data) {
         const { data: newData, error: insertError } = await supabase
           .from("restaurant_info")
-          .insert({ name: "Mi Restaurante", description: "Mi Restaurante" } as any)
+          .insert({ name: "Mi Negocio", description: "Mi Negocio" } as any)
           .select()
           .single();
 

@@ -33,7 +33,7 @@ export function MenuQrTab({ info }: { info: any }) {
         // Create an invisible anchor node to trigger download
         const downloadLink = document.createElement("a");
         downloadLink.href = pngUrl;
-        downloadLink.download = "QR_Menu_Restaurante.png";
+        downloadLink.download = "QR_Menu_Negocio.png";
         document.body.appendChild(downloadLink);
         downloadLink.click();
         document.body.removeChild(downloadLink);

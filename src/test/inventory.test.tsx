@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import {
   isLowStock,
+  filterLowStockSupplies,
   recipeAppliesToOrderType,
   calculateRecipeEstimatedCost,
   type ProductRecipeDraft,
@@ -103,5 +104,33 @@ describe("Inventory & Recipes domain logic", () => {
     fireEvent.click(applyBtn);
     // 1*350 + 200*12 = 2750
     expect(onApplyCost).toHaveBeenCalledWith(2750);
+  });
+
+  it("sorts low-stock alerts with out-of-stock supplies first and excludes optimal or inactive items", () => {
+    const outItem: SupplyItem = {
+      ...mockSupplies[0],
+      id: "sup-agotado",
+      name: "Cono Agotado",
+      current_stock: 0,
+      min_stock: 20,
+      is_active: true,
+    };
+    const inactiveLow: SupplyItem = {
+      ...mockSupplies[1],
+      id: "sup-inactivo",
+      name: "Insumo Inactivo",
+      current_stock: 0,
+      min_stock: 10,
+      is_active: false,
+    };
+
+    const result = filterLowStockSupplies([
+      mockSupplies[0], // 200 > 50 (optimal)
+      mockSupplies[1], // 40 <= 100 (low)
+      outItem,         // 0 <= 20 (out)
+      inactiveLow,     // inactive
+    ]);
+
+    expect(result.map((s) => s.id)).toEqual(["sup-agotado", "sup-servilleta"]);
   });
 });

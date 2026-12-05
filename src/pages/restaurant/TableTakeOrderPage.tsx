@@ -94,7 +94,7 @@ export default function TableTakeOrderPage() {
 
     try {
       await printControlReceipt({
-        restaurantName: (restaurantInfo as any)?.restaurant_name ?? "MI RESTAURANTE",
+        restaurantName: (restaurantInfo as any)?.restaurant_name ?? "MI NEGOCIO",
         nit: (restaurantInfo as any)?.nit ?? "",
         address: (restaurantInfo as any)?.address ?? "",
         phone: (restaurantInfo as any)?.phone ?? "",

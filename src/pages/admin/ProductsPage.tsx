@@ -264,7 +264,7 @@ export default function ProductsPage() {
         <div className="p-6 border-b border-border/50 bg-background/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Productos</h1>
-            <p className="text-sm text-muted-foreground mt-1">Gestiona el menú de tu restaurante</p>
+            <p className="text-sm text-muted-foreground mt-1">Gestiona el menú de tu negocio</p>
           </div>
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
             <div className="relative w-full sm:w-64">
@@ -390,7 +390,7 @@ export default function ProductsPage() {
           <div className="space-y-4 py-2 flex-1 overflow-y-auto pr-2">
             <div>
               <Label>Nombre *</Label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ej: Hamburguesa Clásica" />
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ej: Producto Especial" />
             </div>
             <div>
               <Label>Descripción</Label>
@@ -426,7 +426,7 @@ export default function ProductsPage() {
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Los productos sin categoría o con categoría sin impresora asignada no se imprimirán en cocina/parrilla.
+                Los productos sin categoría o con categoría sin impresora asignada no se imprimirán en cocina/barra.
               </p>
             </div>
             {/* Modifier Groups Multi-Select */}

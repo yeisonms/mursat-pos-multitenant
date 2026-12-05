@@ -90,7 +90,7 @@ export function UserFormDialog({ open, onOpenChange, mode, initialData, onSave, 
                                 disabled={mode === "edit"} // Prevent changing email on edit to keep things simple
                                 value={formData.email}
                                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                placeholder="usuario@tu-restaurante.com"
+                                placeholder="usuario@minegocio.com"
                             />
                         </div>
                         {mode === "create" && (

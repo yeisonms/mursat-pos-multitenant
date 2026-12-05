@@ -104,7 +104,7 @@ app.post('/print', async (req, res) => {
 
 app.listen(PORT, () => {
     console.log('=================================');
-    console.log(`🖨️ Sinver Local Print Proxy `);
+    console.log(`🖨️ Tueta Local Print Proxy `);
     console.log(`Listening on http://localhost:${PORT}`);
     console.log('=================================');
     console.log('Keep this window open while taking orders to enable TCP printing.');

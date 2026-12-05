@@ -17,14 +17,14 @@ interface OrderData {
 }
 
 const defaultOrder: OrderData = {
-  restaurant: "La Buena Mesa",
+  restaurant: "Las Delicias de Tueta",
   table: "5",
   items: [
-    { name: "Hamburguesa Clásica", qty: 2, price: 8.5 },
-    { name: "Papas Fritas", qty: 1, price: 3.0 },
-    { name: "Refresco Grande", qty: 2, price: 2.5 },
+    { name: "Ensalada de Frutas", qty: 2, price: 12000 },
+    { name: "Cono 1 Bola", qty: 1, price: 6000 },
+    { name: "Malteada Especial", qty: 2, price: 10000 },
   ],
-  total: 25.0,
+  total: 50000,
 };
 
 const Index = () => {

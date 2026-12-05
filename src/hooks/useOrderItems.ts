@@ -148,23 +148,69 @@ export function useCancelOrderItem() {
       reason,
       orderId,
       wasPrepared = false,
+      cancelQuantity,
     }: {
       itemId: string;
       reason: string;
       orderId: string;
       wasPrepared?: boolean;
+      cancelQuantity?: number;
     }) => {
       const taggedReason = wasPrepared
         ? `[Preparado / Merma] ${reason}`
         : `[No preparado] ${reason}`;
 
-      const { data: canceledItem, error } = await supabase
+      // 1. Obtener el ítem original para saber si es cancelación total o parcial
+      const { data: originalItem, error: fetchErr } = await supabase
         .from("order_items")
-        .update({ status: "cancelado", cancellation_reason: taggedReason })
+        .select("*")
         .eq("id", itemId)
-        .select()
         .single();
-      if (error) throw error;
+      if (fetchErr || !originalItem) throw fetchErr || new Error("Ítem no encontrado");
+
+      const qtyToCancel = Math.min(
+        originalItem.quantity,
+        Math.max(1, Math.round(cancelQuantity ?? originalItem.quantity))
+      );
+      const isPartial = qtyToCancel < originalItem.quantity;
+
+      let canceledRow = originalItem;
+
+      if (isPartial) {
+        // Reducir cantidad del ítem activo
+        const { error: updErr } = await supabase
+          .from("order_items")
+          .update({ quantity: originalItem.quantity - qtyToCancel })
+          .eq("id", itemId);
+        if (updErr) throw updErr;
+
+        // Registrar fila cancelada por la cantidad exacta anulada para trazabilidad
+        const { data: splitCanceled, error: insErr } = await supabase
+          .from("order_items")
+          .insert({
+            order_id: orderId,
+            product_id: originalItem.product_id,
+            quantity: qtyToCancel,
+            unit_price: originalItem.unit_price,
+            notes: originalItem.notes,
+            modifiers: originalItem.modifiers ?? [],
+            status: "cancelado",
+            cancellation_reason: taggedReason,
+          })
+          .select()
+          .single();
+        if (insErr) throw insErr;
+        if (splitCanceled) canceledRow = splitCanceled;
+      } else {
+        const { data: updatedItem, error } = await supabase
+          .from("order_items")
+          .update({ status: "cancelado", cancellation_reason: taggedReason })
+          .eq("id", itemId)
+          .select()
+          .single();
+        if (error) throw error;
+        if (updatedItem) canceledRow = updatedItem;
+      }
 
       const { data: orderData } = await supabase
         .from("orders")
@@ -172,8 +218,8 @@ export function useCancelOrderItem() {
         .eq("id", orderId)
         .single();
 
-      if (canceledItem && orderData) {
-        const discount = canceledItem.quantity * canceledItem.unit_price;
+      if (canceledRow && orderData) {
+        const discount = qtyToCancel * originalItem.unit_price;
         await supabase
           .from("orders")
           .update({ total_amount: Math.max(0, orderData.total_amount - discount) })
@@ -183,18 +229,18 @@ export function useCancelOrderItem() {
         const alreadyDeducted = Boolean(orderData.inventory_deducted);
 
         // Caso 1: Orden abierta (aún no había descontado stock) y el producto SÍ fue preparado -> registrar merma
-        if (wasPrepared && !alreadyDeducted && canceledItem.product_id) {
+        if (wasPrepared && !alreadyDeducted && canceledRow.product_id) {
           const { error: wasteRpcErr } = await supabase.rpc("register_order_item_waste", {
-            p_order_item_id: itemId,
+            p_order_item_id: canceledRow.id,
             p_reason: reason,
           });
 
           // Respaldo automático usando register_inventory_movement (ya desplegada en schema_limpio)
           if (wasteRpcErr) {
             const totals = await computeItemSupplyQuantities({
-              productId: canceledItem.product_id,
-              quantity: canceledItem.quantity,
-              modifiers: Array.isArray(canceledItem.modifiers) ? canceledItem.modifiers : [],
+              productId: canceledRow.product_id,
+              quantity: qtyToCancel,
+              modifiers: Array.isArray(canceledRow.modifiers) ? canceledRow.modifiers : [],
               orderType,
             });
 
@@ -203,18 +249,18 @@ export function useCancelOrderItem() {
                 p_supply_item_id: supplyId,
                 p_movement_type: "merma_desperdicio",
                 p_quantity: Math.round(qty * 1000) / 1000,
-                p_notes: `Merma por cancelación en orden #${orderData.order_number}: ${reason}`,
+                p_notes: `Merma por cancelación (${qtyToCancel}x) en orden #${orderData.order_number}: ${reason}`,
               });
             }
           }
         }
 
         // Caso 2: Orden que ya había descontado stock y el ítem NO fue preparado -> reintegrar stock útil
-        if (!wasPrepared && alreadyDeducted && canceledItem.product_id) {
+        if (!wasPrepared && alreadyDeducted && canceledRow.product_id) {
           const totals = await computeItemSupplyQuantities({
-            productId: canceledItem.product_id,
-            quantity: canceledItem.quantity,
-            modifiers: Array.isArray(canceledItem.modifiers) ? canceledItem.modifiers : [],
+            productId: canceledRow.product_id,
+            quantity: qtyToCancel,
+            modifiers: Array.isArray(canceledRow.modifiers) ? canceledRow.modifiers : [],
             orderType,
           });
 
@@ -223,7 +269,7 @@ export function useCancelOrderItem() {
               p_supply_item_id: supplyId,
               p_movement_type: "reversion_cancelacion",
               p_quantity: Math.round(qty * 1000) / 1000,
-              p_notes: `Reversión por ítem no preparado en orden #${orderData.order_number}: ${reason}`,
+              p_notes: `Reversión por ítem no preparado (${qtyToCancel}x) en orden #${orderData.order_number}: ${reason}`,
             });
           }
         }

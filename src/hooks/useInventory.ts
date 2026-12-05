@@ -71,6 +71,20 @@ export function isLowStock(
   return Boolean(item.is_active) && Number(item.current_stock) <= Number(item.min_stock);
 }
 
+export function filterLowStockSupplies(items: SupplyItem[]): SupplyItem[] {
+  return items
+    .filter((item) => isLowStock(item))
+    .sort((a, b) => {
+      const aOut = Number(a.current_stock) <= 0 ? 0 : 1;
+      const bOut = Number(b.current_stock) <= 0 ? 0 : 1;
+      if (aOut !== bOut) return aOut - bOut;
+      const aGap = Number(a.current_stock) - Number(a.min_stock);
+      const bGap = Number(b.current_stock) - Number(b.min_stock);
+      if (aGap !== bGap) return aGap - bGap;
+      return a.name.localeCompare(b.name);
+    });
+}
+
 export function recipeAppliesToOrderType(
   scope: RecipeOrderTypeScope,
   orderType: "mesa" | "domicilio" | "recoger"
@@ -123,6 +137,23 @@ export function useSupplyItems(onlyActive = false) {
       const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as SupplyItem[];
+    },
+  });
+}
+
+export function useLowStockSupplies(enabled = true) {
+  return useQuery<SupplyItem[]>({
+    queryKey: ["supply_items", "low-stock"],
+    enabled,
+    refetchInterval: 15000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("supply_items")
+        .select("*")
+        .eq("is_active", true)
+        .order("name", { ascending: true });
+      if (error) throw error;
+      return filterLowStockSupplies((data ?? []) as SupplyItem[]);
     },
   });
 }

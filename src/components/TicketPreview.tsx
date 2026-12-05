@@ -39,7 +39,7 @@ const TicketPreview = forwardRef<HTMLDivElement, TicketProps>(
         {/* Header */}
         <div className="text-center mb-2">
           <div className="text-lg font-bold tracking-wide uppercase">
-            {restaurant || "RESTAURANTE"}
+            {restaurant || "MI NEGOCIO"}
           </div>
           <div className="text-ticket-muted text-xs mt-1">
             Ticket de Prueba

@@ -380,7 +380,7 @@ export function TransferReconciliationDialog({
               <div>
                 <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2 text-white">
                   <Smartphone className="h-5 w-5" />
-                  Conciliación Nocturna de Transferencias (Sinver × transferYA)
+                  Conciliación Nocturna de Transferencias (Tueta × transferYA)
                 </DialogTitle>
                 <DialogDescription className="text-violet-100 text-xs mt-0.5">
                   Turno 00:00 a 23:30 Hora Colombia (America/Bogota, UTC-5) • Cruce 1 a 1 contra pagos PROCESSED
@@ -438,7 +438,7 @@ export function TransferReconciliationDialog({
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>
                   El cruce en vivo está activo. Para guardar revisiones manuales en base de datos, ejecuta{" "}
-                  <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de Sinver.
+                  <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de Tueta.
                 </span>
               </div>
             )}

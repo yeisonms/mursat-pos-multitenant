@@ -1,4 +1,4 @@
-// Diagnóstico de SOLO LECTURA de la conexión Sinver -> transferYA.
+// Diagnóstico de SOLO LECTURA de la conexión Tueta -> transferYA.
 // Uso:  npm run test:transferya            (turno de hoy, hora Colombia)
 //       npm run test:transferya -- 2026-12-02   (turno de una fecha específica)
 //

@@ -38,7 +38,7 @@ export default function RestaurantLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const currentTab = desktopTabs.find((t) => location.pathname.startsWith(t.url));
-  const pageTitle = currentTab?.title ?? "Restaurante";
+  const pageTitle = currentTab?.title ?? "Órdenes";
 
   const visibleMobileItems = useMemo(() =>
     mobileNavItems.filter(item => !item.allowedRoles || (role && item.allowedRoles.includes(role))),

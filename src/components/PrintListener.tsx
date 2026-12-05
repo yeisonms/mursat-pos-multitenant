@@ -3,13 +3,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { executePrintJob, type PrintComandaOptions } from "@/lib/printService";
 import { toast } from "sonner";
 
-export const PRINT_MODE_KEY = "sinver_print_mode";
+export const PRINT_MODE_KEY = "tueta_print_mode";
 
 /**
  * PrintListener — Background daemon that picks up print jobs from Supabase Realtime.
  *
  * IMPORTANT: This component is only active if the user has explicitly enabled
- * "Print Mode" on this device (stored in localStorage as sinver_print_mode=enabled).
+ * "Print Mode" on this device (stored in localStorage as tueta_print_mode=enabled).
  *
  * This prevents multiple open tabs or remote devices from competing to claim
  * the same print job, which was causing silent failures.
@@ -33,10 +33,10 @@ export default function PrintListener() {
       setIsPrintModeEnabled(newValue === "enabled");
     };
     window.addEventListener("storage", handleStorage);
-    window.addEventListener("sinver_print_mode_changed", handleCustom);
+    window.addEventListener("tueta_print_mode_changed", handleCustom);
     return () => {
       window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("sinver_print_mode_changed", handleCustom);
+      window.removeEventListener("tueta_print_mode_changed", handleCustom);
     };
   }, []);
 

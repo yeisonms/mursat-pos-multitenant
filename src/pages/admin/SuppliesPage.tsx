@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Package,
   Plus,
@@ -99,9 +100,18 @@ export default function SuppliesPage() {
   const registerMovement = useRegisterInventoryMovement();
 
   // Filters
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [onlyLowStock, setOnlyLowStock] = useState(
+    () => searchParams.get("filter") === "low-stock"
+  );
+
+  useEffect(() => {
+    if (searchParams.get("filter") === "low-stock") {
+      setOnlyLowStock(true);
+    }
+  }, [searchParams]);
 
   // Create / Edit Supply Modal
   const [supplyModalOpen, setSupplyModalOpen] = useState(false);
@@ -320,7 +330,13 @@ export default function SuppliesPage() {
 
         <button
           type="button"
-          onClick={() => setOnlyLowStock((prev) => !prev)}
+          onClick={() => {
+            const next = !onlyLowStock;
+            setOnlyLowStock(next);
+            if (!next && searchParams.get("filter") === "low-stock") {
+              setSearchParams({});
+            }
+          }}
           className={`text-left rounded-2xl border p-5 shadow-premium-soft flex items-center justify-between transition-all ${
             onlyLowStock
               ? "bg-destructive/10 border-destructive/40 ring-2 ring-destructive/20"

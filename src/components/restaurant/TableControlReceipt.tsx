@@ -72,7 +72,7 @@ const TableControlReceipt = forwardRef<HTMLDivElement, TableControlReceiptProps>
       >
         {/* Header */}
         <div style={{ textAlign: "center", fontSize: "18px", fontWeight: 800, marginBottom: 4 }}>
-          {restaurantName || "MI RESTAURANTE"}
+          {restaurantName || "MI NEGOCIO"}
         </div>
 
         {/* Company data */}

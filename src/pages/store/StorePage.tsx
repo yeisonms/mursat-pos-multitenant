@@ -120,7 +120,7 @@ export default function StorePage() {
             {info?.logo_url && (
               <img src={info.logo_url} alt="Logo" className="w-12 h-12 object-contain rounded-full border border-gray-100 shadow-sm bg-white" />
             )}
-            <h1 className="text-xl font-bold text-gray-900">{info?.description || "Mi Restaurante"}</h1>
+            <h1 className="text-xl font-bold text-gray-900">{info?.description || "Mi Negocio"}</h1>
             <Badge variant={isOpen ? "default" : "destructive"} className="text-[10px] sm:text-xs">
               {isOpen ? "Abierto" : "Cerrado"}
             </Badge>
@@ -235,7 +235,7 @@ export default function StorePage() {
       )}
 
       {/* Nuevo Footer */}
-      <footer className="bg-[#C81E1E] text-white mt-12 pt-12 pb-6">
+      <footer className="bg-navbar text-navbar-foreground mt-12 pt-12 pb-6">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-8">
           {/* Col 1 */}
           <div className="flex flex-col gap-4">
@@ -243,7 +243,7 @@ export default function StorePage() {
               {info?.logo_url && (
                 <img src={info.logo_url} alt="Logo" className="w-16 h-16 object-contain rounded-full bg-white/10 p-1" />
               )}
-              <h2 className="text-xl font-bold leading-tight">{info?.description || "La Sinverguenceria"}</h2>
+              <h2 className="text-xl font-bold leading-tight">{info?.description || "Las Delicias de Tueta"}</h2>
             </div>
             {info?.slogan && (
               <p className="text-white/80 text-sm leading-relaxed max-w-sm">
@@ -258,11 +258,11 @@ export default function StorePage() {
             <ul className="space-y-3 text-sm text-white/90">
               <li className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-white shrink-0 mt-0.5" />
-                <span className="leading-snug max-w-xs">{info?.address || "calle 4 # 4-20"}</span>
+                <span className="leading-snug max-w-xs">{info?.address || "Dirección por configurar"}</span>
               </li>
               <li className="flex items-center gap-3">
                 <Clock className="w-4 h-4 text-white shrink-0" />
-                <span>5:30 pm a 11:00 pm</span>
+                <span>Consulta nuestro horario</span>
               </li>
             </ul>
           </div>
@@ -273,11 +273,11 @@ export default function StorePage() {
             <ul className="space-y-3 text-sm text-white/90">
               <li className="flex items-center gap-3">
                 <Phone className="w-4 h-4 text-white shrink-0" />
-                <span>{info?.phone || "3184723859"}</span>
+                <span>{info?.phone || "Teléfono por configurar"}</span>
               </li>
               <li className="flex items-center gap-3">
                 <Mail className="w-4 h-4 text-white shrink-0" />
-                <span>{info?.email || "edwinbeto11@gmail.com"}</span>
+                <span>{info?.email || "contacto@lasdeliciasdetueta.com"}</span>
               </li>
             </ul>
           </div>
@@ -298,7 +298,7 @@ export default function StorePage() {
                 <li className="flex items-center gap-3">
                   <a href={info.facebook_url} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-white/80 transition-colors">
                     <Facebook className="w-4 h-4 text-white shrink-0" />
-                    <span>LASINVERGUENCERIA</span>
+                    <span>{info?.description || "Las Delicias de Tueta"}</span>
                   </a>
                 </li>
               )}
@@ -306,7 +306,7 @@ export default function StorePage() {
                 <li className="flex items-center gap-3">
                   <a href={info.instagram_url} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-white/80 transition-colors">
                     <Instagram className="w-4 h-4 text-white shrink-0" />
-                    <span>La Sinverguenceria</span>
+                    <span>{info?.description || "Las Delicias de Tueta"}</span>
                   </a>
                 </li>
               )}
@@ -316,7 +316,7 @@ export default function StorePage() {
 
         {/* Bottom Bar */}
         <div className="border-t border-white/20 pt-6 px-6 max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-xs text-white/60 gap-4">
-          <p>© 2026 {info?.description || "La Sinverguenceria"}. Todos los derechos reservados.</p>
+          <p>© 2026 {info?.description || "Las Delicias de Tueta"}. Todos los derechos reservados.</p>
           <p>Desarrollado por <span className="text-white/80 font-medium">Mursat Solutions</span></p>
         </div>
       </footer>
