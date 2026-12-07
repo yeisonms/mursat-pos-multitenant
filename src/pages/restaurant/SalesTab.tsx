@@ -2,7 +2,9 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
-import { CalendarIcon, Loader2, Pencil, FileText, Printer, Trash2, Filter, ArrowLeft } from "lucide-react";
+import { CalendarIcon, Loader2, Pencil, FileText, Printer, Trash2, Filter, ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { exportSalesToExcel } from "@/lib/salesExport";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -492,6 +494,25 @@ export default function SalesTab() {
         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
           <h1 className="text-sm font-bold tracking-tight uppercase text-foreground">Ventas</h1>
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={filtered.length === 0}
+              className="h-8 text-xs gap-1.5 border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
+              onClick={() => {
+                const periodLabel = `${format(from, "yyyy-MM-dd")}_a_${format(to, "yyyy-MM-dd")}`;
+                exportSalesToExcel({
+                  orders: filtered,
+                  profileMap,
+                  tableMap,
+                  periodLabel,
+                });
+                toast.success(`Exportadas ${filtered.length} venta(s) a Excel`);
+              }}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Exportar Excel
+            </Button>
             {/* Mobile filter toggle */}
             {isMobile && (
               <Button

@@ -52,6 +52,28 @@ export function useDeleteModifierGroup() {
 }
 
 // Modifier Options
+export interface ModifierOptionWithGroup extends ModifierOption {
+  modifier_groups?: {
+    id: string;
+    name: string;
+    public_name: string | null;
+  } | null;
+}
+
+export function useAllModifierOptions() {
+  return useQuery<ModifierOptionWithGroup[]>({
+    queryKey: ["modifier_options", "all"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("modifier_options")
+        .select("*, modifier_groups:group_id(id, name, public_name)")
+        .order("name", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as ModifierOptionWithGroup[];
+    },
+  });
+}
+
 export function useModifierOptions(groupId: string | null) {
   return useQuery<ModifierOption[]>({
     queryKey: ["modifier_options", groupId],
@@ -78,6 +100,7 @@ export function useCreateModifierOption() {
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["modifier_options", vars.group_id] });
+      qc.invalidateQueries({ queryKey: ["modifier_options", "all"] });
     },
   });
 }
@@ -92,6 +115,7 @@ export function useDeleteModifierOption() {
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["modifier_options", vars.groupId] });
+      qc.invalidateQueries({ queryKey: ["modifier_options", "all"] });
     },
   });
 }

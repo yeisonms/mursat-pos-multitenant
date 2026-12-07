@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, Search, Loader2, Upload, X, ImageIcon, ChevronDown, Star, FileSpreadsheet } from "lucide-react";
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from "@/hooks/useProducts";
 import { useCategories } from "@/hooks/useCategories";
@@ -40,6 +41,7 @@ const emptyForm = {
 };
 
 export default function ProductsPage() {
+  const qc = useQueryClient();
   const { data: products = [], isLoading: loadingProducts, refetch: refetchProducts } = useProducts();
   const { data: categories = [], isLoading: loadingCategories } = useCategories();
   const { data: modifierGroups = [] } = useModifierGroups();
@@ -166,11 +168,13 @@ export default function ProductsPage() {
         await updateProduct.mutateAsync({ id: editing.id, ...payload });
         await saveModifierGroups(editing.id);
         await saveProductRecipes(editing.id, recipeRows);
+        qc.invalidateQueries({ queryKey: ["product_recipes"] });
         toast({ title: "Producto actualizado" });
       } else {
         const newProduct = await createProduct.mutateAsync(payload as Omit<Product, "id">);
         await saveModifierGroups(newProduct.id);
         await saveProductRecipes(newProduct.id, recipeRows);
+        qc.invalidateQueries({ queryKey: ["product_recipes"] });
         toast({ title: "Producto creado" });
       }
       setDialogOpen(false);

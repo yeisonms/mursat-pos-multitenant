@@ -14,9 +14,11 @@ import {
   CheckCircle2,
   Boxes,
   FileSpreadsheet,
+  Calculator,
+  Banknote,
 } from "lucide-react";
 import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
   useSupplyItems,
@@ -29,6 +31,7 @@ import {
   SUPPLY_UNITS,
   MOVEMENT_TYPE_LABELS,
   isLowStock,
+  calculateWeightedAverageCost,
 } from "@/hooks/useInventory";
 import type {
   SupplyItem,
@@ -40,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -117,14 +121,42 @@ export default function SuppliesPage() {
   const [supplyModalOpen, setSupplyModalOpen] = useState(false);
   const [editingSupply, setEditingSupply] = useState<SupplyItem | null>(null);
   const [form, setForm] = useState(emptySupplyForm);
+  const [initialTotalPaid, setInitialTotalPaid] = useState("");
 
   // Stock Movement Modal
   const [movementModalOpen, setMovementModalOpen] = useState(false);
   const [movementSupply, setMovementSupply] = useState<SupplyItem | null>(null);
   const [movementType, setMovementType] = useState<ManualMovementOption>("compra_entrada");
   const [movementQty, setMovementQty] = useState("");
+  const [movementCostMode, setMovementCostMode] = useState<"total" | "unit">("total");
+  const [movementTotalPaid, setMovementTotalPaid] = useState("");
   const [movementUnitCost, setMovementUnitCost] = useState("");
   const [movementNotes, setMovementNotes] = useState("");
+  const [payFromOpenRegister, setPayFromOpenRegister] = useState(false);
+  const [selectedOpenRegisterId, setSelectedOpenRegisterId] = useState<string>("");
+
+  const { data: openCashRegisters = [] } = useQuery<{ id: string; opened_at: string }[]>({
+    queryKey: ["open-cash-registers"],
+    enabled: movementModalOpen,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("cash_registers")
+        .select("id, opened_at")
+        .eq("status", "open")
+        .order("opened_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  useEffect(() => {
+    if (openCashRegisters.length > 0 && !selectedOpenRegisterId) {
+      setSelectedOpenRegisterId(openCashRegisters[0].id);
+    } else if (openCashRegisters.length === 0) {
+      setSelectedOpenRegisterId("");
+      setPayFromOpenRegister(false);
+    }
+  }, [openCashRegisters, selectedOpenRegisterId]);
 
   // Kardex Drawer
   const [kardexOpen, setKardexOpen] = useState(false);
@@ -187,11 +219,13 @@ export default function SuppliesPage() {
   const openCreateModal = () => {
     setEditingSupply(null);
     setForm(emptySupplyForm);
+    setInitialTotalPaid("");
     setSupplyModalOpen(true);
   };
 
   const openEditModal = (item: SupplyItem) => {
     setEditingSupply(item);
+    setInitialTotalPaid("");
     setForm({
       sku: item.sku || "",
       name: item.name,
@@ -253,10 +287,33 @@ export default function SuppliesPage() {
     setMovementSupply(item);
     setMovementType(defaultType);
     setMovementQty("");
+    setMovementCostMode("total");
+    setMovementTotalPaid("");
     setMovementUnitCost(String(item.unit_cost ?? 0));
     setMovementNotes("");
+    setPayFromOpenRegister(false);
     setMovementModalOpen(true);
   };
+
+  const effectivePurchaseUnitCost = useMemo(() => {
+    const qty = Math.abs(Number(movementQty) || 0);
+    if (movementCostMode === "total") {
+      const total = Math.max(0, Number(movementTotalPaid) || 0);
+      if (qty > 0 && total > 0) {
+        return Math.round((total / qty) * 10000) / 10000;
+      }
+      return Math.max(0, Number(movementSupply?.unit_cost ?? 0));
+    }
+    return Math.max(0, Number(movementUnitCost) || 0);
+  }, [movementCostMode, movementTotalPaid, movementUnitCost, movementQty, movementSupply]);
+
+  const effectivePurchaseTotal = useMemo(() => {
+    const qty = Math.abs(Number(movementQty) || 0);
+    if (movementCostMode === "total") {
+      return Math.max(0, Number(movementTotalPaid) || 0);
+    }
+    return Math.round(qty * effectivePurchaseUnitCost * 100) / 100;
+  }, [movementCostMode, movementTotalPaid, movementQty, effectivePurchaseUnitCost]);
 
   const previewNewStock = useMemo(() => {
     if (!movementSupply) return 0;
@@ -267,6 +324,30 @@ export default function SuppliesPage() {
     }
     return current - qty;
   }, [movementSupply, movementQty, movementType]);
+
+  const previewWeightedCost = useMemo(() => {
+    if (!movementSupply || movementType !== "compra_entrada") return null;
+    const qty = Math.abs(Number(movementQty) || 0);
+    if (qty <= 0) return null;
+    return calculateWeightedAverageCost(
+      Number(movementSupply.current_stock || 0),
+      Number(movementSupply.unit_cost || 0),
+      qty,
+      effectivePurchaseUnitCost
+    );
+  }, [movementSupply, movementType, movementQty, effectivePurchaseUnitCost]);
+
+  const handleSwitchCostMode = (mode: "total" | "unit") => {
+    if (mode === movementCostMode) return;
+    const qty = Math.abs(Number(movementQty) || 0);
+    if (mode === "unit") {
+      setMovementUnitCost(String(effectivePurchaseUnitCost));
+    } else if (qty > 0) {
+      const total = Math.round(qty * (Number(movementUnitCost) || 0));
+      setMovementTotalPaid(total > 0 ? String(total) : "");
+    }
+    setMovementCostMode(mode);
+  };
 
   const handleSaveMovement = async () => {
     if (!movementSupply) return;
@@ -279,20 +360,56 @@ export default function SuppliesPage() {
       return;
     }
 
+    const finalUnitCost =
+      movementType === "compra_entrada" ? effectivePurchaseUnitCost : null;
+    const cashRegisterIdToCharge =
+      movementType === "compra_entrada" &&
+      payFromOpenRegister &&
+      (selectedOpenRegisterId || openCashRegisters[0]?.id)
+        ? selectedOpenRegisterId || openCashRegisters[0].id
+        : null;
+
+    if (
+      movementType === "compra_entrada" &&
+      payFromOpenRegister &&
+      effectivePurchaseTotal <= 0
+    ) {
+      toast({
+        title: "Ingresa el valor pagado para descontarlo de la caja abierta",
+        variant: "destructive",
+      });
+      return;
+    }
+
     try {
       await registerMovement.mutateAsync({
         supply_item_id: movementSupply.id,
         movement_type: movementType,
         quantity: Math.abs(qty),
-        unit_cost:
-          movementType === "compra_entrada"
-            ? Math.max(0, Number(movementUnitCost) || 0)
-            : null,
+        unit_cost: finalUnitCost,
         notes: movementNotes.trim() || null,
+        paid_from_cash_register: cashRegisterIdToCharge
+          ? {
+              cash_register_id: cashRegisterIdToCharge,
+              total_paid: effectivePurchaseTotal,
+              supply_name: movementSupply.name,
+              supply_category: movementSupply.category,
+              unit: movementSupply.unit,
+            }
+          : null,
       });
+      const cppMsg =
+        movementType === "compra_entrada" && previewWeightedCost !== null
+          ? ` · Costo prom.: $${previewWeightedCost.toLocaleString("es-CO", {
+              maximumFractionDigits: 2,
+            })}/${movementSupply.unit}`
+          : "";
+      const cashMsg = cashRegisterIdToCharge
+        ? ` · Descontado $${Math.round(effectivePurchaseTotal).toLocaleString("es-CO")} de caja abierta`
+        : "";
       toast({
         title: "Movimiento registrado",
-        description: `${movementSupply.name}: nuevo stock ${formatQty(previewNewStock)} ${movementSupply.unit}`,
+        description: `${movementSupply.name}: nuevo stock ${formatQty(previewNewStock)} ${movementSupply.unit}${cppMsg}${cashMsg}`,
       });
       setMovementModalOpen(false);
     } catch (err: any) {
@@ -692,7 +809,17 @@ export default function SuppliesPage() {
                     step="0.001"
                     min="0"
                     value={form.initial_stock}
-                    onChange={(e) => setForm({ ...form, initial_stock: e.target.value })}
+                    onChange={(e) => {
+                      const nextInitial = e.target.value;
+                      const qty = Number(nextInitial) || 0;
+                      const paid = Number(initialTotalPaid) || 0;
+                      if (qty > 0 && paid > 0) {
+                        const calc = Math.round((paid / qty) * 10000) / 10000;
+                        setForm({ ...form, initial_stock: nextInitial, unit_cost: String(calc) });
+                      } else {
+                        setForm({ ...form, initial_stock: nextInitial });
+                      }
+                    }}
                   />
                 </div>
               )}
@@ -715,10 +842,52 @@ export default function SuppliesPage() {
                   step="0.01"
                   min="0"
                   value={form.unit_cost}
-                  onChange={(e) => setForm({ ...form, unit_cost: e.target.value })}
+                  onChange={(e) => {
+                    setInitialTotalPaid("");
+                    setForm({ ...form, unit_cost: e.target.value });
+                  }}
                 />
               </div>
             </div>
+
+            {!editingSupply && (
+              <div className="rounded-xl border border-border/60 bg-secondary/35 p-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                  <Calculator className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <span>Calculadora rápida de costo unitario (opcional)</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                      $
+                    </span>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="100"
+                      placeholder="Total pagado por el stock inicial"
+                      value={initialTotalPaid}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setInitialTotalPaid(val);
+                        const qty = Number(form.initial_stock) || 0;
+                        const paid = Number(val) || 0;
+                        if (qty > 0 && paid > 0) {
+                          const calc = Math.round((paid / qty) * 10000) / 10000;
+                          setForm({ ...form, unit_cost: String(calc) });
+                        }
+                      }}
+                      className="h-8 text-xs pl-6 bg-background"
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ej: si el stock inicial es <strong>500 {form.unit}</strong> y pagaste{" "}
+                    <strong>$40.000</strong>, se calcula automáticamente{" "}
+                    <strong>$80 / {form.unit}</strong>.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between pt-1">
               <div>
@@ -790,6 +959,34 @@ export default function SuppliesPage() {
               </Select>
             </div>
 
+            {movementType === "compra_entrada" && (
+              <div className="rounded-xl bg-secondary/40 border border-border/60 p-1 grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchCostMode("total")}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 px-2 text-xs font-medium transition-all ${
+                    movementCostMode === "total"
+                      ? "bg-card text-primary shadow-xs border border-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Calculator className="h-3.5 w-3.5 shrink-0" />
+                  Por total pagado ($)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchCostMode("unit")}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 px-2 text-xs font-medium transition-all ${
+                    movementCostMode === "unit"
+                      ? "bg-card text-primary shadow-xs border border-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Por costo unitario ($/{movementSupply?.unit || "und"})
+                </button>
+              </div>
+            )}
+
             <div className={`grid gap-3 ${movementType === "compra_entrada" ? "grid-cols-2" : "grid-cols-1"}`}>
               <div className="space-y-1.5">
                 <Label htmlFor="mov-qty">
@@ -806,29 +1003,156 @@ export default function SuppliesPage() {
                 />
               </div>
 
-              {movementType === "compra_entrada" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="mov-cost">
-                    Costo unitario por {movementSupply?.unit} ($)
-                  </Label>
-                  <Input
-                    id="mov-cost"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={movementUnitCost}
-                    onChange={(e) => setMovementUnitCost(e.target.value)}
-                  />
-                </div>
-              )}
+              {movementType === "compra_entrada" &&
+                (movementCostMode === "total" ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mov-total-paid">Total pagado ($) *</Label>
+                    <Input
+                      id="mov-total-paid"
+                      type="number"
+                      step="100"
+                      min="0"
+                      placeholder="Ej. 40000"
+                      value={movementTotalPaid}
+                      onChange={(e) => setMovementTotalPaid(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mov-cost">
+                      Costo unitario por {movementSupply?.unit} ($)
+                    </Label>
+                    <Input
+                      id="mov-cost"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={movementUnitCost}
+                      onChange={(e) => setMovementUnitCost(e.target.value)}
+                    />
+                  </div>
+                ))}
             </div>
 
             {movementSupply && Number(movementQty) > 0 && (
-              <div className="p-3 rounded-xl bg-secondary/70 border border-border/60 flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Nuevo stock resultante:</span>
-                <span className="font-bold text-foreground">
-                  {formatQty(previewNewStock)} {movementSupply.unit}
-                </span>
+              <div className="p-3.5 rounded-xl bg-secondary/70 border border-border/60 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Nuevo stock resultante:</span>
+                  <span className="font-bold text-foreground">
+                    {formatQty(previewNewStock)} {movementSupply.unit}
+                  </span>
+                </div>
+
+                {movementType === "compra_entrada" && (
+                  <>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-border/50">
+                      <span className="text-muted-foreground">
+                        Costo unitario de esta compra:
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        $
+                        {effectivePurchaseUnitCost.toLocaleString("es-CO", {
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        / {movementSupply.unit}
+                        {effectivePurchaseTotal > 0 && (
+                          <span className="text-muted-foreground font-normal">
+                            {" "}
+                            (Total: ${Math.round(effectivePurchaseTotal).toLocaleString("es-CO")})
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    {previewWeightedCost !== null && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                          Costo promedio ponderado (Kardex):
+                        </span>
+                        <span className="font-bold text-primary">
+                          $
+                          {Number(movementSupply.unit_cost || 0).toLocaleString("es-CO", {
+                            maximumFractionDigits: 2,
+                          })}{" "}
+                          → $
+                          {previewWeightedCost.toLocaleString("es-CO", {
+                            maximumFractionDigits: 2,
+                          })}{" "}
+                          / {movementSupply.unit}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {movementType === "compra_entrada" && (
+              <div className="rounded-xl border border-border/70 bg-background p-3 space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <Checkbox
+                    id="mov-pay-from-cash"
+                    checked={payFromOpenRegister}
+                    disabled={openCashRegisters.length === 0}
+                    onCheckedChange={(v) => setPayFromOpenRegister(v === true)}
+                    className="mt-0.5"
+                  />
+                  <div className="flex-1 space-y-1">
+                    <label
+                      htmlFor="mov-pay-from-cash"
+                      className={`text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        openCashRegisters.length === 0
+                          ? "text-muted-foreground cursor-not-allowed"
+                          : "text-foreground"
+                      }`}
+                    >
+                      <Banknote className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                      Pagado en efectivo desde la caja abierta
+                    </label>
+                    {openCashRegisters.length === 0 ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        No hay caja abierta actualmente. Si pagaste desde banco o bolsillo, déjalo sin marcar.
+                      </p>
+                    ) : payFromOpenRegister ? (
+                      <div className="space-y-2 pt-0.5">
+                        {openCashRegisters.length > 1 && (
+                          <Select
+                            value={selectedOpenRegisterId || openCashRegisters[0].id}
+                            onValueChange={setSelectedOpenRegisterId}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {openCashRegisters.map((reg) => (
+                                <SelectItem key={reg.id} value={reg.id} className="text-xs">
+                                  Caja {format(new Date(reg.opened_at), "dd/MM HH:mm")} (Abierta)
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                        <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                          Se descontarán{" "}
+                          <strong>
+                            ${Math.round(effectivePurchaseTotal).toLocaleString("es-CO")}
+                          </strong>{" "}
+                          del Efectivo Esperado en el Arqueo bajo{" "}
+                          <strong>
+                            {movementSupply?.category === "empaque"
+                              ? "Empaques y Desechables"
+                              : "Frutas e Insumos"}
+                          </strong>{" "}
+                          (no se restará doble en Rentabilidad).
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        Márcalo solo si el cajero sacó efectivo de la gaveta para pagar al proveedor.
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -956,6 +1280,21 @@ export default function SuppliesPage() {
                             {formatQty(mov.new_stock)} {unit}
                           </span>
                         </div>
+                        {Number(mov.total_cost) > 0 && (
+                          <div className="text-[11px] font-medium text-foreground/85 mt-0.5">
+                            ${Math.round(Number(mov.total_cost)).toLocaleString("es-CO")}
+                            {Number(mov.unit_cost) > 0 && (
+                              <span className="text-muted-foreground font-normal">
+                                {" "}
+                                ($
+                                {Number(mov.unit_cost).toLocaleString("es-CO", {
+                                  maximumFractionDigits: 2,
+                                })}
+                                /{unit})
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -5,6 +5,7 @@ import {
   filterLowStockSupplies,
   recipeAppliesToOrderType,
   calculateRecipeEstimatedCost,
+  calculateWeightedAverageCost,
   type ProductRecipeDraft,
 } from "@/hooks/useInventory";
 import { ProductRecipeEditor } from "@/components/admin/ProductRecipeEditor";
@@ -132,5 +133,17 @@ describe("Inventory & Recipes domain logic", () => {
     ]);
 
     expect(result.map((s) => s.id)).toEqual(["sup-agotado", "sup-servilleta"]);
+  });
+
+  it("calculates weighted average cost (CPP) accurately for new purchases", () => {
+    // Ejemplo real: 4410g a $20/g + compra de 1000g a $30/g => (88200 + 30000) / 5410 = 21.8484
+    expect(calculateWeightedAverageCost(4410, 20, 1000, 30)).toBe(21.8484);
+
+    // Ejemplo exacto redondo: 1000g a $20 + 1000g a $30 => $25
+    expect(calculateWeightedAverageCost(1000, 20, 1000, 30)).toBe(25);
+
+    // Si el stock anterior era 0 o negativo, adopta directamente el nuevo costo de compra
+    expect(calculateWeightedAverageCost(0, 20, 500, 80)).toBe(80);
+    expect(calculateWeightedAverageCost(-50, 20, 500, 80)).toBe(80);
   });
 });

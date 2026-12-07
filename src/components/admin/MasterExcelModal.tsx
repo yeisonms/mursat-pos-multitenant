@@ -170,6 +170,7 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
         qc.invalidateQueries({ queryKey: ["modifier_groups"] }),
         qc.invalidateQueries({ queryKey: ["modifier_options"] }),
         qc.invalidateQueries({ queryKey: ["modifier_option_recipes"] }),
+        qc.invalidateQueries({ queryKey: ["product_recipes"] }),
         qc.invalidateQueries({ queryKey: ["categories"] }),
         qc.invalidateQueries({ queryKey: ["products"] }),
       ]);

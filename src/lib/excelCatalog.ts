@@ -1058,24 +1058,36 @@ export async function executeMasterImport(
   ]);
 
   const supplyByName = new Map<string, string>();
-  const supplyBySku = new Map<string, string>();
+  const supplyBySku = new Map<string, { id: string; name: string }>();
   for (const s of existingSupplies || []) {
     supplyByName.set(normalizeTextKey(s.name), s.id);
-    if (s.sku) supplyBySku.set(normalizeTextKey(s.sku), s.id);
+    if (s.sku) supplyBySku.set(normalizeTextKey(s.sku), { id: s.id, name: s.name });
   }
 
   const resolveSupplyId = (ref: string): string | undefined => {
     const key = normalizeTextKey(ref);
-    return supplyByName.get(key) || supplyBySku.get(key);
+    return supplyByName.get(key) || supplyBySku.get(key)?.id;
   };
 
   // --------------------------------------------------------------------------
   // ETAPA 1: Insumos (supply_items + register_inventory_movement)
   // --------------------------------------------------------------------------
   for (const row of parsed.supplies) {
-    const existingId =
-      (row.sku ? supplyBySku.get(normalizeTextKey(row.sku)) : undefined) ||
-      supplyByName.get(normalizeTextKey(row.name));
+    const nameKey = normalizeTextKey(row.name);
+    const skuKey = row.sku ? normalizeTextKey(row.sku) : null;
+    const matchedByNameId = supplyByName.get(nameKey);
+    const matchedBySku = skuKey ? supplyBySku.get(skuKey) : undefined;
+
+    // Detectar colisión real de SKU: el SKU pertenece a OTRO insumo con nombre distinto
+    if (!matchedByNameId && matchedBySku) {
+      summary.errors.push(
+        `Insumo fila ${row.rowNumber} ("${row.name}"): el SKU "${row.sku}" ya está asignado a "${matchedBySku.name}". Cambia o deja vacío el SKU para crearlo.`
+      );
+      tick("Procesando insumos...");
+      continue;
+    }
+
+    const existingId = matchedByNameId;
 
     try {
       if (existingId) {
@@ -1128,7 +1140,7 @@ export async function executeMasterImport(
         if (error) throw error;
 
         supplyByName.set(normalizeTextKey(row.name), created.id);
-        if (row.sku) supplyBySku.set(normalizeTextKey(row.sku), created.id);
+        if (row.sku) supplyBySku.set(normalizeTextKey(row.sku), { id: created.id, name: row.name });
 
         if (row.initial_stock > 0) {
           const { error: movErr } = await supabase.rpc("register_inventory_movement", {

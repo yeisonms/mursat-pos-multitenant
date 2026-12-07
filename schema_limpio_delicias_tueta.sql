@@ -811,7 +811,7 @@ CREATE TRIGGER on_payment_changed
   FOR EACH ROW
   EXECUTE FUNCTION public.update_cash_register_income();
 
--- 9.6 Trigger: Sumar/Restar Gastos en el Arqueo de Caja Activo (Egresos)
+-- 9.6 Trigger: Sumar/Restar/Actualizar Gastos en el Arqueo de Caja Activo (Egresos)
 CREATE OR REPLACE FUNCTION public.update_cash_register_expenses()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -823,8 +823,19 @@ BEGIN
     WHERE id = NEW.cash_register_id;
   ELSIF TG_OP = 'DELETE' AND OLD.cash_register_id IS NOT NULL THEN
     UPDATE public.cash_registers
-    SET total_withdrawn = COALESCE(total_withdrawn, 0) - OLD.amount
+    SET total_withdrawn = GREATEST(0, COALESCE(total_withdrawn, 0) - OLD.amount)
     WHERE id = OLD.cash_register_id;
+  ELSIF TG_OP = 'UPDATE' THEN
+    IF OLD.cash_register_id IS NOT NULL THEN
+      UPDATE public.cash_registers
+      SET total_withdrawn = GREATEST(0, COALESCE(total_withdrawn, 0) - OLD.amount)
+      WHERE id = OLD.cash_register_id;
+    END IF;
+    IF NEW.cash_register_id IS NOT NULL THEN
+      UPDATE public.cash_registers
+      SET total_withdrawn = COALESCE(total_withdrawn, 0) + NEW.amount
+      WHERE id = NEW.cash_register_id;
+    END IF;
   END IF;
   RETURN NULL;
 END;
@@ -832,7 +843,7 @@ $$;
 
 DROP TRIGGER IF EXISTS on_expense_changed ON public.expenses;
 CREATE TRIGGER on_expense_changed
-  AFTER INSERT OR DELETE ON public.expenses
+  AFTER INSERT OR UPDATE OR DELETE ON public.expenses
   FOR EACH ROW
   EXECUTE FUNCTION public.update_cash_register_expenses();
 
@@ -883,8 +894,14 @@ BEGIN
   UPDATE public.supply_items
   SET current_stock = v_new_stock,
       unit_cost = CASE
-        WHEN p_movement_type IN ('compra_entrada', 'inventario_inicial') AND p_unit_cost IS NOT NULL
-          THEN p_unit_cost
+        WHEN p_movement_type = 'compra_entrada' AND p_unit_cost IS NOT NULL THEN
+          CASE
+            WHEN v_prev_stock > 0 AND (v_prev_stock + ABS(v_signed_qty)) > 0
+              THEN ROUND(((v_prev_stock * v_current_cost) + (ABS(v_signed_qty) * p_unit_cost)) / (v_prev_stock + ABS(v_signed_qty)), 4)
+            ELSE ROUND(p_unit_cost, 4)
+          END
+        WHEN p_movement_type = 'inventario_inicial' AND p_unit_cost IS NOT NULL
+          THEN ROUND(p_unit_cost, 4)
         ELSE unit_cost
       END,
       updated_at = timezone('utc', now())

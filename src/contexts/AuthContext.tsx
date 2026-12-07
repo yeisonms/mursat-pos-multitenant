@@ -58,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (session?.user) {
           setTimeout(() => checkProfile(session.user.id), 0);
         } else {
+          isProfileLoaded.current = false;
           setIsActive(null);
           setRole(null);
           setProfileLoading(false);

@@ -2,19 +2,24 @@ import { useState, useMemo } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
-import { LogOut, ArrowLeft, Menu, RefreshCw, UtensilsCrossed, Monitor, Truck, DollarSign, IceCreamCone } from "lucide-react";
+import { LogOut, ArrowLeft, Menu, RefreshCw, UtensilsCrossed, Monitor, Truck, DollarSign, IceCreamCone, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DateTimeHeader } from "@/components/ui/DateTimeHeader";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
+import {
+  ROUTE_ROLE_GROUPS,
+  hasAllowedRole,
+  getAdminIndexRouteForRole,
+} from "@/lib/roleAccess";
 
 interface MobileNavItem {
   title: string;
   url: string;
   icon: typeof Monitor;
   emoji: string;
-  allowedRoles?: string[];
+  allowedRoles?: readonly string[];
 }
 
 const desktopTabs = [
@@ -27,7 +32,8 @@ const mobileNavItems: MobileNavItem[] = [
   { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️" },
   { title: "Mostrador", url: "/restaurant/counter", icon: Monitor, emoji: "🛍️" },
   { title: "Domicilios", url: "/restaurant/delivery", icon: Truck, emoji: "🛵" },
-  { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ["admin"] },
+  { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+  { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
 ];
 
 export default function RestaurantLayout() {
@@ -124,10 +130,17 @@ export default function RestaurantLayout() {
       <header className="bg-navbar text-navbar-foreground shadow-sm">
         <div className="flex items-center h-12 px-4 justify-between">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/admin/products")} className="text-navbar-foreground/85 hover:bg-white/10 hover:text-navbar-foreground rounded-full">
-              <ArrowLeft className="h-4 w-4 mr-1" />
-              <span className="text-xs">Admin</span>
-            </Button>
+            {hasAllowedRole(role, ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => navigate(getAdminIndexRouteForRole(role))}
+                className="text-navbar-foreground/85 hover:bg-white/10 hover:text-navbar-foreground rounded-full"
+              >
+                <ArrowLeft className="h-4 w-4 mr-1" />
+                <span className="text-xs">Admin</span>
+              </Button>
+            )}
             <div className="flex items-center gap-2">
               <IceCreamCone className="h-4 w-4 text-pastel-pink" />
               <span className="font-headline text-lg font-bold tracking-tight">Las Delicias de Tueta</span>
@@ -152,6 +165,16 @@ export default function RestaurantLayout() {
             </nav>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/admin/guia")}
+              title="Guía de Utilización del Sistema"
+              className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full"
+            >
+              <BookOpen className="h-4 w-4 mr-1" />
+              <span className="text-xs">Guía</span>
+            </Button>
             <DeliveryNotificationsBell variant="dark" />
             <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full">
               <LogOut className="h-4 w-4 mr-1" />

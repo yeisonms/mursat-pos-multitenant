@@ -119,6 +119,29 @@ export function calculateRecipeEstimatedCost(
   return Math.round(total * 100) / 100;
 }
 
+/**
+ * Calcula el Costo Promedio Ponderado (CPP) estándar de Kardex al registrar una compra:
+ * ((Stock Actual * Costo Actual) + (Cantidad Comprada * Costo Compra)) / (Stock Actual + Cantidad Comprada).
+ * Si el stock actual es <= 0, adopta directamente el nuevo costo de compra.
+ */
+export function calculateWeightedAverageCost(
+  currentStock: number,
+  currentUnitCost: number,
+  addedQuantity: number,
+  purchaseUnitCost: number
+): number {
+  const prevStock = Number(currentStock) || 0;
+  const prevCost = Math.max(0, Number(currentUnitCost) || 0);
+  const qty = Number(addedQuantity) || 0;
+  const buyCost = Math.max(0, Number(purchaseUnitCost) || 0);
+
+  if (qty <= 0) return prevCost;
+  if (prevStock <= 0) return Math.round(buyCost * 10000) / 10000;
+
+  const weighted = (prevStock * prevCost + qty * buyCost) / (prevStock + qty);
+  return Math.round(weighted * 10000) / 10000;
+}
+
 // ============================================================================
 // Queries & Mutations — Insumos (supply_items)
 // ============================================================================
@@ -261,23 +284,124 @@ export function useRegisterInventoryMovement() {
       quantity: number;
       unit_cost?: number | null;
       notes?: string | null;
+      paid_from_cash_register?: {
+        cash_register_id: string;
+        total_paid: number;
+        supply_name: string;
+        supply_category: SupplyCategory;
+        unit: string;
+      } | null;
     }) => {
+      const qty = Number(params.quantity);
+      const purchaseUnitCost =
+        params.unit_cost !== undefined && params.unit_cost !== null
+          ? Number(params.unit_cost)
+          : null;
+
+      // Para compra_entrada, leer stock y costo vigentes antes del RPC para aplicar Costo Promedio Ponderado (CPP)
+      let weightedAvgCost: number | null = null;
+      if (params.movement_type === "compra_entrada" && purchaseUnitCost !== null) {
+        const { data: currentItem } = await supabase
+          .from("supply_items")
+          .select("current_stock, unit_cost")
+          .eq("id", params.supply_item_id)
+          .single();
+
+        if (currentItem) {
+          weightedAvgCost = calculateWeightedAverageCost(
+            Number(currentItem.current_stock || 0),
+            Number(currentItem.unit_cost || 0),
+            Math.abs(qty),
+            purchaseUnitCost
+          );
+        }
+      }
+
       const { data, error } = await supabase.rpc("register_inventory_movement", {
         p_supply_item_id: params.supply_item_id,
         p_movement_type: params.movement_type,
-        p_quantity: Number(params.quantity),
-        p_unit_cost:
-          params.unit_cost !== undefined && params.unit_cost !== null
-            ? Number(params.unit_cost)
-            : null,
+        p_quantity: qty,
+        p_unit_cost: purchaseUnitCost,
         p_notes: params.notes?.trim() || null,
       });
       if (error) throw error;
+
+      // Garantizar Costo Promedio Ponderado (CPP) en supply_items.unit_cost
+      // manteniendo en inventory_movements el costo exacto pagado en esta factura.
+      if (weightedAvgCost !== null) {
+        const { error: cppErr } = await supabase
+          .from("supply_items")
+          .update({
+            unit_cost: weightedAvgCost,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", params.supply_item_id);
+        if (cppErr) throw cppErr;
+      }
+
+      // Si el usuario marcó "Pagado en efectivo desde la caja abierta", registrar el retiro en Gastos
+      // bajo categoría de compra de inventario para cuadrar el Arqueo sin duplicar en Rentabilidad (P&G)
+      const cashPay = params.paid_from_cash_register;
+      if (
+        params.movement_type === "compra_entrada" &&
+        cashPay &&
+        cashPay.cash_register_id &&
+        Number(cashPay.total_paid) > 0
+      ) {
+        const targetCategoryName =
+          cashPay.supply_category === "empaque"
+            ? "Empaques y Desechables"
+            : "Frutas e Insumos";
+
+        const { data: existingCats } = await supabase
+          .from("expense_categories")
+          .select("id, name");
+
+        let categoryId = (existingCats ?? []).find(
+          (c) => c.name.trim().toLowerCase() === targetCategoryName.toLowerCase()
+        )?.id;
+
+        if (!categoryId) {
+          const { data: createdCat, error: catErr } = await supabase
+            .from("expense_categories")
+            .insert({ name: targetCategoryName })
+            .select("id")
+            .single();
+          if (catErr) throw catErr;
+          categoryId = createdCat.id;
+        }
+
+        const nowLocal = new Date();
+        const localDateStr = `${nowLocal.getFullYear()}-${String(
+          nowLocal.getMonth() + 1
+        ).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+
+        const extraNote = params.notes?.trim() ? ` — ${params.notes.trim()}` : "";
+        const { error: expErr } = await supabase.from("expenses").insert({
+          amount: Math.round(Number(cashPay.total_paid) * 100) / 100,
+          category_id: categoryId,
+          expense_date: localDateStr,
+          provider: null,
+          payment_method: "Efectivo",
+          receipt_type: "Recibo",
+          notes: `[Compra Inventario] ${cashPay.supply_name} (${Math.abs(qty)} ${cashPay.unit})${extraNote}`,
+          cash_register_id: cashPay.cash_register_id,
+        });
+        if (expErr) throw expErr;
+      }
+
       return data as string;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["supply_items"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["product_recipes"] });
+      qc.invalidateQueries({ queryKey: ["modifier_option_recipes"] });
+      qc.invalidateQueries({ queryKey: ["profitability-movements"] });
+      qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["profitability-expenses"] });
+      qc.invalidateQueries({ queryKey: ["cash-registers"] });
+      qc.invalidateQueries({ queryKey: ["cash-register-expenses"] });
     },
   });
 }
@@ -306,6 +430,20 @@ export function useInventoryMovements(supplyItemId?: string | null, limit = 150)
 // ============================================================================
 // Recetas de Producto (product_recipes)
 // ============================================================================
+
+export function useAllProductRecipes() {
+  return useQuery<ProductRecipeItem[]>({
+    queryKey: ["product_recipes", "all"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("product_recipes")
+        .select("*, supply_items:supply_item_id(id, name, unit, unit_cost, is_active)")
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as ProductRecipeItem[];
+    },
+  });
+}
 
 export async function fetchProductRecipes(productId: string): Promise<ProductRecipeItem[]> {
   const { data, error } = await supabase
@@ -361,6 +499,36 @@ export async function saveProductRecipes(
 // ============================================================================
 // Recetas por Opción de Modificador (modifier_option_recipes)
 // ============================================================================
+
+export interface FullModifierOptionRecipe extends ModifierOptionRecipeItem {
+  modifier_options?: {
+    id: string;
+    name: string;
+    price_extra: number;
+    group_id: string;
+    modifier_groups?: {
+      id: string;
+      name: string;
+      public_name: string | null;
+    } | null;
+  } | null;
+}
+
+export function useAllModifierOptionRecipes() {
+  return useQuery<FullModifierOptionRecipe[]>({
+    queryKey: ["modifier_option_recipes", "all"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("modifier_option_recipes")
+        .select(
+          "*, supply_items:supply_item_id(id, name, unit, unit_cost, is_active), modifier_options:modifier_option_id(id, name, price_extra, group_id, modifier_groups:group_id(id, name, public_name))"
+        )
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as FullModifierOptionRecipe[];
+    },
+  });
+}
 
 export function useModifierOptionRecipesByOptions(optionIds: string[]) {
   return useQuery<ModifierOptionRecipeItem[]>({

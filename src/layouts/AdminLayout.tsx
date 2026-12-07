@@ -13,31 +13,39 @@ import {
   TrendingDown,
   IceCreamCone,
   Package,
+  BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
+import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
 
 interface NavSection {
   title: string;
   url: string;
   icon: typeof UtensilsCrossed;
   match: string[];
-  allowedRoles?: string[];
+  allowedRoles?: readonly string[];
+}
+
+interface SubTabItem {
+  title: string;
+  url: string;
+  allowedRoles?: readonly string[];
 }
 
 const allMainSections: NavSection[] = [
-  { title: "Productos", url: "/admin/products", icon: UtensilsCrossed, match: ["/admin/products", "/admin/categories", "/admin/modifiers"] },
-  { title: "Inventario", url: "/admin/insumos", icon: Package, match: ["/admin/insumos"] },
-  { title: "Ventas", url: "/admin/sales", icon: DollarSign, match: ["/admin/sales"], allowedRoles: ["admin"] },
-  { title: "Gastos", url: "/admin/gastos", icon: TrendingDown, match: ["/admin/gastos"], allowedRoles: ["admin"] },
+  { title: "Productos", url: "/admin/products", icon: UtensilsCrossed, match: ["/admin/products", "/admin/categories", "/admin/modifiers"], allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+  { title: "Inventario", url: "/admin/insumos", icon: Package, match: ["/admin/insumos", "/admin/recetas"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+  { title: "Ventas", url: "/admin/sales", icon: DollarSign, match: ["/admin/sales"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+  { title: "Gastos", url: "/admin/gastos", icon: TrendingDown, match: ["/admin/gastos"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
   { title: "Órdenes", url: "/restaurant/counter", icon: ShoppingCart, match: ["/restaurant"] },
-  { title: "Tienda Online", url: "/admin/online-store", icon: Store, match: ["/admin/online-store"], allowedRoles: ["admin"] },
-  { title: "Configuración", url: "/admin/tables", icon: Settings, match: ["/admin/tables", "/admin/settings", "/admin/team", "/admin/printers", "/admin/payment-methods", "/admin/permissions"], allowedRoles: ["admin"] },
+  { title: "Tienda Online", url: "/admin/online-store", icon: Store, match: ["/admin/online-store"], allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+  { title: "Configuración", url: "/admin/tables", icon: Settings, match: ["/admin/tables", "/admin/settings", "/admin/team", "/admin/printers", "/admin/payment-methods", "/admin/permissions"], allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY },
 ];
 
-const subTabs: Record<string, { title: string; url: string }[]> = {
+const subTabs: Record<string, SubTabItem[]> = {
   "/admin/products": [
     { title: "Productos", url: "/admin/products" },
     { title: "Cat. de Productos", url: "/admin/categories" },
@@ -55,6 +63,11 @@ const subTabs: Record<string, { title: string; url: string }[]> = {
   ],
   "/admin/insumos": [
     { title: "Insumos y Kardex", url: "/admin/insumos" },
+    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+  ],
+  "/admin/recetas": [
+    { title: "Insumos y Kardex", url: "/admin/insumos" },
+    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
   ],
   "/admin/orders": [
     { title: "Pedidos", url: "/admin/orders" },
@@ -116,14 +129,18 @@ const subTabs: Record<string, { title: string; url: string }[]> = {
     { title: "Permisos", url: "/admin/permissions" },
     { title: "Impresoras", url: "/admin/printers" },
   ],
+  "/admin/guia": [
+    { title: "Guía de Utilización", url: "/admin/guia" },
+  ],
 };
 
 const mobileNavItems = [
   { title: "Mostrador", url: "/restaurant/counter", icon: ShoppingCart, emoji: "🛍️" },
   { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️" },
   { title: "Domicilios", url: "/restaurant/delivery", icon: UtensilsCrossed, emoji: "🛵" },
-  { title: "Inventario", url: "/admin/insumos", icon: Package, emoji: "📦", allowedRoles: ["admin", "subadmin", "cajero"] as string[] },
-  { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ["admin"] as string[] },
+  { title: "Inventario", url: "/admin/insumos", icon: Package, emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+  { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+  { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
 ];
 
 export default function AdminLayout() {
@@ -148,10 +165,14 @@ export default function AdminLayout() {
     await signOut();
     navigate("/auth", { replace: true });
   };
-  const currentTabs = subTabs[currentPath] || subTabs["/admin/products"] || [];
+  const currentTabs = (subTabs[currentPath] || []).filter((tab) =>
+    hasAllowedRole(role, tab.allowedRoles)
+  );
 
   const currentSection = allMainSections.find(s => s.match.some(m => currentPath.startsWith(m)));
-  const pageTitle = currentSection?.title ?? "Admin";
+  const pageTitle = currentPath.startsWith("/admin/guia")
+    ? "Guía de Utilización"
+    : currentSection?.title ?? "Admin";
 
   // Mobile layout: clean header + drawer only
   if (isMobile) {
@@ -254,6 +275,19 @@ export default function AdminLayout() {
             </nav>
           </div>
           <div className="flex items-center gap-2">
+            <NavLink
+              to="/admin/guia"
+              title="Guía de Utilización del Sistema"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full transition-all text-sm font-medium ${
+                currentPath.startsWith("/admin/guia")
+                  ? "text-primary bg-pastel-pink/75 font-semibold shadow-sm"
+                  : "text-muted-foreground hover:text-primary hover:bg-secondary/80"
+              }`}
+              activeClassName=""
+            >
+              <BookOpen className="h-4 w-4" />
+              <span className="hidden xl:inline">Guía</span>
+            </NavLink>
             <DeliveryNotificationsBell variant="light" />
             <Button
               variant="ghost"
