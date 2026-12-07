@@ -74,8 +74,8 @@ export default {
       },
       fontFamily: {
         sans: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
-        headline: ["'Playfair Display'", "Georgia", "serif"],
-        display: ["'Playfair Display'", "Georgia", "serif"],
+        headline: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
+        display: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius)",

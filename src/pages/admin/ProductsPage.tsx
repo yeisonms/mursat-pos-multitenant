@@ -13,6 +13,11 @@ import {
   FileSpreadsheet,
   ScanBarcode,
   PackagePlus,
+  History,
+  AlertTriangle,
+  Package,
+  Wand2,
+  Printer,
 } from "lucide-react";
 import {
   useProducts,
@@ -20,6 +25,7 @@ import {
   useUpdateProduct,
   useDeleteProduct,
   useRegisterProductStockMovement,
+  isLowStockProduct,
 } from "@/hooks/useProducts";
 import { useCategories } from "@/hooks/useCategories";
 import { useModifierGroups } from "@/hooks/useModifiers";
@@ -53,6 +59,13 @@ import { useToast } from "@/hooks/use-toast";
 import type { Product, ProductInventoryMode } from "@/types/database";
 import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
 import { ProductRecipeEditor } from "@/components/admin/ProductRecipeEditor";
+import { ProductKardexPanel } from "@/components/admin/ProductKardexPanel";
+import {
+  generateInternalEan13,
+  renderCode128BSvg,
+  printBarcodeLabels,
+  type BarcodeLabelFormat,
+} from "@/lib/barcodeLabels";
 import {
   useSupplyItems,
   fetchProductRecipes,
@@ -81,7 +94,7 @@ interface ProductFormState {
 
 export default function ProductsPage() {
   const qc = useQueryClient();
-  const { hasModule } = useAuth();
+  const { tenant, hasModule } = useAuth();
   const usesRecipes = hasModule("usa_recetas_insumos");
   const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
   const defaultInvMode: ProductInventoryMode = !usesRecipes && usesDirectStock ? "direct" : "recipe";
@@ -136,6 +149,9 @@ export default function ProductsPage() {
     min_stock: 0,
   }));
   const [search, setSearch] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [activeTab, setActiveTab] = useState<"catalog" | "kardex">("catalog");
+  const [kardexProductId, setKardexProductId] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedModifierGroups, setSelectedModifierGroups] = useState<string[]>([]);
@@ -156,6 +172,11 @@ export default function ProductsPage() {
     unit_cost: 0,
     notes: "",
   });
+
+  // Modal de impresión de etiquetas de código de barras (Retail)
+  const [labelTarget, setLabelTarget] = useState<Product | null>(null);
+  const [labelQty, setLabelQty] = useState(4);
+  const [labelFormat, setLabelFormat] = useState<BarcodeLabelFormat>("thermal_50x25");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -357,6 +378,11 @@ export default function ProductsPage() {
     }
   };
 
+  const lowStockCount = products.filter(isLowStockProduct).length;
+  const hasDirectProducts =
+    usesDirectStock ||
+    products.some((p) => p.inventory_mode === "direct" && p.track_inventory !== false);
+
   const filtered = products.filter((p) => {
     const q = search.trim().toLowerCase();
     const matchSearch =
@@ -365,7 +391,8 @@ export default function ProductsPage() {
       (p.barcode && p.barcode.toLowerCase().includes(q)) ||
       (p.sku && p.sku.toLowerCase().includes(q));
     const matchCat = !selectedCategory || p.category_id === selectedCategory;
-    return matchSearch && matchCat;
+    const matchLowStock = !lowStockOnly || isLowStockProduct(p);
+    return matchSearch && matchCat && matchLowStock;
   });
 
   const unitMargin = Number(form.price || 0) - Number(form.cost || 0);
@@ -449,39 +476,111 @@ export default function ProductsPage() {
         </div>
 
         {/* Header & Search Area */}
-        <div className="p-6 border-b border-border/50 bg-background/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Productos</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Catálogo comercial, precios, códigos de barras e inventario
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-            <div className="relative w-full sm:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Buscar por nombre, SKU o código..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-10 pl-9 rounded-xl bg-background border-border/50 shadow-sm transition-all focus:border-primary/50"
-              />
+        <div className="p-6 border-b border-border/50 bg-background/30 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Productos</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Catálogo comercial, precios, códigos de barras e inventario
+              </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {hasDirectProducts && (
+                <div className="inline-flex rounded-xl border border-border bg-secondary/40 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("catalog")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      activeTab === "catalog"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Package className="h-3.5 w-3.5" />
+                    Catálogo y Stock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("kardex")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      activeTab === "kardex"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    Kardex / Movimientos
+                  </button>
+                </div>
+              )}
 
-            <Button
-              variant="outline"
-              onClick={() => setImportModalOpen(true)}
-              className="w-full sm:w-auto rounded-xl shadow-premium gap-2 h-10 border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
-            >
-              <FileSpreadsheet className="h-4 w-4" /> Excel Maestro
-            </Button>
+              <Button
+                variant="outline"
+                onClick={() => setImportModalOpen(true)}
+                className="rounded-xl shadow-premium gap-2 h-10 border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" /> Excel Maestro
+              </Button>
 
-            <Button onClick={openCreate} className="w-full sm:w-auto rounded-xl shadow-premium gap-2 h-10">
-              <Plus className="h-4 w-4" /> Nuevo Producto
-            </Button>
+              <Button onClick={openCreate} className="rounded-xl shadow-premium gap-2 h-10">
+                <Plus className="h-4 w-4" /> Nuevo Producto
+              </Button>
+            </div>
           </div>
+
+          {activeTab === "catalog" && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Buscar por nombre, SKU o código de barras..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-10 pl-9 rounded-xl bg-background border-border/50 shadow-sm transition-all focus:border-primary/50"
+                />
+              </div>
+
+              {hasDirectProducts && (
+                <Button
+                  type="button"
+                  variant={lowStockOnly ? "default" : "outline"}
+                  onClick={() => setLowStockOnly((v) => !v)}
+                  className={`h-10 rounded-xl gap-2 text-xs font-semibold ${
+                    lowStockOnly
+                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                      : lowStockCount > 0
+                      ? "border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100/80"
+                      : ""
+                  }`}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Stock Bajo / Agotados
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      lowStockOnly
+                        ? "bg-white/20 text-white"
+                        : lowStockCount > 0
+                        ? "bg-amber-200/90 text-amber-900"
+                        : "bg-secondary text-muted-foreground"
+                    }`}
+                  >
+                    {lowStockCount}
+                  </span>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Table Area */}
+        {/* Table OR Kardex Area */}
+        {activeTab === "kardex" ? (
+          <ProductKardexPanel
+            products={products}
+            selectedProductId={kardexProductId}
+            onSelectProductId={setKardexProductId}
+            onOpenQuickStock={openQuickStockModal}
+          />
+        ) : (
         <div className="flex-1 overflow-auto">
           {isLoading ? (
             <div className="flex-1 h-full flex items-center justify-center">
@@ -633,14 +732,42 @@ export default function ProductsPage() {
                       <td className="px-6 py-4 text-right">
                         <div className="flex justify-end gap-1">
                           {isDirect && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Registrar compra o ajuste de stock"
+                                className="h-8 w-8 rounded-lg text-emerald-700 hover:text-emerald-800 hover:bg-emerald-500/10"
+                                onClick={() => openQuickStockModal(p)}
+                              >
+                                <PackagePlus className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Ver historial Kardex de este producto"
+                                className="h-8 w-8 rounded-lg text-indigo-600 hover:text-indigo-700 hover:bg-indigo-500/10"
+                                onClick={() => {
+                                  setKardexProductId(p.id);
+                                  setActiveTab("kardex");
+                                }}
+                              >
+                                <History className="h-4 w-4" />
+                              </Button>
+                            </>
+                          )}
+                          {(p.barcode || p.sku) && (
                             <Button
                               variant="ghost"
                               size="icon"
-                              title="Registrar compra o ajuste de stock"
-                              className="h-8 w-8 rounded-lg text-emerald-700 hover:text-emerald-800 hover:bg-emerald-500/10"
-                              onClick={() => openQuickStockModal(p)}
+                              title="Imprimir etiquetas de código de barras"
+                              className="h-8 w-8 rounded-lg text-slate-600 hover:text-primary hover:bg-primary/10"
+                              onClick={() => {
+                                setLabelTarget(p);
+                                setLabelQty(Math.max(1, Math.min(24, Number(p.stock_quantity || 4) || 4)));
+                              }}
                             >
-                              <PackagePlus className="h-4 w-4" />
+                              <Printer className="h-4 w-4" />
                             </Button>
                           )}
                           <Button
@@ -680,6 +807,7 @@ export default function ProductsPage() {
             </table>
           )}
         </div>
+        )}
       </div>
 
       {/* Create / Edit Dialog */}
@@ -709,17 +837,29 @@ export default function ProductsPage() {
                   <ScanBarcode className="h-3.5 w-3.5 text-primary" />
                   Código de Barras (EAN / Pistola Láser)
                 </Label>
-                <Input
-                  value={form.barcode}
-                  onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                    }
-                  }}
-                  placeholder="Escanea o escribe el código..."
-                  className="font-mono"
-                />
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    value={form.barcode}
+                    onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                      }
+                    }}
+                    placeholder="Escanea o escribe el código..."
+                    className="font-mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    title="Generar código de barras EAN-13 interno"
+                    className="shrink-0"
+                    onClick={() => setForm({ ...form, barcode: generateInternalEan13() })}
+                  >
+                    <Wand2 className="h-4 w-4 text-primary" />
+                  </Button>
+                </div>
               </div>
               <div>
                 <Label>SKU / Referencia Interna</Label>
@@ -1124,6 +1264,126 @@ export default function ProductsPage() {
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />
               )}
               Registrar en Kardex
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Impresión de Etiquetas de Código de Barras */}
+      <Dialog open={!!labelTarget} onOpenChange={(o) => !o && setLabelTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ScanBarcode className="h-5 w-5 text-primary" />
+              Etiquetas de Código de Barras
+            </DialogTitle>
+            <DialogDescription>
+              {labelTarget?.name} — Código listo para impresora térmica adhesiva o hoja A4/Carta.
+            </DialogDescription>
+          </DialogHeader>
+
+          {labelTarget && (() => {
+            const printableCode = (labelTarget.barcode || labelTarget.sku || "").trim();
+            const svgMarkup = renderCode128BSvg(printableCode, { height: 46, barWidth: 1.6 });
+            return (
+              <div className="space-y-4 py-1">
+                {/* Vista previa de la etiqueta */}
+                <div className="rounded-xl border border-dashed border-border bg-white p-4 flex flex-col items-center justify-center text-center shadow-inner">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {tenant?.name || "Mursat POS"}
+                  </p>
+                  <p className="text-xs font-bold text-slate-900 mt-0.5 line-clamp-1">
+                    {labelTarget.name}
+                  </p>
+                  <p className="text-sm font-extrabold text-slate-900 my-0.5">
+                    ${Number(labelTarget.price || 0).toLocaleString("es-CO")}
+                  </p>
+                  <div
+                    className="w-full max-w-[230px] my-1"
+                    dangerouslySetInnerHTML={{ __html: svgMarkup }}
+                  />
+                  <p className="font-mono text-[11px] font-bold text-slate-800 tracking-wider">
+                    {printableCode}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Cantidad de etiquetas</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={labelQty}
+                      onChange={(e) => setLabelQty(Math.max(1, Number(e.target.value) || 1))}
+                    />
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {[1, 4, 10, 24].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setLabelQty(n)}
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            labelQty === n
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-secondary/50 text-muted-foreground border-border"
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Formato de papel</Label>
+                    <Select
+                      value={labelFormat}
+                      onValueChange={(v) => setLabelFormat(v as BarcodeLabelFormat)}
+                    >
+                      <SelectTrigger className="text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="thermal_50x25">Térmica 50×25 mm</SelectItem>
+                        <SelectItem value="sheet_a4">Hoja A4 / Carta (3 col)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setLabelTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => {
+                if (!labelTarget) return;
+                const code = (labelTarget.barcode || labelTarget.sku || "").trim();
+                const ok = printBarcodeLabels({
+                  businessName: tenant?.name || "Mursat POS",
+                  productName: labelTarget.name,
+                  code,
+                  price: labelTarget.price,
+                  sku: labelTarget.sku,
+                  quantity: labelQty,
+                  format: labelFormat,
+                });
+                if (!ok) {
+                  toast({
+                    title: "Ventana bloqueada",
+                    description: "Permite ventanas emergentes para imprimir las etiquetas.",
+                    variant: "destructive",
+                  });
+                }
+              }}
+              className="gap-1.5"
+            >
+              <Printer className="h-4 w-4" />
+              Imprimir {labelQty} Etiqueta{labelQty === 1 ? "" : "s"}
             </Button>
           </DialogFooter>
         </DialogContent>

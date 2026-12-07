@@ -4,10 +4,25 @@ import { MemoryRouter } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { resolveTenantModules } from "@/contexts/AuthContext";
 import { getDefaultRouteForRole, getAdminIndexRouteForRole } from "@/lib/roleAccess";
-import { findProductByBarcodeOrSku } from "@/hooks/useProducts";
-import { parseMasterWorkbook } from "@/lib/excelCatalog";
+import { findProductByBarcodeOrSku, isLowStockProduct } from "@/hooks/useProducts";
+import { buildMasterTemplateWorkbook, parseMasterWorkbook } from "@/lib/excelCatalog";
+import { buildSalesExportData } from "@/lib/salesExport";
+import { applyTenantTheme, SAAS_PLANS } from "@/lib/themes";
+import { buildSaleSummaryHtml, calculateCashChange } from "@/lib/printableSummary";
+import { computeCheckoutTotals, buildPaymentSplits } from "@/components/restaurant/CheckoutDialog";
+import {
+  generateInternalEan13,
+  isValidEan13,
+  renderCode128BSvg,
+  buildBarcodeLabelsHtml,
+} from "@/lib/barcodeLabels";
+import {
+  getFixedExpenseStorageKey,
+  loadFixedExpenseTemplates,
+  saveFixedExpenseTemplates,
+} from "@/components/admin/FixedExpenseTemplatesDialog";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import type { Product } from "@/types/database";
+import type { Order, OrderItem, Product } from "@/types/database";
 
 const mockAuth = {
   session: { user: { id: "u-retail" } } as any,
@@ -177,5 +192,365 @@ describe("Multi-Tenant & Retail POS capabilities", () => {
     expect(screen.queryByText("Contenido Privado")).not.toBeInTheDocument();
     expect(screen.getByText("Negocio temporalmente inactivo")).toBeInTheDocument();
     expect(screen.getByText("Cosméticos Luna")).toBeInTheDocument();
+  });
+
+  it("exposes 3 SaaS commercial plans and dynamically swaps CSS brand variables per tenant", () => {
+    expect(Object.keys(SAAS_PLANS)).toEqual(["emprendedor", "pro", "empresarial"]);
+
+    applyTenantTheme("rose-beauty");
+    expect(document.documentElement.style.getPropertyValue("--primary")).toBe("333 71% 51%");
+
+    applyTenantTheme("mursat-indigo");
+    expect(document.documentElement.style.getPropertyValue("--primary")).toBe("243 75% 59%");
+  });
+
+  it("calculates cash change accurately for exact, overpaid and underpaid amounts", () => {
+    expect(calculateCashChange(25000, 50000)).toEqual({
+      received: 50000,
+      change: 25000,
+      isSufficient: true,
+    });
+    expect(calculateCashChange(25000, 25000)).toEqual({
+      received: 25000,
+      change: 0,
+      isSufficient: true,
+    });
+    expect(calculateCashChange(25000, 20000)).toEqual({
+      received: 20000,
+      change: -5000,
+      isSufficient: false,
+    });
+    expect(calculateCashChange(25000, null)).toEqual({
+      received: 25000,
+      change: 0,
+      isSufficient: true,
+    });
+  });
+
+  it("renders 80mm sale receipt HTML with dynamic business header, NIT, cash received and change", () => {
+    const order: Order = {
+      id: "ord-divanas-1",
+      order_number: 42,
+      table_id: null,
+      waiter_id: "u1",
+      client_name: "Laura Gómez",
+      customer_id: null,
+      general_notes: null,
+      status: "cerrado",
+      type: "recoger",
+      total_amount: 35000,
+      tip_amount: 0,
+      diner_count: null,
+      created_at: "2026-12-07T15:30:00Z",
+      closed_at: "2026-12-07T15:31:00Z",
+      invoice_status: null,
+      payment_method: "Efectivo",
+      delivery_address: null,
+      delivery_phone: null,
+      delivery_fee: null,
+      rejection_reason: null,
+      estimated_time: null,
+    };
+
+    const items: OrderItem[] = [
+      {
+        id: "it-1",
+        order_id: order.id,
+        product_id: "p1",
+        product_name: "Labial Mate Terciopelo",
+        quantity: 2,
+        unit_price: 17500,
+        status: "entregado",
+        notes: null,
+        modifiers: null,
+      },
+    ];
+
+    const html = buildSaleSummaryHtml({
+      order,
+      items,
+      staffName: "Cajero Divanas",
+      cashReceived: 50000,
+      changeAmount: 15000,
+      businessInfo: {
+        name: "Divanas Cosméticos",
+        nit: "901.555.222-1",
+        address: "Cra 15 # 20-10",
+        phone: "3105551234",
+        footerMessage: "Gracias por comprar en Divanas",
+      },
+    });
+
+    expect(html).toContain("DIVANAS COSMÉTICOS");
+    expect(html).toContain("NIT: 901.555.222-1");
+    expect(html).toContain("Labial Mate Terciopelo");
+    expect(html).toContain("Efectivo recibido");
+    expect(html).toContain("Cambio / Devuelta");
+    expect(html).toContain("Gracias por comprar en Divanas");
+    expect(html.toUpperCase()).not.toContain("DELICIAS DE TUETA");
+  });
+
+  it("identifies low-stock and out-of-stock direct retail products accurately", () => {
+    expect(
+      isLowStockProduct({
+        inventory_mode: "direct",
+        track_inventory: true,
+        is_available: true,
+        stock_quantity: 0,
+        min_stock: 5,
+      })
+    ).toBe(true);
+
+    expect(
+      isLowStockProduct({
+        inventory_mode: "direct",
+        track_inventory: true,
+        is_available: true,
+        stock_quantity: 4,
+        min_stock: 5,
+      })
+    ).toBe(true);
+
+    expect(
+      isLowStockProduct({
+        inventory_mode: "direct",
+        track_inventory: true,
+        is_available: true,
+        stock_quantity: 12,
+        min_stock: 5,
+      })
+    ).toBe(false);
+
+    // Recetas e inactivos no deben marcarse como stock directo bajo
+    expect(
+      isLowStockProduct({
+        inventory_mode: "recipe",
+        track_inventory: true,
+        is_available: true,
+        stock_quantity: 0,
+        min_stock: 5,
+      })
+    ).toBe(false);
+
+    expect(
+      isLowStockProduct({
+        inventory_mode: "direct",
+        track_inventory: true,
+        is_available: false,
+        stock_quantity: 0,
+        min_stock: 5,
+      })
+    ).toBe(false);
+  });
+
+  it("isolates fixed expense templates per tenantId in localStorage", () => {
+    localStorage.clear();
+    expect(getFixedExpenseStorageKey("tenant-a")).not.toBe(
+      getFixedExpenseStorageKey("tenant-b")
+    );
+
+    saveFixedExpenseTemplates(
+      [
+        {
+          id: "t-a-1",
+          name: "Arriendo Divanas",
+          categoryName: "Arriendo",
+          provider: "Centro Comercial",
+          paymentMethod: "Transferencia",
+          amount: 2500000,
+        },
+      ],
+      "tenant-a"
+    );
+
+    saveFixedExpenseTemplates(
+      [
+        {
+          id: "t-b-1",
+          name: "Arriendo Fiestas",
+          categoryName: "Arriendo",
+          provider: "Local Norte",
+          paymentMethod: "Transferencia",
+          amount: 1400000,
+        },
+      ],
+      "tenant-b"
+    );
+
+    const loadedA = loadFixedExpenseTemplates("tenant-a");
+    const loadedB = loadFixedExpenseTemplates("tenant-b");
+
+    expect(loadedA).toHaveLength(1);
+    expect(loadedA[0].name).toBe("Arriendo Divanas");
+    expect(loadedA[0].amount).toBe(2500000);
+
+    expect(loadedB).toHaveLength(1);
+    expect(loadedB[0].name).toBe("Arriendo Fiestas");
+    expect(loadedB[0].amount).toBe(1400000);
+  });
+
+  it("renders dynamic business name in sales export, Retail Excel template, and receipt logo", () => {
+    const exportData = buildSalesExportData({
+      orders: [],
+      profileMap: {},
+      tableMap: {},
+      periodLabel: "2026-12-07",
+      businessName: "Divanas Cosméticos",
+      businessSlug: "divanas",
+    });
+    expect(exportData.summaryRows[0][0]).toBe("REPORTE DE VENTAS — DIVANAS COSMÉTICOS");
+    expect(String(exportData.summaryRows[0][0]).toUpperCase()).not.toContain("TUETA");
+
+    const retailWb = buildMasterTemplateWorkbook({
+      mode: "retail",
+      businessName: "Divanas Cosméticos",
+    });
+    expect(retailWb.SheetNames).toEqual(["3_Productos", "Guia"]);
+    const parsedRetail = parseMasterWorkbook(retailWb);
+    expect(parsedRetail.products).toHaveLength(2);
+    expect(parsedRetail.products[0].inventory_mode).toBe("direct");
+    expect(parsedRetail.products[0].barcode).toBe("7702004003508");
+
+    const order: Order = {
+      id: "ord-logo-1",
+      order_number: 99,
+      table_id: null,
+      waiter_id: null,
+      client_name: null,
+      customer_id: null,
+      general_notes: null,
+      status: "cerrado",
+      type: "recoger",
+      total_amount: 15000,
+      tip_amount: 0,
+      diner_count: null,
+      created_at: "2026-12-07T15:30:00Z",
+      closed_at: "2026-12-07T15:31:00Z",
+      invoice_status: null,
+      payment_method: "Efectivo",
+      delivery_address: null,
+      delivery_phone: null,
+      delivery_fee: null,
+      rejection_reason: null,
+      estimated_time: null,
+    };
+
+    const html = buildSaleSummaryHtml({
+      order,
+      items: [],
+      businessInfo: {
+        name: "Divanas Cosméticos",
+        logoUrl: "https://cdn.example.com/divanas-logo.png",
+      },
+    });
+    expect(html).toContain("https://cdn.example.com/divanas-logo.png");
+    expect(html).toContain("DIVANAS COSMÉTICOS");
+  });
+
+  it("computes checkout discounts (% and fixed $) and mixed 2-method payment splits accurately", () => {
+    const pctRes = computeCheckoutTotals({
+      subtotal: 50000,
+      discountType: "percent",
+      discountValue: 10,
+      tipAmount: 0,
+    });
+    expect(pctRes).toEqual({
+      subtotal: 50000,
+      discountAmount: 5000,
+      netSubtotal: 45000,
+      grandTotal: 45000,
+    });
+
+    const amtRes = computeCheckoutTotals({
+      subtotal: 30000,
+      discountType: "amount",
+      discountValue: 40000, // debe limitarse al subtotal
+      tipAmount: 2000,
+    });
+    expect(amtRes.discountAmount).toBe(30000);
+    expect(amtRes.netSubtotal).toBe(0);
+    expect(amtRes.grandTotal).toBe(2000);
+
+    const validSplit = buildPaymentSplits({
+      grandTotal: 45000,
+      isSplit: true,
+      primaryMethod: "Efectivo",
+      primaryAmount: 20000,
+      secondaryMethod: "Nequi",
+    });
+    expect(validSplit.isValid).toBe(true);
+    expect(validSplit.summaryLabel).toBe("Mixto (Efectivo + Nequi)");
+    expect(validSplit.splits).toEqual([
+      { method: "Efectivo", amount: 20000 },
+      { method: "Nequi", amount: 25000 },
+    ]);
+
+    const invalidSplit = buildPaymentSplits({
+      grandTotal: 45000,
+      isSplit: true,
+      primaryMethod: "Efectivo",
+      primaryAmount: 45000,
+      secondaryMethod: "Nequi",
+    });
+    expect(invalidSplit.isValid).toBe(false);
+
+    const html = buildSaleSummaryHtml({
+      order: {
+        id: "ord-mix-1",
+        order_number: 101,
+        table_id: null,
+        waiter_id: null,
+        client_name: "Ana",
+        customer_id: null,
+        general_notes: null,
+        status: "cerrado",
+        type: "recoger",
+        total_amount: 45000,
+        tip_amount: 0,
+        diner_count: null,
+        created_at: "2026-12-07T15:30:00Z",
+        closed_at: "2026-12-07T15:31:00Z",
+        invoice_status: null,
+        payment_method: "Mixto (Efectivo + Nequi)",
+        delivery_address: null,
+        delivery_phone: null,
+        delivery_fee: null,
+        rejection_reason: null,
+        estimated_time: null,
+      },
+      items: [],
+      discountAmount: 5000,
+      discountLabel: "10%",
+      paymentSplits: validSplit.splits,
+      businessInfo: { name: "Divanas" },
+    });
+    expect(html).toContain("Descuento (10%)");
+    expect(html).toContain("Mixto (Efectivo + Nequi)");
+    expect(html).toContain("Nequi");
+  });
+
+  it("generates valid GS1 internal EAN-13 codes, scannable Code 128B SVGs and printable label sheets", () => {
+    const ean = generateInternalEan13(123456789);
+    expect(ean).toHaveLength(13);
+    expect(ean.startsWith("200")).toBe(true);
+    expect(isValidEan13(ean)).toBe(true);
+    expect(isValidEan13("2001234567890")).toBe(false);
+
+    const svg = renderCode128BSvg(ean);
+    expect(svg.startsWith("<svg")).toBe(true);
+    expect(svg).toContain("<rect ");
+
+    const html = buildBarcodeLabelsHtml({
+      businessName: "Divanas",
+      productName: "Labial Mate",
+      code: ean,
+      price: 25000,
+      sku: "COS-01",
+      quantity: 3,
+      format: "thermal_50x25",
+    });
+    expect(html.match(/class="label"/g)).toHaveLength(3);
+    expect(html).toContain("DIVANAS".toLowerCase().length > 0 ? "Divanas" : "");
+    expect(html).toContain(ean);
   });
 });

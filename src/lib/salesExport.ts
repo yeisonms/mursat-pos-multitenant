@@ -20,6 +20,8 @@ export interface SalesExportOptions {
   profileMap: Record<string, string>;
   tableMap: Record<string, string>;
   periodLabel: string;
+  businessName?: string | null;
+  businessSlug?: string | null;
 }
 
 export function buildSalesExportData({
@@ -27,6 +29,7 @@ export function buildSalesExportData({
   profileMap,
   tableMap,
   periodLabel,
+  businessName,
 }: SalesExportOptions) {
   let totalMoney = 0;
   let totalTips = 0;
@@ -63,9 +66,10 @@ export function buildSalesExportData({
   }
 
   const avgSale = orders.length > 0 ? totalMoney / orders.length : 0;
+  const displayBusiness = (businessName || "MURSAT POS").trim().toUpperCase();
 
   const summaryRows: (string | number)[][] = [
-    ["REPORTE DE VENTAS — LAS DELICIAS DE TUETA", ""],
+    [`REPORTE DE VENTAS — ${displayBusiness}`, ""],
     ["Período", periodLabel],
     ["Fecha exportación", format(new Date(), "dd/MM/yyyy HH:mm")],
     ["", ""],
@@ -163,6 +167,10 @@ export function exportSalesToExcel(options: SalesExportOptions): void {
   ];
   XLSX.utils.book_append_sheet(wb, wsDetail, "Listado_Ventas");
 
+  const safeBusiness = (options.businessSlug || options.businessName || "mursat_pos")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_");
   const safeLabel = options.periodLabel.replace(/[^a-zA-Z0-9_-]+/g, "_");
-  XLSX.writeFile(wb, `ventas_tueta_${safeLabel}.xlsx`);
+  XLSX.writeFile(wb, `ventas_${safeBusiness}_${safeLabel}.xlsx`);
 }

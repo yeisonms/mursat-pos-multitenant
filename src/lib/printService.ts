@@ -1,4 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  printSaleSummary,
+  type ReceiptBusinessInfo,
+  type PaymentSplitEntry,
+} from "@/lib/printableSummary";
+import type { Order, OrderItem } from "@/types/database";
 import { toast } from "sonner";
 
 interface PrintItem {
@@ -207,7 +213,7 @@ async function sendViaHTTP(payload: Uint8Array, ip: string, port: number): Promi
     } else {
       console.error("❌ Error enviando ticket al proxy:", err);
       toast.error("Error de conexión con la caja", {
-        description: "Asegúrate de tener la consola negra 'start.bat' de Tueta Print Proxy abierta.",
+        description: "Asegúrate de tener la consola local 'start.bat' de Mursat Print Proxy abierta.",
       });
     }
     throw err; // Re-throw to handle it in printing loop
@@ -471,6 +477,11 @@ export interface PrintReceiptOptions {
   waiterName: string;
   items: { name: string; quantity: number; unit_price: number }[];
   tipPercentage: number;
+  paymentMethod?: string;
+  cashReceived?: number;
+  changeAmount?: number;
+  clientName?: string;
+  isPaidReceipt?: boolean;
 }
 
 function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
@@ -512,9 +523,17 @@ function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
   // Left alignment for details
   parts.push(new Uint8Array([ESC, 0x61, 0x00]));
 
-  parts.push(encodeText(`MESA: ${opts.tableName}     ORDEN: #${opts.orderNumber}\n`));
+  if (opts.isPaidReceipt) {
+    parts.push(encodeText(`RECIBO DE VENTA #${opts.orderNumber}\n`));
+    if (opts.clientName) parts.push(encodeText(`CLIENTE: ${opts.clientName}\n`));
+  } else {
+    parts.push(encodeText(`MESA: ${opts.tableName}     ORDEN: #${opts.orderNumber}\n`));
+  }
   parts.push(encodeText(`FECHA: ${new Date().toLocaleString("es-CO")}\n`));
   parts.push(encodeText(`ATENDIO: ${opts.waiterName}\n`));
+  if (opts.paymentMethod) {
+    parts.push(encodeText(`PAGO: ${opts.paymentMethod}\n`));
+  }
   parts.push(encodeText("--------------------------------\n"));
 
   parts.push(encodeText("CANT | DESCRIPCION    | SUBTOTAL\n"));
@@ -556,6 +575,12 @@ function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
   parts.push(new Uint8Array([GS, 0x21, 0x00]));
   parts.push(new Uint8Array([ESC, 0x45, 0x00]));
 
+  if (opts.cashReceived !== undefined && opts.cashReceived > 0) {
+    const chg = Math.max(0, opts.changeAmount ?? opts.cashReceived - total);
+    parts.push(encodeText(`RECIBIDO: $ ${opts.cashReceived.toLocaleString("es-CO")}\n`));
+    parts.push(encodeText(`CAMBIO: $ ${chg.toLocaleString("es-CO")}\n`));
+  }
+
   parts.push(encodeText("\n"));
 
   // Center alignment for footer
@@ -570,7 +595,9 @@ function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
     }
   }
 
-  parts.push(encoder.encode("\nDOCUMENTO NO VALIDO COMO FACTURA\n"));
+  if (!opts.isPaidReceipt) {
+    parts.push(encoder.encode("\nDOCUMENTO NO VALIDO COMO FACTURA\n"));
+  }
 
   parts.push(encoder.encode("\n\n\n\n\n")); // Feed
   parts.push(new Uint8Array([GS, 0x56, 0x00])); // Cut
@@ -629,6 +656,101 @@ export async function printControlReceipt(opts: PrintReceiptOptions): Promise<vo
     } catch (err) {
       console.error(`❌ Error enviando a ${targetPrinter.name}:`, err);
     }
+  }
+}
+
+/**
+ * Imprime el recibo de una venta cerrada de forma inteligente:
+ * - Si hay impresora térmica de red (IP) configurada (o Android RawBT), intenta impresión directa ESC/POS.
+ * - Si no hay impresora IP o falla el proxy local, abre automáticamente la tirilla 80mm del navegador
+ *   (ideal para impresoras térmicas USB en Windows/Mac en tiendas retail).
+ */
+export async function printSaleReceiptSmart(params: {
+  order: Order;
+  items: OrderItem[];
+  businessInfo: ReceiptBusinessInfo;
+  staffName?: string;
+  cashReceived?: number;
+  changeAmount?: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  paymentSplits?: PaymentSplitEntry[];
+}): Promise<void> {
+  const {
+    order,
+    items,
+    businessInfo,
+    staffName,
+    cashReceived,
+    changeAmount,
+    discountAmount,
+    discountLabel,
+    paymentSplits,
+  } = params;
+
+  const { data: printers } = await supabase
+    .from("printers")
+    .select("id, name, ip_address, port")
+    .eq("is_active", true);
+
+  const ipPrinter =
+    (printers || []).find((p) => p.name.toLowerCase().includes("caja") && p.ip_address) ||
+    (printers || []).find((p) => p.ip_address);
+
+  if (ipPrinter || (isMobileAndroid() && (printers || []).length > 0)) {
+    const receiptOpts: PrintReceiptOptions = {
+      restaurantName: businessInfo.name || "COMPROBANTE DE VENTA",
+      nit: businessInfo.nit || "",
+      address: businessInfo.address || "",
+      phone: businessInfo.phone || "",
+      taxRegime: businessInfo.taxRegime || "",
+      posResolution: businessInfo.posResolution || "",
+      slogan: businessInfo.slogan || "",
+      footerMessage: businessInfo.footerMessage || "Gracias por su compra",
+      tableName: "CAJA",
+      orderNumber: order.order_number,
+      waiterName: staffName || "Caja",
+      items: items.map((i) => ({
+        name: i.product_name,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+      })),
+      tipPercentage: 0,
+      paymentMethod: order.payment_method || undefined,
+      cashReceived,
+      changeAmount,
+      clientName: order.client_name || undefined,
+      isPaidReceipt: true,
+    };
+
+    const payload = buildReceiptPayload(receiptOpts);
+    if (isMobileAndroid()) {
+      sendViaRawBT(payload);
+      return;
+    }
+
+    try {
+      await sendViaHTTP(payload, ipPrinter!.ip_address!, ipPrinter!.port || 9100);
+      toast.success(`Recibo #${order.order_number} enviado a impresora térmica`);
+      return;
+    } catch {
+      // Respaldo transparente a tirilla 80mm del navegador (impresoras USB)
+    }
+  }
+
+  const ok = printSaleSummary({
+    order,
+    items,
+    staffName,
+    businessInfo,
+    cashReceived,
+    changeAmount,
+    discountAmount,
+    discountLabel,
+    paymentSplits,
+  });
+  if (!ok) {
+    toast.warning("Permite ventanas emergentes para imprimir el recibo de venta.");
   }
 }
 

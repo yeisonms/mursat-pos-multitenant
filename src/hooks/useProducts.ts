@@ -1,6 +1,24 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { InventoryMovementType, Product } from "@/types/database";
+import type { InventoryMovement, InventoryMovementType, Product } from "@/types/database";
+
+/**
+ * Determina si un producto de stock directo (retail) está agotado o por debajo
+ * de su stock mínimo configurado.
+ */
+export function isLowStockProduct(
+  p: Pick<
+    Product,
+    "inventory_mode" | "track_inventory" | "is_available" | "stock_quantity" | "min_stock"
+  >
+): boolean {
+  if (p.is_available === false) return false;
+  if (p.track_inventory === false) return false;
+  if (p.inventory_mode !== "direct") return false;
+  const stock = Number(p.stock_quantity ?? 0);
+  const min = Number(p.min_stock ?? 0);
+  return stock <= min;
+}
 
 /**
  * Busca coincidencia exacta por Código de Barras o SKU (insensible a mayúsculas/espacios).
@@ -86,6 +104,7 @@ export function useCreateProduct() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["product_kardex_movements"] });
     },
   });
 }
@@ -161,7 +180,33 @@ export function useRegisterProductStockMovement() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["product_kardex_movements"] });
       qc.invalidateQueries({ queryKey: ["profitability-movements"] });
+    },
+  });
+}
+
+export function useProductKardexMovements(
+  productId?: string | null,
+  limit = 200
+) {
+  return useQuery<InventoryMovement[]>({
+    queryKey: ["product_kardex_movements", productId ?? "all", limit],
+    queryFn: async () => {
+      let query = supabase
+        .from("inventory_movements")
+        .select("*, products:product_id(id, name, sku, barcode)")
+        .not("product_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+
+      if (productId) {
+        query = query.eq("product_id", productId);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as unknown as InventoryMovement[];
     },
   });
 }

@@ -28,7 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
-import { CheckoutDialog } from "@/components/restaurant/CheckoutDialog";
+import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
 import type { Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
@@ -190,7 +190,7 @@ export default function TablesMapPage() {
     }
   };
 
-  const handleCheckout = async (data: { tipAmount: number; paymentMethod: string; grandTotal: number }) => {
+  const handleCheckout = async (data: CheckoutConfirmData) => {
     const targetOrderId = checkoutOrderOverride?.id || checkoutOrderId;
     if (!targetOrderId || !checkoutTable) return;
     setClosing(true);
@@ -202,6 +202,8 @@ export default function TablesMapPage() {
         .eq("order_id", targetOrderId)
         .neq("status", "cancelado");
       const consumedTotal = (orderItems ?? []).reduce((s, i) => s + i.unit_price * i.quantity, 0);
+      const effectiveDiscount = Math.max(0, Number(data.discountAmount || 0));
+      const netSubtotal = Math.max(0, consumedTotal - effectiveDiscount);
 
       const { data: openRegisters } = await supabase
         .from("cash_registers")
@@ -211,19 +213,30 @@ export default function TablesMapPage() {
         .limit(1);
       const openRegisterId = openRegisters?.[0]?.id ?? null;
 
-      const { error: payErr } = await supabase.from("payments").insert({
-        order_id: targetOrderId,
-        cash_register_id: openRegisterId,
-        amount: data.grandTotal,
-        method: data.paymentMethod,
-      });
+      const paymentRows =
+        data.paymentSplits && data.paymentSplits.length > 0
+          ? data.paymentSplits.map((sp) => ({
+              order_id: targetOrderId,
+              cash_register_id: openRegisterId,
+              amount: sp.amount,
+              method: sp.method,
+            }))
+          : [
+              {
+                order_id: targetOrderId,
+                cash_register_id: openRegisterId,
+                amount: data.grandTotal,
+                method: data.paymentMethod,
+              },
+            ];
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
       const { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
-          total_amount: consumedTotal,
+          total_amount: netSubtotal,
           tip_amount: data.tipAmount,
           closed_at: new Date().toISOString(),
           payment_method: data.paymentMethod,

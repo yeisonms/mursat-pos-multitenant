@@ -32,7 +32,7 @@ import { useOrderItems } from "@/hooks/useOrderItems";
 import { NewDeliverySheet } from "@/components/restaurant/NewDeliverySheet";
 import { WebOrderInboxCard } from "@/components/restaurant/WebOrderInboxCard";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
-import { CheckoutDialog } from "@/components/restaurant/CheckoutDialog";
+import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { DeliveryControlPanel } from "@/components/restaurant/DeliveryControlPanel";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useAuth } from "@/contexts/AuthContext";
@@ -212,7 +212,7 @@ export default function DeliveryPage() {
     }
   };
 
-  const handleCheckout = async (data: { tipAmount: number; paymentMethod: string; grandTotal: number }) => {
+  const handleCheckout = async (data: CheckoutConfirmData) => {
     if (!checkoutOrder) return;
     setClosing(true);
     try {
@@ -227,12 +227,23 @@ export default function DeliveryPage() {
         .limit(1);
       const openRegisterId = openRegisters?.[0]?.id ?? null;
 
-      const { error: payErr } = await supabase.from("payments").insert({
-        order_id: checkoutOrder.id,
-        cash_register_id: openRegisterId,
-        amount: data.grandTotal,
-        method: data.paymentMethod,
-      });
+      const paymentRows =
+        data.paymentSplits && data.paymentSplits.length > 0
+          ? data.paymentSplits.map((sp) => ({
+              order_id: checkoutOrder.id,
+              cash_register_id: openRegisterId,
+              amount: sp.amount,
+              method: sp.method,
+            }))
+          : [
+              {
+                order_id: checkoutOrder.id,
+                cash_register_id: openRegisterId,
+                amount: data.grandTotal,
+                method: data.paymentMethod,
+              },
+            ];
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
       // Si quien cierra el pedido desde su celular tiene rol "domiciliario", se auto-asigna como repartidor de la entrega
@@ -242,7 +253,11 @@ export default function DeliveryPage() {
           ? user.id
           : currentAssigned || null;
 
-      const finalOrderTotal = consumedTotal + (checkoutOrder.delivery_fee ?? 0);
+      const effectiveDiscount = Math.max(0, Number(data.discountAmount || 0));
+      const finalOrderTotal = Math.max(
+        0,
+        consumedTotal + (checkoutOrder.delivery_fee ?? 0) - effectiveDiscount
+      );
       const closedAtIso = new Date().toISOString();
 
       let { error: orderErr } = await supabase

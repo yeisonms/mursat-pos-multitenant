@@ -20,10 +20,13 @@ export function DeliveryNotificationListener() {
 
   const isPublicPage =
     location.pathname.startsWith("/t/") ||
+    location.pathname.startsWith("/login/") ||
+    location.pathname.startsWith("/superadmin") ||
     location.pathname.startsWith("/menu") ||
     location.pathname.startsWith("/auth");
   const shouldListen =
     !!user &&
+    !!tenantId &&
     !isPublicPage &&
     (isSuperadmin || ["admin", "subadmin", "cajero"].includes(role || ""));
 

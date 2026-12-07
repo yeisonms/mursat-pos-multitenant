@@ -14,6 +14,7 @@ interface ProtectedRouteProps {
   allowedRoles?: readonly string[];
   requiredModule?: TenantModuleKey;
   requireSuperadmin?: boolean;
+  allowWithoutTenant?: boolean;
 }
 
 export default function ProtectedRoute({
@@ -21,6 +22,7 @@ export default function ProtectedRoute({
   allowedRoles,
   requiredModule,
   requireSuperadmin = false,
+  allowWithoutTenant = false,
 }: ProtectedRouteProps) {
   const {
     session,
@@ -28,6 +30,7 @@ export default function ProtectedRoute({
     isActive,
     profileLoading,
     role,
+    tenantId,
     tenant,
     isSuperadmin,
     modules,
@@ -52,8 +55,27 @@ export default function ProtectedRoute({
     return <Navigate to="/auth?inactive=true" replace />;
   }
 
-  // Si el negocio (tenant) fue pausado/desactivado por administración SaaS
-  if (tenant && tenant.is_active === false && !isSuperadmin) {
+  // Si la ruta exige Superadmin (Consola Mursat Solutions)
+  if (requireSuperadmin) {
+    const canBootstrapFirstTenant = role === "admin" && !tenantId;
+    if (!isSuperadmin && !canBootstrapFirstTenant) {
+      const fallbackRoute = getDefaultRouteForRole(role, modules);
+      return <Navigate to={fallbackRoute} replace />;
+    }
+    return <>{children}</>;
+  }
+
+  // Si es Superadmin puro (sin estar en Modo Soporte dentro de una tienda), mantenerlo en /superadmin
+  if (!allowWithoutTenant && isSuperadmin && !tenantId) {
+    return <Navigate to="/superadmin" replace />;
+  }
+
+  // Si el negocio (tenant) fue pausado o suspendido por Mursat Solutions
+  if (
+    tenant &&
+    (tenant.is_active === false || tenant.subscription_status === "suspended") &&
+    !isSuperadmin
+  ) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-background">
         <div className="max-w-md w-full bg-card rounded-2xl border border-border/70 shadow-premium p-8 text-center space-y-5">
@@ -66,7 +88,8 @@ export default function ProtectedRoute({
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
               El acceso operativo para <strong className="text-foreground">{tenant.name}</strong> se
-              encuentra pausado. Contacta al administrador de Mursat Solutions.
+              encuentra pausado o con suscripción vencida. Contacta a soporte de{" "}
+              <strong>Mursat Solutions</strong>.
             </p>
           </div>
           <Button
@@ -74,7 +97,7 @@ export default function ProtectedRoute({
             variant="outline"
             onClick={async () => {
               await signOut();
-              navigate("/auth", { replace: true });
+              navigate(tenant.slug ? `/login/${tenant.slug}` : "/auth", { replace: true });
             }}
             className="rounded-xl gap-2"
           >
@@ -87,10 +110,6 @@ export default function ProtectedRoute({
   }
 
   const fallbackRoute = getDefaultRouteForRole(role, modules);
-
-  if (requireSuperadmin && !isSuperadmin && !(role === "admin" && !tenant)) {
-    return <Navigate to={fallbackRoute} replace />;
-  }
 
   if (requiredModule && hasModule && !hasModule(requiredModule)) {
     return <Navigate to={fallbackRoute} replace />;

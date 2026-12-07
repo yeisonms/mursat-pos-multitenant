@@ -1,14 +1,24 @@
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
-import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet } from "lucide-react";
+import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle } from "lucide-react";
 import { exportSalesToExcel } from "@/lib/salesExport";
 import { printSaleSummary } from "@/lib/printableSummary";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -19,6 +29,8 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useAuth } from "@/contexts/AuthContext";
+import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { classifyPaymentMethod, getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import type { Order, OrderItem } from "@/types/database";
 
@@ -58,6 +70,13 @@ const typeLabels: Record<string, string> = { mesa: "Mesas", domicilio: "Domicili
 
 export default function SalesTab() {
   const isMobile = useIsMobile();
+  const qc = useQueryClient();
+  const { tenant, role, isSuperadmin } = useAuth();
+  const canVoidSales = isSuperadmin || role === "admin" || role === "subadmin";
+  const { info: restaurantInfo } = useRestaurantInfo();
+  const [voidDialogOpen, setVoidDialogOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
+  const [voiding, setVoiding] = useState(false);
   const now = new Date();
   const [hourFilter, setHourFilter] = useState("hora_cierre");
   const [turnoFilter, setTurnoFilter] = useState("all");
@@ -186,6 +205,72 @@ export default function SalesTab() {
     enabled: !!selectedOrderId,
   });
 
+  const { data: orderPayments = [] } = useQuery<{ id: string; method: string; amount: number }[]>({
+    queryKey: ["sales-order-payments", selectedOrderId],
+    queryFn: async () => {
+      if (!selectedOrderId) return [];
+      const { data, error } = await supabase
+        .from("payments")
+        .select("id, method, amount")
+        .eq("order_id", selectedOrderId)
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as { id: string; method: string; amount: number }[];
+    },
+    enabled: !!selectedOrderId,
+  });
+
+  const handleConfirmVoidSale = async () => {
+    if (!selectedOrder) return;
+    const cleanReason = voidReason.trim();
+    if (cleanReason.length < 3) {
+      toast.error("Ingresa el motivo de la anulación o devolución.");
+      return;
+    }
+
+    setVoiding(true);
+    try {
+      const { error: delPayErr } = await supabase
+        .from("payments")
+        .delete()
+        .eq("order_id", selectedOrder.id);
+      if (delPayErr) throw delPayErr;
+
+      const { error: ordErr } = await supabase
+        .from("orders")
+        .update({
+          status: "cancelado",
+          rejection_reason: cleanReason,
+        })
+        .eq("id", selectedOrder.id);
+      if (ordErr) throw ordErr;
+
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["sales-orders"] }),
+        qc.invalidateQueries({ queryKey: ["sales-order-payments"] }),
+        qc.invalidateQueries({ queryKey: ["orders"] }),
+        qc.invalidateQueries({ queryKey: ["products"] }),
+        qc.invalidateQueries({ queryKey: ["supply_items"] }),
+        qc.invalidateQueries({ queryKey: ["inventory_movements"] }),
+        qc.invalidateQueries({ queryKey: ["product_kardex_movements"] }),
+        qc.invalidateQueries({ queryKey: ["cash-registers"] }),
+        qc.invalidateQueries({ queryKey: ["cash-register-payments"] }),
+        qc.invalidateQueries({ queryKey: ["profitability-orders"] }),
+        qc.invalidateQueries({ queryKey: ["profitability-movements"] }),
+      ]);
+
+      toast.success(`Venta #${selectedOrder.order_number} anulada`, {
+        description: "El inventario fue revertido en Kardex y el pago descontado del arqueo.",
+      });
+      setVoidDialogOpen(false);
+      setVoidReason("");
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo anular la venta");
+    } finally {
+      setVoiding(false);
+    }
+  };
+
   const statusBorderColor = (status: string) => {
     if (["cerrado", "entregado"].includes(status)) return "border-l-green-500";
     if (status === "cancelado") return "border-l-muted-foreground";
@@ -222,6 +307,18 @@ export default function SalesTab() {
       items: orderItems,
       tableName: selectedOrder.table_id ? tableMap[selectedOrder.table_id] : undefined,
       staffName: staffId ? profileMap[staffId] : undefined,
+      paymentSplits: orderPayments.length > 1 ? orderPayments : undefined,
+      businessInfo: {
+        name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+        logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+        nit: restaurantInfo?.nit,
+        address: restaurantInfo?.address,
+        phone: restaurantInfo?.phone,
+        taxRegime: restaurantInfo?.tax_regime,
+        posResolution: restaurantInfo?.pos_resolution,
+        slogan: restaurantInfo?.slogan,
+        footerMessage: restaurantInfo?.footer_message,
+      },
     });
     if (!ok) {
       toast.error("Permite ventanas emergentes en el navegador para imprimir el comprobante.");
@@ -351,10 +448,11 @@ export default function SalesTab() {
               { label: "Tipo", value: typeLabels[selectedOrder.type] ?? selectedOrder.type },
               { label: "Estado", value: statusLabel(selectedOrder.status) },
               { label: "Medio de pago", value: selectedOrder.payment_method ?? "—" },
+              ...(selectedOrder.client_name ? [{ label: "Cliente", value: selectedOrder.client_name }] : []),
               { label: "Mesa", value: selectedOrder.table_id ? tableMap[selectedOrder.table_id] ?? "" : "" },
               { label: "Personas", value: String(selectedOrder.diner_count ?? 1) },
               {
-                label: selectedOrder.type === "domicilio" ? "Domiciliario" : "Mesero",
+                label: selectedOrder.type === "domicilio" ? "Domiciliario" : "Vendedor",
                 value:
                   (selectedOrder.delivery_person_id
                     ? profileMap[selectedOrder.delivery_person_id]
@@ -369,6 +467,30 @@ export default function SalesTab() {
               </div>
             ))}
           </div>
+          {orderPayments.length > 1 && (
+            <div className="rounded-lg border border-border bg-secondary/30 p-2.5 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Desglose Pago Mixto
+              </p>
+              {orderPayments.map((p) => (
+                <div key={p.id} className="flex items-center justify-between text-xs">
+                  <span className="text-foreground capitalize">{p.method}</span>
+                  <span className="font-semibold">${Number(p.amount).toLocaleString("es-CO")}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {selectedOrder.general_notes && (
+            <div className="rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs text-muted-foreground">
+              <strong className="text-foreground">Notas:</strong> {selectedOrder.general_notes}
+            </div>
+          )}
+          {selectedOrder.status === "cancelado" && selectedOrder.rejection_reason && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive space-y-0.5">
+              <p className="font-bold uppercase text-[10px] tracking-wider">Venta Anulada / Devuelta</p>
+              <p>{selectedOrder.rejection_reason}</p>
+            </div>
+          )}
           <Separator />
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground mb-3">Adiciones</h3>
@@ -392,9 +514,26 @@ export default function SalesTab() {
           </div>
         </div>
       </ScrollArea>
-      <div className="border-t border-border px-4 py-3 flex justify-between items-center bg-muted/30">
-        <span className="text-xs text-muted-foreground">Total:</span>
-        <span className="text-base font-bold text-foreground">${selectedOrder.total_amount.toLocaleString()}</span>
+      <div className="border-t border-border px-4 py-3 space-y-2.5 bg-muted/30">
+        <div className="flex justify-between items-center">
+          <span className="text-xs text-muted-foreground">Total:</span>
+          <span className="text-base font-bold text-foreground">${selectedOrder.total_amount.toLocaleString()}</span>
+        </div>
+        {canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setVoidReason("");
+              setVoidDialogOpen(true);
+            }}
+            className="w-full h-8 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Anular Venta / Devolución
+          </Button>
+        )}
       </div>
     </>
   ) : (
@@ -521,6 +660,8 @@ export default function SalesTab() {
                   profileMap,
                   tableMap,
                   periodLabel,
+                  businessName: restaurantInfo?.restaurant_name || tenant?.name,
+                  businessSlug: tenant?.slug,
                 });
                 toast.success(`Exportadas ${filtered.length} venta(s) a Excel`);
               }}
@@ -617,6 +758,69 @@ export default function SalesTab() {
           </SheetContent>
         </Sheet>
       )}
+      {/* Modal de confirmación de anulación / devolución */}
+      <Dialog open={voidDialogOpen} onOpenChange={(o) => { if (!voiding) setVoidDialogOpen(o); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              Anular Venta #{selectedOrder?.order_number}
+            </DialogTitle>
+            <DialogDescription>
+              Esta acción revertirá automáticamente el stock en el Kardex y descontará el cobro del Arqueo de Caja del turno.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
+              <p className="font-semibold">Resumen de reversión:</p>
+              <p>• Monto a anular: <strong>${Number(selectedOrder?.total_amount ?? 0).toLocaleString("es-CO")}</strong> ({selectedOrder?.payment_method || "Sin medio"})</p>
+              <p>• Artículos: <strong>{orderItems.reduce((acc, i) => acc + Number(i.quantity || 0), 0)} und</strong> retornarán al inventario.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="void-reason" className="text-xs font-semibold">
+                Motivo de anulación o devolución *
+              </Label>
+              <div className="flex flex-wrap gap-1.5 pb-1">
+                {["Devolución del cliente", "Error de cobro / medio de pago", "Venta duplicada"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setVoidReason(preset)}
+                    className="text-[11px] px-2.5 py-1 rounded-full bg-secondary hover:bg-secondary/80 text-foreground transition-colors"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <Textarea
+                id="void-reason"
+                rows={2}
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder="Describe brevemente por qué se anula esta venta..."
+                className="text-sm"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setVoidDialogOpen(false)} disabled={voiding}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleConfirmVoidSale}
+              disabled={voiding || voidReason.trim().length < 3}
+              className="gap-1.5"
+            >
+              {voiding ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              Confirmar Anulación
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

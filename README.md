@@ -14,7 +14,8 @@ Soporta múltiples rubros en una sola base de código con datos 100% aislados po
 1. **Crear un proyecto limpio en Supabase** exclusivo para el entorno Multi-Tenant.
 2. En el **SQL Editor** de Supabase, ejecutar en este orden exacto:
    - **Paso 1:** `schema_limpio_delicias_tueta.sql` (estructura base limpia de tablas, buckets e índices).
-   - **Paso 2:** `02_multitenant_core_upgrade.sql` (tabla `tenants`, `tenant_id` con RLS estricta en las 28 tablas, numeración de órdenes por negocio, motor híbrido de inventario y RPC `onboard_new_tenant`).
+   - **Paso 2:** `02_multitenant_core_upgrade.sql` (tabla `tenants`, `tenant_id` con RLS estricta en las 28 tablas, numeración de órdenes por negocio y motor híbrido de inventario).
+   - **Paso 3:** `03_saas_superadmin_plans_themes.sql` (planes comerciales, temas visuales por cliente, Modo Soporte y RPCs de administración remota de usuarios desde `/superadmin`).
 3. Desplegar la Edge Function `create-user` en el nuevo proyecto Supabase (`supabase functions deploy create-user`) para habilitar la creación de empleados y administradores desde el panel.
 4. Configurar `.env` (basado en `.env.example`) con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` del nuevo proyecto.
 5. Ejecutar localmente:
@@ -22,7 +23,7 @@ Soporta múltiples rubros en una sola base de código con datos 100% aislados po
    npm install
    npm run dev
    ```
-6. **Primer inicio (Bootstrap Superadmin):**
-   - Registra tu primer usuario en `/auth` (el trigger lo activa automáticamente como `admin` + `is_superadmin = true`).
-   - El sistema te llevará a `/admin/tenants`, donde puedes crear tu primer cliente/negocio en 1 clic eligiendo su rubro (`Retail`, `Heladería`, `Restaurante` o `Mixto`).
-   - Su tienda pública quedará activa inmediatamente en `/t/<slug>`.
+6. **Arquitectura de 3 Portales:**
+   - **Consola Master Mursat Solutions (`/superadmin`):** Torre de control exclusiva para el Superadmin donde se gestionan negocios, planes (`Emprendedor`, `Profesional`, `Empresarial`), vencimientos, temas visuales, usuarios de cada tienda e invitaciones para WhatsApp.
+   - **Portal Marca Blanca del Cliente (`/login/:slug`):** Enlace exclusivo por comercio (ej. `/login/divanas`) con su propio nombre, logo y paleta de marca.
+   - **Catálogo Público / Pedidos en Línea (`/t/:slug`):** Tienda digital aislada para compradores finales (ej. `/t/divanas`).

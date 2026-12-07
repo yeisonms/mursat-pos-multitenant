@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { useOrders } from "@/hooks/useOrders";
 import { useAudioStore } from "@/hooks/useAudioStore";
 
@@ -7,19 +8,26 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
     const [isBlocked, setIsBlocked] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const location = useLocation();
+    const { user, tenantId } = useAuth();
 
-    // Disable the entire audio system if the user is currently on the public storefront
-    const isPublicMenu = location.pathname.startsWith("/menu");
+    // Disable audio & order polling on public storefronts, login pages, superadmin, or when no active tenant
+    const isNonPosRoute =
+        location.pathname.startsWith("/menu") ||
+        location.pathname.startsWith("/t/") ||
+        location.pathname.startsWith("/login/") ||
+        location.pathname.startsWith("/auth") ||
+        location.pathname.startsWith("/superadmin");
+    const shouldSkipAudio = isNonPosRoute || !user || !tenantId;
 
     // Bind strictly to the global React Query state so that it updates instantly
     // the moment the CounterPage finishes accepting/rejecting the order and invalidates the cache.
-    const { data: inboxOrders = [] } = useOrders(isPublicMenu ? [] : ["pendiente_online"]);
+    const { data: inboxOrders = [] } = useOrders(shouldSkipAudio ? [] : ["pendiente_online"]);
     const { silencedIds } = useAudioStore();
 
     // Filter out orders that the user has immediately acknowledged (silenced)
     // but haven't yet been fully processed with WhatsApp timings.
     const activeAlarms = inboxOrders.filter((o) => !silencedIds.includes(o.id));
-    const pendingCount = isPublicMenu ? 0 : activeAlarms.length;
+    const pendingCount = shouldSkipAudio ? 0 : activeAlarms.length;
 
     // 4. Handle audio playback based on count bounds
     useEffect(() => {
@@ -60,7 +68,7 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
         }
     };
 
-    if (isPublicMenu) {
+    if (shouldSkipAudio) {
         return <>{children}</>;
     }
 

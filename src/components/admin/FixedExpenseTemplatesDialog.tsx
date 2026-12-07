@@ -12,6 +12,7 @@ import {
 import { format, subMonths } from "date-fns";
 import { es } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { generateUUID } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +45,12 @@ export interface FixedExpenseTemplate {
   amount: number;
 }
 
-const STORAGE_KEY = "tueta_fixed_expense_templates_v1";
+const STORAGE_KEY = "mursat_fixed_expense_templates_v1";
+
+export function getFixedExpenseStorageKey(tenantId?: string | null): string {
+  const cleanId = tenantId?.trim();
+  return cleanId ? `${STORAGE_KEY}_${cleanId}` : STORAGE_KEY;
+}
 
 const DEFAULT_TEMPLATES: FixedExpenseTemplate[] = [
   {
@@ -99,9 +105,9 @@ function norm(str: string): string {
     .trim();
 }
 
-export function loadFixedExpenseTemplates(): FixedExpenseTemplate[] {
+export function loadFixedExpenseTemplates(tenantId?: string | null): FixedExpenseTemplate[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getFixedExpenseStorageKey(tenantId));
     if (!raw) return DEFAULT_TEMPLATES;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_TEMPLATES;
@@ -118,9 +124,12 @@ export function loadFixedExpenseTemplates(): FixedExpenseTemplate[] {
   }
 }
 
-export function saveFixedExpenseTemplates(templates: FixedExpenseTemplate[]): void {
+export function saveFixedExpenseTemplates(
+  templates: FixedExpenseTemplate[],
+  tenantId?: string | null
+): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+    localStorage.setItem(getFixedExpenseStorageKey(tenantId), JSON.stringify(templates));
   } catch {
     // ignore storage quota errors
   }
@@ -182,8 +191,9 @@ export function FixedExpenseTemplatesDialog({
   onLoaded,
 }: Props) {
   const qc = useQueryClient();
+  const { tenantId } = useAuth();
   const [templates, setTemplates] = useState<FixedExpenseTemplate[]>(() =>
-    loadFixedExpenseTemplates()
+    loadFixedExpenseTemplates(tenantId)
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -221,17 +231,17 @@ export function FixedExpenseTemplatesDialog({
   // Al abrir el modal, refrescar selección por defecto (pendientes con monto > 0)
   useEffect(() => {
     if (!open) return;
-    const loaded = loadFixedExpenseTemplates();
+    const loaded = loadFixedExpenseTemplates(tenantId);
     setTemplates(loaded);
     const defaultSelected = loaded
       .filter((t) => t.amount > 0 && !isTemplateAlreadyLoadedInMonth(t, monthExpenses))
       .map((t) => t.id);
     setSelectedIds(defaultSelected);
-  }, [open, monthStr, monthExpenses]);
+  }, [open, monthStr, monthExpenses, tenantId]);
 
   const updateTemplates = (next: FixedExpenseTemplate[]) => {
     setTemplates(next);
-    saveFixedExpenseTemplates(next);
+    saveFixedExpenseTemplates(next, tenantId);
   };
 
   const handleFieldChange = (

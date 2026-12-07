@@ -13,6 +13,8 @@ import {
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import { SupabaseSetupScreen } from "@/components/SupabaseSetupScreen";
 
+import SuperadminLayout from "@/layouts/SuperadminLayout";
+import SuperadminDashboardPage from "@/pages/superadmin/SuperadminDashboardPage";
 import AdminLayout from "@/layouts/AdminLayout";
 import RestaurantLayout from "@/layouts/RestaurantLayout";
 import ProductsPage from "@/pages/admin/ProductsPage";
@@ -23,6 +25,7 @@ import CounterPage from "@/pages/restaurant/CounterPage";
 import TablesMapPage from "@/pages/restaurant/TablesMapPage";
 import TableTakeOrderPage from "@/pages/restaurant/TableTakeOrderPage";
 import SalesPage from "@/pages/restaurant/SalesPage";
+import CustomersPage from "@/pages/admin/CustomersPage";
 import DeliveryPage from "@/pages/restaurant/DeliveryPage";
 import OnlineStoreSettingsPage from "@/pages/admin/OnlineStoreSettingsPage";
 import TeamPage from "@/pages/admin/TeamPage";
@@ -33,7 +36,6 @@ import RolePermissionsPage from "@/pages/admin/RolePermissionsPage";
 import ExpensesPage from "@/pages/admin/ExpensesPage";
 import SuppliesPage from "@/pages/admin/SuppliesPage";
 import RecipesPage from "@/pages/admin/RecipesPage";
-import TenantsPage from "@/pages/admin/TenantsPage";
 import UserGuidePage from "@/pages/admin/UserGuidePage";
 import AuthPage from "@/pages/AuthPage";
 import NotFound from "./pages/NotFound";
@@ -45,17 +47,23 @@ import PrintListener from "@/components/PrintListener";
 import { DeliveryNotificationListener } from "@/components/DeliveryNotificationListener";
 
 function RoleRedirect() {
-  const { role, tenantId, isSuperadmin, modules } = useAuth();
-  if (!tenantId && (isSuperadmin || role === "admin")) {
-    return <Navigate to="/admin/tenants" replace />;
+  const { role, tenantId, isSuperadmin, isSupportMode, modules } = useAuth();
+  if (isSuperadmin && !isSupportMode) {
+    return <Navigate to="/superadmin" replace />;
+  }
+  if (!tenantId && role === "admin") {
+    return <Navigate to="/superadmin" replace />;
   }
   return <Navigate to={getDefaultRouteForRole(role, modules)} replace />;
 }
 
 function AdminIndexRedirect() {
-  const { role, tenantId, isSuperadmin, modules } = useAuth();
-  if (!tenantId && (isSuperadmin || role === "admin")) {
-    return <Navigate to="/admin/tenants" replace />;
+  const { role, tenantId, isSuperadmin, isSupportMode, modules } = useAuth();
+  if (isSuperadmin && !isSupportMode) {
+    return <Navigate to="/superadmin" replace />;
+  }
+  if (!tenantId && role === "admin") {
+    return <Navigate to="/superadmin" replace />;
   }
   return <Navigate to={getAdminIndexRouteForRole(role, modules)} replace />;
 }
@@ -79,21 +87,38 @@ const App = () => {
                 <PrintListener />
                 <DeliveryNotificationListener />
                 <Routes>
-                  {/* Tienda Online Multi-Tenant por negocio (/t/:slug) + respaldo legacy /menu */}
+                  {/* PORTAL 3: Tienda Online Pública Multi-Tenant por negocio (/t/:slug) */}
                   <Route path="/t/:slug" element={<StorePage />} />
                   <Route path="/t/:slug/checkout" element={<CheckoutPage />} />
                   <Route path="/menu" element={<StorePage />} />
                   <Route path="/menu/checkout" element={<CheckoutPage />} />
 
+                  {/* PORTAL 2 (Login): Corporativo (/auth) y Marca Blanca por cliente (/login/:slug) */}
                   <Route path="/auth" element={<AuthPage />} />
+                  <Route path="/login/:slug" element={<AuthPage />} />
+
+                  {/* PORTAL 1: Consola Master de Mursat Solutions (/superadmin) */}
+                  <Route
+                    path="/superadmin"
+                    element={
+                      <ProtectedRoute requireSuperadmin>
+                        <SuperadminLayout />
+                      </ProtectedRoute>
+                    }
+                  >
+                    <Route index element={<SuperadminDashboardPage />} />
+                  </Route>
+
                   <Route
                     path="/"
                     element={
-                      <ProtectedRoute>
+                      <ProtectedRoute allowWithoutTenant>
                         <RoleRedirect />
                       </ProtectedRoute>
                     }
                   />
+
+                  {/* PORTAL 2 (Operación de Tienda): aislado estrictamente al negocio activo */}
                   <Route
                     path="/admin"
                     element={
@@ -103,6 +128,7 @@ const App = () => {
                     }
                   >
                     <Route index element={<AdminIndexRedirect />} />
+                    <Route path="tenants" element={<Navigate to="/superadmin" replace />} />
                     <Route
                       path="products"
                       element={
@@ -170,6 +196,14 @@ const App = () => {
                       }
                     />
                     <Route
+                      path="customers"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
+                          <CustomersPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
                       path="gastos"
                       element={
                         <ProtectedRoute
@@ -231,15 +265,8 @@ const App = () => {
                         </ProtectedRoute>
                       }
                     />
-                    <Route
-                      path="tenants"
-                      element={
-                        <ProtectedRoute requireSuperadmin>
-                          <TenantsPage />
-                        </ProtectedRoute>
-                      }
-                    />
                   </Route>
+
                   <Route
                     path="/restaurant"
                     element={

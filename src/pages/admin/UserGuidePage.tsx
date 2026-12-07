@@ -19,7 +19,10 @@ import {
   Sparkles,
   HelpCircle,
   Users,
+  ScanBarcode,
+  History,
 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -53,388 +56,12 @@ interface GuideFaq {
   keywords: string[];
 }
 
-const ROLE_OPTIONS: { id: GuideRole; label: string }[] = [
-  { id: "todos", label: "Todos los roles" },
-  { id: "admin", label: "Administrador / Dueño" },
-  { id: "cajero", label: "Cajero" },
-  { id: "mesero", label: "Mesero" },
-  { id: "domiciliario", label: "Domiciliario" },
-];
-
-const QUICK_START_STEPS = [
-  {
-    step: 1,
-    title: "Configura tu negocio y equipo",
-    desc: "Agrega nombre, dirección, mesas, métodos de pago y usuarios del personal.",
-    route: "/admin/settings",
-  },
-  {
-    step: 2,
-    title: "Carga insumos, catálogo y recetas",
-    desc: "Usa la Plantilla Excel Maestro o créalos manualmente para automatizar el inventario.",
-    route: "/admin/insumos",
-  },
-  {
-    step: 3,
-    title: "Abre la caja al iniciar el turno",
-    desc: "Registra la base inicial en Efectivo antes de tomar la primera orden del día.",
-    route: "/admin/sales?tab=arqueos",
-  },
-  {
-    step: 4,
-    title: "Vende en Mostrador, Mesas o Domicilio",
-    desc: "Cada orden cerrada descuenta ingredientes y suma ventas al arqueo automáticamente.",
-    route: "/restaurant/counter",
-  },
-  {
-    step: 5,
-    title: "Carga gastos fijos y revisa tu Ganancia Neta",
-    desc: "Carga Arriendo y Nómina en 1 clic y consulta el Estado de Resultados (P&G) mensual.",
-    route: "/admin/sales?tab=rentabilidad",
-  },
-];
-
-const GUIDE_MODULES: GuideModule[] = [
-  {
-    id: "productos",
-    title: "1. Productos, Categorías y Modificadores",
-    subtitle: "Cómo armar tu carta de heladería y frutería con sabores obligatorios y extras",
-    icon: UtensilsCrossed,
-    roles: ["admin"],
-    route: "/admin/products",
-    routeLabel: "Ir a Productos",
-    purpose:
-      "Define todo lo que vendes al público (conos, copas, ensaladas, malteadas) junto con sus opciones configurables como Sabores de Helado, Toppings y Salsas.",
-    steps: [
-      "Crea primero tus categorías en Productos → Cat. de Productos (ej. Conos, Copas, Ensaladas de Frutas, Bebidas).",
-      "Crea tus grupos de opciones en Productos → Modificadores (ej. 'Sabor de Helado' con Mínimo 1 / Máximo 1 para que el sistema obligue a elegir sabor antes de vender).",
-      "Dentro de cada opción de modificador (ej. 'Fresa', 'Chocolate'), vincula cuántos gramos o unidades de insumo descuenta al elegirse.",
-      "Crea los productos en Productos → Nuevo Producto, asigna precio de venta, foto, grupos de modificadores aplicables y su receta base.",
-    ],
-    tips: [
-      "Si un grupo tiene 'Mínimo 1' (ej. Sabor de Helado), el POS bloqueará agregar el producto si el vendedor olvida elegir el sabor, protegiendo tu inventario.",
-      "Marca como 'Visible online' solo los productos que quieras mostrar en tu Tienda Online (/menu).",
-    ],
-    keywords: [
-      "productos",
-      "categorias",
-      "modificadores",
-      "sabores",
-      "toppings",
-      "precio",
-      "menu",
-      "obligatorio",
-    ],
-  },
-  {
-    id: "inventario",
-    title: "2. Inventario, Compras (CPP) y Kardex",
-    subtitle: "Control de conos, vasos, servilletas, frutas, helados y costo promedio ponderado",
-    icon: Package,
-    roles: ["admin", "cajero"],
-    route: "/admin/insumos",
-    routeLabel: "Ir a Inventario",
-    purpose:
-      "Lleva el control exacto en unidades, gramos o mililitros de toda tu materia prima y empaques, con historial auditado (Kardex) y alertas automáticas de stock bajo.",
-    steps: [
-      "Crea tus insumos definiendo unidad (und, g, ml), stock mínimo para alertas y costo unitario (puedes usar la calculadora rápida indicando cuánto pagaste por el lote).",
-      "Cuando compres mercancía a un proveedor, haz clic en Movimiento → Compra / Entrada (+), elige 'Por total pagado ($)', ingresa cantidad y valor de la factura. Si el cajero sacó ese efectivo de la caja registradora, marca el checkbox 'Pagado en efectivo desde la caja abierta' para descontarlo automáticamente del Arqueo sin duplicarlo en Rentabilidad.",
-      "El sistema calcula automáticamente el costo unitario y actualiza el Costo Promedio Ponderado (CPP) combinando tu inventario anterior con la nueva compra.",
-      "Si un insumo se daña, derrite o vence, regístralo como Movimiento → Merma / Daño (-) para que el Kardex y la Rentabilidad reflejen esa pérdida.",
-      "Revisa la campana de notificaciones arriba o haz clic en la tarjeta 'Alertas de Stock Bajo' para saber qué debes reponer.",
-    ],
-    tips: [
-      "En el botón 'Kardex General' (o el ícono de reloj de cada insumo) puedes auditar cada entrada, salida por venta, reversión o merma con fecha, usuario y valor en pesos.",
-      "Mantener actualizado el costo en cada compra garantiza que tu Ganancia Neta mensual sea 100% real.",
-    ],
-    keywords: [
-      "inventario",
-      "insumos",
-      "kardex",
-      "compras",
-      "costo promedio",
-      "cpp",
-      "calculadora",
-      "merma",
-      "stock bajo",
-      "campana",
-    ],
-  },
-  {
-    id: "recetas",
-    title: "3. Recetas y Escandallos",
-    subtitle: "Cómo el sistema descuenta ingredientes automáticamente en cada venta",
-    icon: ChefHat,
-    roles: ["admin"],
-    route: "/admin/recetas",
-    routeLabel: "Ir a Recetas",
-    purpose:
-      "Muestra en una sola tabla qué insumos consume cada producto y cada sabor/modificador, cuánto cuesta producirlo en tiempo real y qué margen bruto te deja.",
-    steps: [
-      "Entra a Inventario → Recetas para ver en la pestaña 'Productos' cuáles tienen receta configurada y cuáles faltan.",
-      "Haz clic en 'Configurar' o 'Editar receta' sobre cualquier producto para agregar sus insumos base (ej. 1 Cono Waffle, 1 Servilleta).",
-      "Configura el canal en cada ingrediente: 'Todos los pedidos', 'Solo Mesa' o 'Solo Para Llevar / Domicilio' (ideal para vasos, tapas, cucharas o bolsas que no se usan en mesa).",
-      "En la pestaña 'Sabores y Modificadores', vincula cada sabor o topping con su insumo (ej. Sabor Fresa → 90 g de Helado Fresa).",
-    ],
-    tips: [
-      "Receta de Producto = ingredientes fijos (cono, vaso, servilleta). Receta de Modificador = ingredientes variables elegidos por el cliente (sabor de helado, topping).",
-      "El botón 'Usar como costo' dentro del editor copia el costo calculado de la receta al campo costo base del producto.",
-    ],
-    keywords: [
-      "recetas",
-      "escandallo",
-      "margen",
-      "costo",
-      "empaque",
-      "llevar",
-      "mesa",
-      "descuento automatico",
-    ],
-  },
-  {
-    id: "excel",
-    title: "4. Carga y Respaldo en Excel Maestro",
-    subtitle: "Monta o actualiza todo el negocio desde un solo archivo .xlsx",
-    icon: FileSpreadsheet,
-    roles: ["admin"],
-    route: "/admin/insumos",
-    routeLabel: "Abrir desde Inventario",
-    purpose:
-      "Permite crear decenas de insumos, sabores, productos y recetas en minutos sin digitarlos uno por uno, y descargar un respaldo completo de tu catálogo actual.",
-    steps: [
-      "Haz clic en 'Excel (Plantilla / Importar)' desde Productos, Inventario o Recetas.",
-      "Descarga la 'Plantilla con ejemplos' si empiezas de cero, o 'Exportar datos actuales' si quieres editar o respaldar lo que ya tienes.",
-      "Llena las 4 hojas en orden: 1_Insumos, 2_Modificadores, 3_Productos y 4_Recetas (los nombres deben coincidir exactamente).",
-      "Sube el archivo, revisa la vista previa detectada, elige qué hacer si un insumo ya existe (omitir, actualizar costo/mínimo o sumar compra) y ejecuta la importación.",
-    ],
-    tips: [
-      "Es idempotente: si vuelves a subir el mismo archivo en modo 'Omitir existentes', no duplica insumos ni productos y solo asegura los vínculos de recetas.",
-      "Evita asignar el mismo SKU a dos insumos con nombres distintos; el sistema te advertirá si detecta una colisión.",
-    ],
-    keywords: [
-      "excel",
-      "plantilla",
-      "importar",
-      "exportar",
-      "masivo",
-      "respaldo",
-      "sku",
-      "hojas",
-    ],
-  },
-  {
-    id: "ordenes",
-    title: "5. Órdenes: Mostrador, Mesas y Domicilios",
-    subtitle: "Operación diaria del Punto de Venta (POS) y cancelaciones con control de merma",
-    icon: ShoppingCart,
-    roles: ["admin", "cajero", "mesero", "domiciliario"],
-    route: "/restaurant/counter",
-    routeLabel: "Ir a Órdenes",
-    purpose:
-      "Gestiona toda la atención al cliente: ventas rápidas en mostrador, mapa visual de mesas con cuentas abiertas, división de cuenta y seguimiento de domicilios.",
-    steps: [
-      "Mostrador (/restaurant/counter): ideal para ventas rápidas y pedidos para recoger. Agrega productos, elige sabores obligatorios, confirma y cobra.",
-      "Mesas (/restaurant/tables): toca una mesa libre para abrir orden, añade productos a medida que el cliente pide, imprime pre-cuenta o divide la cuenta si pagan por separado.",
-      "Domicilios (/restaurant/delivery): gestiona pedidos telefónicos y de Tienda Online, asigna domiciliario, marca entrega y liquida el dinero recaudado.",
-      "Cancelaciones: si debes cancelar un producto de una orden activa, elige cuántas unidades cancelar y marca 'No preparado' (sin desperdicio) o 'Ya fue preparado / Merma' (descuenta insumos como pérdida en Kardex).",
-    ],
-    tips: [
-      "Al cobrar y cerrar una orden, el inventario se descuenta automáticamente una sola vez (tanto productos como sabores elegidos).",
-      "Si una orden ya cerrada se anula por completo, el sistema revierte el stock en el Kardex automáticamente.",
-    ],
-    keywords: [
-      "ordenes",
-      "pos",
-      "mostrador",
-      "mesas",
-      "domicilio",
-      "cancelar",
-      "dividir cuenta",
-      "cobrar",
-      "comanda",
-    ],
-  },
-  {
-    id: "ventas-arqueo",
-    title: "6. Ventas y Arqueos de Caja",
-    subtitle: "Control de turnos, cuadre de caja diaria y conciliación de transferencias",
-    icon: DollarSign,
-    roles: ["admin", "cajero"],
-    route: "/admin/sales",
-    routeLabel: "Ir a Ventas y Arqueos",
-    purpose:
-      "Permite consultar el historial detallado de todas las ventas por día/semana/mes y cuadrar el dinero al abrir y cerrar cada turno de caja.",
-    steps: [
-      "Al iniciar el día o turno, ve a Ventas → Arqueos → Abrir Caja e ingresa el dinero base en efectivo con el que arranca la gaveta.",
-      "Durante el turno, las ventas en Efectivo y los egresos de caja actualizan el 'Efectivo Esperado en Gaveta', mientras que Transferencias y Crédito se muestran por separado (fuera de gaveta).",
-      "En la pestaña 'Ventas' puedes filtrar por fecha, tipo, vendedor o método de pago, imprimir cualquier comprobante y descargar el reporte con el botón 'Exportar Excel'.",
-      "Al finalizar el turno, cuenta solo los billetes y monedas físicos, ve a Arqueos → Cerrar Caja e ingresa el monto contado para validar si la caja quedó cuadrada ($0), con sobrante o faltante. También puedes imprimir el resumen del arqueo.",
-    ],
-    tips: [
-      "Recuerda que el Arqueo cuadra el flujo de dinero del turno; NO calcula ganancia neta (para eso usa la pestaña Rentabilidad).",
-      "Antes de cerrar la noche puedes usar el botón de Conciliación de Transferencias para verificar uno a uno los pagos digitales.",
-    ],
-    keywords: [
-      "ventas",
-      "arqueo",
-      "caja",
-      "abrir caja",
-      "cerrar caja",
-      "base",
-      "diferencia",
-      "transferencias",
-      "efectivo",
-    ],
-  },
-  {
-    id: "gastos",
-    title: "7. Gastos y Plantilla de Gastos Fijos Mensuales",
-    subtitle: "Registro de egresos diarios y carga en 1 clic de Arriendo, Nómina y Servicios",
-    icon: Receipt,
-    roles: ["admin", "cajero"],
-    route: "/admin/gastos",
-    routeLabel: "Ir a Gastos",
-    purpose:
-      "Registra todos los gastos operativos y fijos del negocio diferenciando claramente cuáles salieron de la caja del turno y cuáles se pagaron desde banco.",
-    steps: [
-      "Gastos pequeños del turno (ej. hielo, aseo pagado desde la gaveta): haz clic en '+ Nuevo gasto' y selecciona la caja abierta en 'Descontar de Caja' para que le cuadre al cajero.",
-      "Gastos fijos del mes (Arriendo, Nómina, Luz, Agua, Internet): haz clic en 'Plantilla Gastos Fijos', escribe tus montos mensuales una sola vez y presiona 'Cargar gastos'.",
-      "Los gastos de la plantilla se registran automáticamente como 'Independientes' (sin afectar la caja del cajero) y el sistema recuerda cuáles ya cargaste ese mes para no duplicarlos.",
-      "Si te equivocas al digitar un gasto, usa los botones Editar (✏️) o Eliminar (🗑️) en cada fila: el sistema sincroniza automáticamente el efectivo esperado del arqueo vinculado. En 'Cat. de Gastos' también puedes eliminar categorías que no tengan gastos asociados.",
-      "Usa el botón 'Ver Rentabilidad (P&G)' para saltar directo al Estado de Resultados del mismo mes.",
-    ],
-    tips: [
-      "Si pagaste una compra de inventario desde banco, regístrala solo en Inventario (no en Gastos).",
-      "Si el cajero pagó una compra de insumos en efectivo sacando billetes de la caja abierta, regístrala en Gastos bajo 'Frutas e Insumos' (o 'Empaques') con la caja abierta: cuadrará el arqueo y Rentabilidad la excluirá automáticamente para no restarla doble.",
-    ],
-    keywords: [
-      "gastos",
-      "arriendo",
-      "nomina",
-      "servicios",
-      "plantilla",
-      "fijos",
-      "egresos",
-      "caja",
-    ],
-  },
-  {
-    id: "rentabilidad",
-    title: "8. Rentabilidad y Ganancia Neta (P&G)",
-    subtitle: "Estado de Resultados real mensual, punto de equilibrio y exportación a Excel",
-    icon: TrendingUp,
-    roles: ["admin"],
-    route: "/admin/sales?tab=rentabilidad",
-    routeLabel: "Ir a Rentabilidad (P&G)",
-    purpose:
-      "Responde la pregunta más importante del dueño: cuánto dinero real ganó o perdió el negocio en el mes después de descontar ingredientes vendidos, mermas y todos los gastos fijos.",
-    steps: [
-      "Entra a Ventas → Rentabilidad (P&G) y selecciona el mes que deseas analizar.",
-      "Revisa la cascada contable: (+) Ventas Cerradas → (-) Costo Real de Insumos Vendidos → (-) Mermas → (=) Utilidad Bruta → (-) Gastos Fijos y Operativos → (=) Ganancia Neta Real.",
-      "Si aparece el aviso de gastos fijos pendientes, cárgalos en 1 clic para que el resultado incluya Arriendo y Nómina.",
-      "Consulta el recuadro 'Punto de Equilibrio Mensual' y la tabla 'Ranking de Productos y Sabores' (más vendidos, más rentables y sabores favoritos) para tomar decisiones sobre tu carta.",
-      "Haz clic en 'Exportar Excel' para descargar el reporte mensual completo en hasta 5 hojas (Estado de Resultados, Resumen por Categoría, Detalle de Gastos, Top Productos y Top Sabores).",
-    ],
-    tips: [
-      "Mantén encendido el interruptor 'Evitar doble descuento de compras de insumos' para que las compras anotadas en categorías de insumos no se resten dos veces.",
-      "Si aparece alerta en 'Calidad del Cálculo', revisa Inventario → Recetas para asegurarte de que todos los productos vendidos tengan receta y costos mayores a $0.",
-    ],
-    keywords: [
-      "rentabilidad",
-      "ganancia neta",
-      "pyg",
-      "p&g",
-      "estado de resultados",
-      "utilidad",
-      "punto de equilibrio",
-      "margen",
-    ],
-  },
-  {
-    id: "tienda-config",
-    title: "9. Tienda Online y Configuración del Sistema",
-    subtitle: "Catálogo web para clientes, mesas, usuarios, permisos e impresoras térmicas",
-    icon: Store,
-    roles: ["admin"],
-    route: "/admin/online-store",
-    routeLabel: "Ir a Tienda Online",
-    purpose:
-      "Permite recibir pedidos por internet sin intermediarios (/menu) y personalizar todos los parámetros operativos del negocio.",
-    steps: [
-      "Tienda Online (/admin/online-store): configura descripción, número de WhatsApp, horarios de apertura, valor de domicilio y activa pedidos para recoger o domicilio.",
-      "Comparte el enlace /menu con tus clientes; cada pedido nuevo suena y aparece en la campana superior para aceptarlo o rechazarlo.",
-      "Configuración → General (/admin/settings): actualiza nombre del negocio, NIT, dirección y mensaje de pie de factura.",
-      "Configuración → Salas y Mesas (/admin/tables): diseña el mapa visual de tu local (salones, formas y capacidades).",
-      "Configuración → Equipo y Permisos (/admin/team, /admin/permissions): crea cuentas para meseros, cajeros y domiciliarios y controla qué puede ver cada rol.",
-      "Configuración → Impresoras (/admin/printers): registra las IP de tus impresoras térmicas y asigna qué categorías imprimen en cada una (requiere print-proxy activo en el PC de caja).",
-    ],
-    tips: [
-      "Usa el botón 'Probar conexión' en Impresoras para confirmar que la impresora térmica responde antes de abrir el local.",
-      "Desactiva un método de pago en Configuración → M. Pago si ya no lo aceptas.",
-    ],
-    keywords: [
-      "tienda online",
-      "menu",
-      "whatsapp",
-      "configuracion",
-      "mesas",
-      "salas",
-      "equipo",
-      "usuarios",
-      "permisos",
-      "impresora",
-      "print-proxy",
-    ],
-  },
-];
-
-const GUIDE_FAQS: GuideFaq[] = [
-  {
-    id: "faq-compra-gasto",
-    question:
-      "Compré $40.000 de helado en Inventario, ¿por qué no se restan de la Ganancia Neta hoy mismo?",
-    answer:
-      "Porque comprar inventario no es una pérdida inmediata: cambiaste $40.000 en dinero por $40.000 en mercancía guardada en bodega (tu Valor Estimado de Stock subió $40.000). Ese costo se descuenta automáticamente en Rentabilidad (P&G) a medida que vendes cada producto (Costo Real de Insumos Vendidos) o si se daña (Mermas). Si se restara hoy al comprarlo y también al vender cada cono, lo estarías restando dos veces.",
-    keywords: ["compra", "40000", "gastos", "ganancia", "inventario", "doble"],
-  },
-  {
-    id: "faq-proveedor-caja",
-    question:
-      "¿Qué hago si el cajero sacó efectivo de la caja registradora para pagarle a un proveedor de insumos?",
-    answer:
-      "Al registrar la entrada en Inventario → Movimiento → Compra/Entrada, simplemente marca la casilla 'Pagado en efectivo desde la caja abierta'. El sistema sube el stock con Costo Promedio Ponderado, descuenta ese efectivo del Arqueo del cajero bajo 'Frutas e Insumos' (o 'Empaques y Desechables') y Rentabilidad (P&G) lo excluye automáticamente para no restarlo dos veces.",
-    keywords: ["proveedor", "caja", "efectivo", "arqueo", "insumos", "retiro"],
-  },
-  {
-    id: "faq-cpp",
-    question: "¿Cómo funciona el Costo Promedio Ponderado (CPP) cuando sube o baja el precio de un insumo?",
-    answer:
-      "Cada vez que haces una compra, el sistema suma el valor total de lo que ya tenías en bodega más el valor total de la nueva compra y divide entre el nuevo stock total. Ejemplo: si tenías 4.410 g a $20/g ($88.200) y compras 1.000 g a $30/g ($30.000), el nuevo costo promedio queda en $21,85/g. En el Kardex queda registrado el pago real de $30.000 y las siguientes ventas se costearán a $21,85/g.",
-    keywords: ["costo promedio", "ponderado", "cpp", "precio", "sube", "baja", "kardex"],
-  },
-  {
-    id: "faq-cancelacion",
-    question:
-      "¿Cuál es la diferencia al cancelar un producto entre 'No preparado' y 'Ya fue preparado / Merma'?",
-    answer:
-      "'No preparado' se usa por error de digitación o si el cliente cambió de opinión antes de servirlo: no descuenta inventario ni suma al cobro. 'Ya fue preparado / Merma' se usa si el cono o ensalada ya se armó o se cayó al piso: no se le cobra al cliente, pero descuenta sus insumos como 'Merma / Desperdicio' en el Kardex y resta ese costo en Rentabilidad.",
-    keywords: ["cancelar", "merma", "no preparado", "desperdicio", "error"],
-  },
-  {
-    id: "faq-pyg",
-    question: "¿Por qué se llama Rentabilidad (P&G) y qué significa Punto de Equilibrio?",
-    answer:
-      "P&G significa Estado de Pérdidas y Ganancias (Estado de Resultados). El Punto de Equilibrio te indica cuánto dinero mínimo debes vender en el mes para cubrir todos tus gastos fijos (arriendo, nómina, servicios) según el margen real de tus productos. Todo lo que vendas por encima de ese punto es ganancia neta para el negocio.",
-    keywords: ["pyg", "p&g", "punto de equilibrio", "rentabilidad", "ganancia neta"],
-  },
-  {
-    id: "faq-stock-bajo",
-    question: "¿Cómo funcionan las alertas de Stock Bajo en la campana?",
-    answer:
-      "Cuando el stock actual de un insumo activo es menor o igual a su Stock Mínimo, aparece una alerta automática en la campana superior (en naranja si está bajo o rojo si llegó a 0). Al hacer clic sobre la alerta, el sistema te lleva directo a Inventario filtrado solo por los insumos que necesitas reponer.",
-    keywords: ["alerta", "campana", "stock bajo", "agotado", "notificacion"],
-  },
-];
+interface QuickStartStep {
+  step: number;
+  title: string;
+  desc: string;
+  route: string;
+}
 
 function normalize(text: string): string {
   return text
@@ -445,12 +72,508 @@ function normalize(text: string): string {
 
 export default function UserGuidePage() {
   const navigate = useNavigate();
+  const { tenant, hasModule } = useAuth();
   const [search, setSearch] = useState("");
   const [selectedRole, setSelectedRole] = useState<GuideRole>("todos");
 
+  const usesRecipes = hasModule("usa_recetas_insumos");
+  const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
+  const usesTables = hasModule("usa_mesas");
+  const usesKitchen = hasModule("usa_comandas_cocina");
+  const usesDelivery = hasModule("usa_domicilios");
+  const usesWebStore = hasModule("usa_pedidos_web");
+  const isRetailMode = !usesRecipes && usesDirectStock;
+
+  const businessName = tenant?.name || "Mursat POS";
+  const storeUrl = tenant?.slug ? `/t/${tenant.slug}` : "/t/tu-negocio";
+
+  const roleOptions = useMemo(() => {
+    const opts: { id: GuideRole; label: string }[] = [
+      { id: "todos", label: "Todos los roles" },
+      { id: "admin", label: "Administrador / Dueño" },
+      { id: "cajero", label: "Cajero / Vendedor" },
+    ];
+    if (usesTables) {
+      opts.push({ id: "mesero", label: "Mesero" });
+    }
+    if (usesDelivery) {
+      opts.push({ id: "domiciliario", label: "Domiciliario" });
+    }
+    return opts;
+  }, [usesTables, usesDelivery]);
+
+  const quickStartSteps = useMemo<QuickStartStep[]>(() => {
+    if (isRetailMode) {
+      return [
+        {
+          step: 1,
+          title: "Configura tu tienda y equipo",
+          desc: "Define nombre fiscal, NIT, dirección, métodos de pago y cuentas de cajeros.",
+          route: "/admin/settings",
+        },
+        {
+          step: 2,
+          title: "Carga tu catálogo con códigos de barras",
+          desc: "Crea tus productos con SKU, código de barras, costo y stock inicial (manual o Excel).",
+          route: "/admin/products",
+        },
+        {
+          step: 3,
+          title: "Abre la caja al iniciar el turno",
+          desc: "Registra la base inicial en Efectivo antes de cobrar la primera venta del día.",
+          route: "/admin/sales?tab=arqueos",
+        },
+        {
+          step: 4,
+          title: "Escanea y cobra en 1 paso",
+          desc: "Usa tu lector láser + Enter en Caja Rápida para descontar stock e imprimir tirilla 80mm.",
+          route: "/restaurant/counter",
+        },
+        {
+          step: 5,
+          title: "Carga gastos fijos y revisa tu Ganancia Neta",
+          desc: "Registra arriendo y nómina en 1 clic y consulta el Estado de Resultados (P&G) mensual.",
+          route: "/admin/sales?tab=rentabilidad",
+        },
+      ];
+    }
+
+    return [
+      {
+        step: 1,
+        title: "Configura tu negocio y equipo",
+        desc: "Agrega nombre, NIT, dirección, métodos de pago y usuarios del personal.",
+        route: "/admin/settings",
+      },
+      {
+        step: 2,
+        title: usesRecipes ? "Carga insumos, catálogo y recetas" : "Carga tu catálogo de productos",
+        desc: usesRecipes
+          ? "Usa el Excel Maestro o créalos manualmente para automatizar el descuento de inventario."
+          : "Registra categorías, precios y stock desde Productos o Excel Maestro.",
+        route: usesRecipes ? "/admin/insumos" : "/admin/products",
+      },
+      {
+        step: 3,
+        title: "Abre la caja al iniciar el turno",
+        desc: "Registra la base inicial en Efectivo antes de tomar la primera orden del día.",
+        route: "/admin/sales?tab=arqueos",
+      },
+      {
+        step: 4,
+        title: usesTables ? "Vende en Mostrador, Mesas o Domicilio" : "Vende en Caja / Mostrador",
+        desc: "Cada orden cerrada descuenta inventario y suma ventas al arqueo automáticamente.",
+        route: "/restaurant/counter",
+      },
+      {
+        step: 5,
+        title: "Carga gastos fijos y revisa tu Ganancia Neta",
+        desc: "Carga Arriendo y Nómina en 1 clic y consulta el Estado de Resultados (P&G) mensual.",
+        route: "/admin/sales?tab=rentabilidad",
+      },
+    ];
+  }, [isRetailMode, usesRecipes, usesTables]);
+
+  const guideModules = useMemo<GuideModule[]>(() => {
+    const list: GuideModule[] = [];
+    let num = 1;
+
+    // 1. Productos
+    if (isRetailMode) {
+      list.push({
+        id: "productos",
+        title: `${num++}. Productos, Códigos de Barras y Stock Directo`,
+        subtitle: "Organiza tu inventario retail con SKU, código de barras, costo y margen real",
+        icon: ScanBarcode,
+        roles: ["admin"],
+        route: "/admin/products",
+        routeLabel: "Ir a Productos",
+        purpose:
+          "Centraliza todos los artículos de tu tienda con su código de barras (EAN/UPC), SKU interno, precio de compra, precio de venta, margen de ganancia y stock mínimo para alertas.",
+        steps: [
+          "Crea primero tus categorías en Productos → Cat. de Productos (ej. Maquillaje, Cuidado Facial, Decoración, Globos).",
+          "En Productos → Nuevo Producto, pasa el lector láser sobre el campo Código de Barras (o escríbelo), asigna SKU, costo de compra y precio de venta.",
+          "Mantén activo el modo de inventario 'Stock Directo (1 a 1)' e indica el Stock Inicial y el Stock Mínimo de alerta.",
+          "Usa el botón 'Stock Bajo / Agotados' en la barra superior de Productos para ver en 1 clic qué referencias necesitas reponer.",
+        ],
+        tips: [
+          "El sistema calcula automáticamente tu margen porcentual al ingresar costo y precio de venta.",
+          `Marca como 'Visible online' solo los artículos que quieras mostrar en tu catálogo web (${storeUrl}).`,
+        ],
+        keywords: [
+          "productos",
+          "codigo de barras",
+          "sku",
+          "retail",
+          "stock directo",
+          "margen",
+          "precio",
+          "stock bajo",
+        ],
+      });
+
+      list.push({
+        id: "kardex-retail",
+        title: `${num++}. Compras (CPP), Ajustes y Kardex de Productos`,
+        subtitle: "Auditoría completa de entradas, ventas, mermas y costo promedio ponderado",
+        icon: History,
+        roles: ["admin", "cajero"],
+        route: "/admin/products",
+        routeLabel: "Abrir Productos y Kardex",
+        purpose:
+          "Permite registrar compras a proveedores actualizando el Costo Promedio Ponderado (CPP), descontar mercancía dañada (merma) y consultar el historial completo de movimientos de cada artículo.",
+        steps: [
+          "Haz clic en el stock de un producto o en el ícono verde de entrada (+) para abrir el registro rápido de movimiento.",
+          "Selecciona 'Compra / Entrada (+)', ingresa la cantidad recibida y el costo unitario: el sistema recalcula automáticamente el Costo Promedio Ponderado (CPP).",
+          "Si un producto se rompe, vence o se daña, regístralo como 'Merma / Daño (-)' para reflejar esa pérdida en tu Rentabilidad (P&G).",
+          "Cambia a la pestaña 'Kardex / Movimientos' (o haz clic en el ícono de reloj de un producto) para auditar cada entrada y salida con fecha, stock anterior, nuevo stock y costo.",
+        ],
+        tips: [
+          "Mantener actualizado el costo en cada entrada garantiza que tu Ganancia Neta mensual en P&G sea exacta.",
+          "Las ventas cerradas en Caja Rápida descuentan el stock automáticamente en tiempo real y dejan rastro en el Kardex.",
+        ],
+        keywords: [
+          "kardex",
+          "compras",
+          "cpp",
+          "costo promedio",
+          "merma",
+          "ajustes",
+          "stock",
+          "movimientos",
+        ],
+      });
+    } else {
+      list.push({
+        id: "productos",
+        title: `${num++}. Productos, Categorías y Modificadores`,
+        subtitle: "Arma tu carta o catálogo con opciones obligatorias, extras y precios",
+        icon: UtensilsCrossed,
+        roles: ["admin"],
+        route: "/admin/products",
+        routeLabel: "Ir a Productos",
+        purpose:
+          "Define todo lo que vendes al público junto con sus categorías y grupos de modificadores configurables (sabores, tamaños, acompañamientos o extras).",
+        steps: [
+          "Crea primero tus categorías en Productos → Cat. de Productos.",
+          "Si ofreces opciones variables, crea grupos en Productos → Modificadores (definiendo Mínimo y Máximo de selección).",
+          usesRecipes
+            ? "Dentro de cada opción de modificador, vincula cuántos gramos o unidades de insumo descuenta al elegirse."
+            : "Asigna precio extra a las adiciones o variantes si aplica.",
+          "Crea tus productos en Productos → Nuevo Producto asignando precio, foto, categoría y modo de inventario.",
+        ],
+        tips: [
+          "Si un grupo tiene 'Mínimo 1', el POS obligará al vendedor a elegir una opción antes de agregar el producto al carrito.",
+          `Marca como 'Visible online' los productos que desees publicar en tu Tienda Online (${storeUrl}).`,
+        ],
+        keywords: ["productos", "categorias", "modificadores", "precio", "catalogo", "carta"],
+      });
+
+      if (usesRecipes) {
+        list.push({
+          id: "inventario",
+          title: `${num++}. Inventario de Insumos, Compras (CPP) y Kardex`,
+          subtitle: "Control de materias primas, empaques y costo promedio ponderado",
+          icon: Package,
+          roles: ["admin", "cajero"],
+          route: "/admin/insumos",
+          routeLabel: "Ir a Insumos",
+          purpose:
+            "Lleva el control exacto en unidades, gramos o mililitros de toda tu materia prima y empaques, con historial auditado (Kardex) y alertas automáticas de stock bajo.",
+          steps: [
+            "Crea tus insumos definiendo unidad (und, g, ml), stock mínimo para alertas y costo unitario.",
+            "Cuando compres a un proveedor, usa Movimiento → Compra / Entrada (+). Si se pagó en efectivo desde la caja abierta, marca el checkbox correspondiente para cuadrar el arqueo sin duplicarlo en Rentabilidad.",
+            "El sistema actualiza automáticamente el Costo Promedio Ponderado (CPP) combinando tu inventario anterior con la nueva compra.",
+            "Registra daños o vencimientos como 'Merma / Daño (-)' para que el Kardex y Rentabilidad reflejen esa pérdida.",
+          ],
+          tips: [
+            "En 'Kardex General' puedes auditar cada entrada, salida por venta, reversión o merma con fecha y valor en pesos.",
+            "Revisa la campana de alertas superior para detectar rápidamente insumos por debajo del stock mínimo.",
+          ],
+          keywords: ["inventario", "insumos", "kardex", "compras", "cpp", "merma", "stock bajo"],
+        });
+
+        list.push({
+          id: "recetas",
+          title: `${num++}. Recetas y Escandallos`,
+          subtitle: "Descuento automático de ingredientes y empaques en cada venta",
+          icon: ChefHat,
+          roles: ["admin"],
+          route: "/admin/recetas",
+          routeLabel: "Ir a Recetas",
+          purpose:
+            "Muestra qué insumos consume cada producto y cada modificador, cuánto cuesta producirlo en tiempo real y qué margen bruto te deja.",
+          steps: [
+            "Entra a Insumos → Recetas para ver qué productos ya tienen receta configurada y cuáles faltan.",
+            "Configura los ingredientes base de cada producto y el canal donde aplican ('Todos', 'Solo Mesa' o 'Solo Llevar / Domicilio').",
+            "Vincula las opciones de modificadores con sus insumos variables correspondientes.",
+          ],
+          tips: [
+            "Usa el botón 'Usar como costo' dentro del editor para copiar el costo calculado de la receta al campo costo base del producto.",
+          ],
+          keywords: ["recetas", "escandallo", "margen", "costo", "empaque", "descuento automatico"],
+        });
+      }
+    }
+
+    // Excel Maestro
+    list.push({
+      id: "excel",
+      title: `${num++}. Carga y Respaldo en Excel Maestro`,
+      subtitle: "Crea o actualiza todo tu catálogo e inventario desde un archivo .xlsx",
+      icon: FileSpreadsheet,
+      roles: ["admin"],
+      route: usesRecipes ? "/admin/insumos" : "/admin/products",
+      routeLabel: "Abrir Excel Maestro",
+      purpose:
+        "Permite cargar decenas o cientos de productos (con códigos de barras, SKU, precios y stock) en minutos y descargar un respaldo completo de tu negocio.",
+      steps: [
+        "Haz clic en el botón 'Excel Maestro' desde Productos.",
+        "Descarga la 'Plantilla con ejemplos' si empiezas de cero, o 'Exportar datos actuales' si deseas editar o respaldar tu catálogo.",
+        isRetailMode
+          ? "Llena la hoja 3_Productos con Nombre, Categoría, Código de Barras, SKU, Modo ('direct'), Costo, Precio, Stock Inicial y Stock Mínimo."
+          : "Llena las hojas en orden (Insumos, Modificadores, Productos y Recetas) asegurando coincidencia exacta de nombres.",
+        "Sube el archivo, verifica la vista previa y ejecuta la importación.",
+      ],
+      tips: [
+        "Puedes volver a subir el archivo sin duplicar registros existentes en modo 'Omitir existentes'.",
+        "Guarda un respaldo exportado antes de hacer cambios masivos de precios.",
+      ],
+      keywords: ["excel", "plantilla", "importar", "exportar", "masivo", "respaldo", "sku"],
+    });
+
+    // Caja / POS
+    if (!usesKitchen) {
+      list.push({
+        id: "caja-rapida",
+        title: `${num++}. Caja Rápida POS (Lector de Barras y Cobro en 1 Paso)`,
+        subtitle: "Escaneo instantáneo, cálculo de devuelta e impresión de recibo 80mm",
+        icon: ShoppingCart,
+        roles: ["admin", "cajero"],
+        route: "/restaurant/counter",
+        routeLabel: "Ir a Caja POS",
+        purpose:
+          "Diseñada para atender rápido en mostrador: escanea el producto con lector láser, calcula el cambio en segundos, cierra la venta en un paso e imprime la tirilla térmica.",
+        steps: [
+          "Abre POS / Caja (/restaurant/counter): el campo de escaneo rápido queda enfocado automáticamente.",
+          "Escanea el código de barras con tu lector láser USB/Bluetooth (+ Enter): el producto suma +1 al carrito con confirmación sonora.",
+          "Presiona 'Cobrar y Cerrar Venta', elige el método de pago y, si pagan en Efectivo, toca un billete rápido ($10.000, $20.000, $50.000, $100.000) o escribe el monto recibido para ver el Cambio / Devuelta al instante.",
+          "Deja marcada la opción 'Imprimir recibo de venta (80mm)' y confirma: el sistema cierra la venta, descuenta el stock en Kardex e imprime el comprobante con los datos fiscales de tu negocio.",
+        ],
+        tips: [
+          "Si tienes impresora térmica USB conectada al PC, el navegador abrirá automáticamente la tirilla 80mm lista para imprimir sin instalar programas extra.",
+          "Si el producto no tiene código de barras, puedes buscarlo por nombre o SKU en el mismo buscador.",
+        ],
+        keywords: [
+          "caja",
+          "pos",
+          "lector",
+          "codigo de barras",
+          "cobrar",
+          "devuelta",
+          "cambio",
+          "recibo",
+          "tirilla",
+          "80mm",
+        ],
+      });
+    } else {
+      list.push({
+        id: "ordenes",
+        title: `${num++}. Órdenes: Mostrador${usesTables ? ", Mesas" : ""}${usesDelivery ? " y Domicilios" : ""}`,
+        subtitle: "Operación diaria del Punto de Venta (POS), comandas y cobro",
+        icon: ShoppingCart,
+        roles: [
+          "admin",
+          "cajero",
+          ...(usesTables ? (["mesero"] as const) : []),
+          ...(usesDelivery ? (["domiciliario"] as const) : []),
+        ],
+        route: "/restaurant/counter",
+        routeLabel: "Ir a Órdenes",
+        purpose:
+          "Gestiona la atención diaria al cliente: ventas en mostrador, control de cuentas abiertas, comandas de cocina y cobro con cálculo de cambio.",
+        steps: [
+          "Mostrador (/restaurant/counter): crea pedidos rápidos, agrega productos, envía a preparación y cobra al entregar.",
+          ...(usesTables
+            ? [
+                "Mesas (/restaurant/tables): toca una mesa libre para abrir orden, añade productos, imprime pre-cuenta o divide la cuenta.",
+              ]
+            : []),
+          ...(usesDelivery
+            ? [
+                "Domicilios (/restaurant/delivery): gestiona pedidos telefónicos y de Tienda Online, asigna domiciliario y liquida el recaudo.",
+              ]
+            : []),
+          "Al cobrar en Efectivo, usa los botones rápidos de billete para calcular el cambio exacto e imprimir el recibo de venta 80mm.",
+        ],
+        tips: [
+          "Al cerrar una orden, el inventario se descuenta automáticamente una sola vez.",
+          "Si necesitas cancelar un producto ya preparado, márcalo como 'Merma' para que quede auditado en el Kardex.",
+        ],
+        keywords: ["ordenes", "pos", "mostrador", "mesas", "domicilio", "cobrar", "comanda", "cambio"],
+      });
+    }
+
+    // Ventas y Arqueos
+    list.push({
+      id: "ventas-arqueo",
+      title: `${num++}. Ventas y Arqueos de Caja`,
+      subtitle: "Control de turnos, cuadre de gaveta diaria, reimpresión y conciliación",
+      icon: DollarSign,
+      roles: ["admin", "cajero"],
+      route: "/admin/sales",
+      routeLabel: "Ir a Ventas y Arqueos",
+      purpose:
+        "Consulta el historial detallado de todas las ventas por fecha o método de pago, reimprime recibos y cuadra el efectivo real al abrir y cerrar cada turno.",
+      steps: [
+        "Al iniciar el turno, ve a Ventas → Arqueos → Abrir Caja e ingresa la base inicial en efectivo de la gaveta.",
+        "Durante el día, las ventas en Efectivo y egresos de caja actualizan el 'Efectivo Esperado', mientras Transferencias y Tarjetas se muestran aparte.",
+        "En la pestaña 'Ventas' puedes filtrar por fecha o método de pago, reimprimir cualquier recibo 80mm y exportar a Excel.",
+        "Al cerrar el turno, cuenta los billetes físicos e ingresa el monto en Cerrar Caja para validar si quedó cuadrada ($0), con sobrante o faltante.",
+      ],
+      tips: [
+        "El Arqueo cuadra el efectivo físico del turno; para ver tu ganancia real del mes usa la pestaña Rentabilidad (P&G).",
+        "Usa el botón 'Conciliar Transferencias' para verificar uno a uno los pagos por Nequi, Daviplata o banco.",
+      ],
+      keywords: ["ventas", "arqueo", "caja", "abrir caja", "cerrar caja", "reimprimir", "transferencias"],
+    });
+
+    // Gastos
+    list.push({
+      id: "gastos",
+      title: `${num++}. Gastos y Plantilla de Gastos Fijos Mensuales`,
+      subtitle: "Registro de egresos diarios y carga en 1 clic de Arriendo, Nómina y Servicios",
+      icon: Receipt,
+      roles: ["admin", "cajero"],
+      route: "/admin/gastos",
+      routeLabel: "Ir a Gastos",
+      purpose:
+        "Registra todos los egresos operativos y fijos de tu negocio separando claramente cuáles salieron de la caja del turno y cuáles se pagaron desde banco.",
+      steps: [
+        "Gastos del turno (pagados desde la gaveta): haz clic en '+ Nuevo gasto' y selecciona la caja abierta en 'Descontar de Caja'.",
+        "Gastos fijos del mes (Arriendo, Nómina, Servicios, Internet): abre 'Plantilla Gastos Fijos', configura tus montos una sola vez y presiona 'Cargar gastos'.",
+        "Las plantillas quedan guardadas exclusivamente para tu negocio y el sistema recuerda cuáles ya cargaste en el mes para evitar duplicados.",
+        "Usa 'Ver Rentabilidad (P&G)' para ver el impacto directo de los gastos en tu utilidad neta.",
+      ],
+      tips: [
+        "Si pagaste una compra de mercancía desde tu cuenta bancaria, regístrala como entrada de stock (no como gasto) para no descontarla doble.",
+      ],
+      keywords: ["gastos", "arriendo", "nomina", "servicios", "plantilla", "fijos", "egresos"],
+    });
+
+    // Rentabilidad
+    list.push({
+      id: "rentabilidad",
+      title: `${num++}. Rentabilidad y Ganancia Neta (P&G)`,
+      subtitle: "Estado de Resultados real mensual, punto de equilibrio y exportación a Excel",
+      icon: TrendingUp,
+      roles: ["admin"],
+      route: "/admin/sales?tab=rentabilidad",
+      routeLabel: "Ir a Rentabilidad (P&G)",
+      purpose:
+        "Calcula cuánto dinero real ganó o perdió el negocio en el mes después de descontar el costo de la mercancía vendida, mermas y gastos fijos.",
+      steps: [
+        "Entra a Ventas → Rentabilidad (P&G) y elige el mes a analizar.",
+        "Revisa la cascada contable: (+) Ventas Cerradas → (-) Costo Real de Ventas → (-) Mermas → (=) Utilidad Bruta → (-) Gastos Fijos y Operativos → (=) Ganancia Neta.",
+        "Consulta el 'Punto de Equilibrio Mensual' y el Ranking de Productos más vendidos y más rentables.",
+        "Exporta el reporte completo a Excel para tu contabilidad o control gerencial.",
+      ],
+      tips: [
+        "Si ves alertas de productos sin costo, revisa tu catálogo para asegurar que todos los artículos vendidos tengan su costo de compra configurado.",
+      ],
+      keywords: ["rentabilidad", "ganancia neta", "pyg", "p&g", "estado de resultados", "punto de equilibrio"],
+    });
+
+    // Tienda Online y Configuración
+    list.push({
+      id: "tienda-config",
+      title: `${num++}. ${usesWebStore ? "Tienda Online y " : ""}Configuración del Negocio`,
+      subtitle: "Datos fiscales en recibos, catálogo web, equipo de trabajo e impresoras",
+      icon: Store,
+      roles: ["admin"],
+      route: usesWebStore ? "/admin/online-store" : "/admin/settings",
+      routeLabel: usesWebStore ? "Ir a Tienda Online" : "Ir a Configuración",
+      purpose: usesWebStore
+        ? `Personaliza los datos fiscales de tus recibos, administra tu equipo de trabajo y comparte tu catálogo web público (${storeUrl}) para recibir pedidos sin intermediarios.`
+        : "Personaliza los datos fiscales que aparecen en tus recibos de venta, métodos de pago, permisos del equipo e impresoras térmicas.",
+      steps: [
+        "Configuración → General (/admin/settings): actualiza nombre comercial, NIT, dirección, teléfono y mensaje de pie de recibo (se reflejan en todas tus tirillas 80mm).",
+        "Configuración → Equipo y Permisos (/admin/team, /admin/permissions): crea cuentas para tus cajeros o vendedores y controla qué módulos puede ver cada rol.",
+        "Configuración → Impresoras (/admin/printers): registra impresoras térmicas de red (IP) si trabajas con red local, o imprime directamente por USB desde el navegador.",
+        ...(usesWebStore
+          ? [
+              `Tienda Online (/admin/online-store): activa tu tienda, define horarios, WhatsApp y comparte tu enlace público ${storeUrl} o código QR con tus clientes.`,
+            ]
+          : []),
+      ],
+      tips: [
+        "Desactiva cualquier método de pago que no recibas en Configuración → M. Pago para agilizar la pantalla de cobro.",
+      ],
+      keywords: ["tienda online", "configuracion", "nit", "recibo", "equipo", "usuarios", "impresora", "qr"],
+    });
+
+    return list;
+  }, [isRetailMode, usesRecipes, usesKitchen, usesTables, usesDelivery, usesWebStore, storeUrl]);
+
+  const guideFaqs = useMemo<GuideFaq[]>(() => {
+    const faqs: GuideFaq[] = [
+      {
+        id: "faq-compra-gasto",
+        question:
+          "Compré mercancía para el inventario, ¿por qué no se resta de la Ganancia Neta el mismo día?",
+        answer:
+          "Porque comprar inventario no es una pérdida inmediata: cambiaste dinero por mercancía lista para vender. Su costo se descuenta automáticamente en Rentabilidad (P&G) a medida que vendes cada unidad (Costo Real de Ventas) o si registras una merma. Si se restara al comprar y también al vender, se descontaría dos veces.",
+        keywords: ["compra", "gastos", "ganancia", "inventario", "doble"],
+      },
+      {
+        id: "faq-cpp",
+        question: "¿Cómo funciona el Costo Promedio Ponderado (CPP) cuando cambia el precio de compra?",
+        answer:
+          "Cada vez que registras una Compra / Entrada, el sistema suma el valor de las unidades que ya tenías más el valor de la nueva compra y divide entre el nuevo stock total. Así, tu costo unitario se ajusta de forma realista y las siguientes ventas reflejan el margen verdadero.",
+        keywords: ["costo promedio", "ponderado", "cpp", "precio", "kardex"],
+      },
+      {
+        id: "faq-recibo",
+        question: "¿Cómo imprimo recibos de venta en una impresora térmica USB de 80mm?",
+        answer:
+          "Al cobrar una venta en Caja, deja marcada la casilla 'Imprimir recibo de venta (80mm)'. Si no hay una impresora IP de red configurada, el sistema abre automáticamente una tirilla optimizada de 80mm en tu navegador (compatible con cualquier impresora térmica USB instalada en Windows o Mac). También puedes reimprimir cualquier recibo desde Ventas.",
+        keywords: ["impresora", "usb", "80mm", "tirilla", "recibo", "reimprimir"],
+      },
+      {
+        id: "faq-pyg",
+        question: "¿Por qué se llama Rentabilidad (P&G) y qué significa Punto de Equilibrio?",
+        answer:
+          "P&G significa Estado de Pérdidas y Ganancias (Estado de Resultados). El Punto de Equilibrio te indica cuánto dinero mínimo debes vender en el mes para cubrir todos tus gastos fijos (arriendo, nómina, servicios) según el margen real de tus productos. Todo lo que vendas por encima es ganancia neta.",
+        keywords: ["pyg", "p&g", "punto de equilibrio", "rentabilidad", "ganancia neta"],
+      },
+      {
+        id: "faq-stock-bajo",
+        question: "¿Cómo sé rápidamente qué productos están agotados o por agotarse?",
+        answer: isRetailMode
+          ? "La campana de notificaciones superior te avisa automáticamente cuando un producto llega a su stock mínimo o a 0. Además, dentro de Productos tienes el botón 'Stock Bajo / Agotados' para filtrar en 1 clic solo las referencias que debes reponer."
+          : "Cuando un insumo o producto activo es menor o igual a su Stock Mínimo, aparece una alerta automática en la campana superior (en naranja si está bajo o rojo si llegó a 0) para que puedas reponer a tiempo.",
+        keywords: ["alerta", "campana", "stock bajo", "agotado", "notificacion"],
+      },
+    ];
+
+    if (usesKitchen) {
+      faqs.splice(3, 0, {
+        id: "faq-cancelacion",
+        question:
+          "¿Cuál es la diferencia al cancelar un producto entre 'No preparado' y 'Ya fue preparado / Merma'?",
+        answer:
+          "'No preparado' se usa por error de digitación o si el cliente cambió de opinión antes de prepararlo: no descuenta inventario ni suma al cobro. 'Ya fue preparado / Merma' descuenta los insumos como pérdida en el Kardex y resta ese costo en Rentabilidad.",
+        keywords: ["cancelar", "merma", "no preparado", "desperdicio", "error"],
+      });
+    }
+
+    return faqs;
+  }, [isRetailMode, usesKitchen]);
+
   const filteredModules = useMemo(() => {
     const q = normalize(search.trim());
-    return GUIDE_MODULES.filter((mod) => {
+    return guideModules.filter((mod) => {
       if (selectedRole !== "todos" && !mod.roles.includes(selectedRole)) {
         return false;
       }
@@ -467,18 +590,18 @@ export default function UserGuidePage() {
       );
       return haystack.includes(q);
     });
-  }, [search, selectedRole]);
+  }, [guideModules, search, selectedRole]);
 
   const filteredFaqs = useMemo(() => {
     const q = normalize(search.trim());
-    if (!q) return GUIDE_FAQS;
-    return GUIDE_FAQS.filter((faq) => {
+    if (!q) return guideFaqs;
+    return guideFaqs.filter((faq) => {
       const haystack = normalize(
         [faq.question, faq.answer, ...faq.keywords].join(" ")
       );
       return haystack.includes(q);
     });
-  }, [search]);
+  }, [guideFaqs, search]);
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
@@ -486,16 +609,21 @@ export default function UserGuidePage() {
       <div className="bg-card rounded-2xl border border-border/60 p-6 shadow-premium space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-pastel-pink text-primary flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0 shadow-xs">
               <BookOpen className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="font-headline text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-                Guía de Utilización — Las Delicias de Tueta
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-headline text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                  Guía de Operación — {businessName}
+                </h1>
+                <Badge variant="secondary" className="text-[11px] font-semibold">
+                  {isRetailMode ? "Modo Retail / Venta Directa" : "Modo Gastronomía / Servicio"}
+                </Badge>
+              </div>
               <p className="text-sm text-muted-foreground mt-1">
-                Manual práctico paso a paso para operar cada módulo del sistema, desde la carga
-                inicial hasta el cálculo de tu ganancia neta mensual.
+                Manual práctico adaptado a los módulos activos de tu negocio, desde la carga del
+                catálogo hasta tu ganancia neta mensual.
               </p>
             </div>
           </div>
@@ -505,7 +633,11 @@ export default function UserGuidePage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar tema (ej. arriendo, merma, excel)..."
+              placeholder={
+                isRetailMode
+                  ? "Buscar tema (ej. barras, kardex, recibo, arriendo)..."
+                  : "Buscar tema (ej. recetas, arqueo, merma, excel)..."
+              }
               className="h-10 pl-9 rounded-xl bg-background border-border/60"
             />
           </div>
@@ -517,7 +649,7 @@ export default function UserGuidePage() {
             <Users className="h-3.5 w-3.5" />
             Filtrar por rol:
           </span>
-          {ROLE_OPTIONS.map((opt) => {
+          {roleOptions.map((opt) => {
             const active = selectedRole === opt.id;
             return (
               <button
@@ -537,7 +669,7 @@ export default function UserGuidePage() {
         </div>
       </div>
 
-      {/* Ruta de Arranque Rápido (solo visible si no hay búsqueda activa) */}
+      {/* Ruta de Arranque Rápido */}
       {!search.trim() && (
         <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft space-y-4">
           <div className="flex items-center gap-2">
@@ -548,15 +680,15 @@ export default function UserGuidePage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            {QUICK_START_STEPS.map((item) => (
+            {quickStartSteps.map((item) => (
               <button
                 key={item.step}
                 type="button"
                 onClick={() => navigate(item.route)}
-                className="text-left rounded-xl border border-border/60 bg-background/70 hover:border-primary/50 hover:bg-pastel-pink/25 p-3.5 transition-all flex flex-col justify-between gap-2 group"
+                className="text-left rounded-xl border border-border/60 bg-background/70 hover:border-primary/50 hover:bg-primary/5 p-3.5 transition-all flex flex-col justify-between gap-2 group"
               >
                 <div className="space-y-1.5">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-pastel-pink text-primary text-xs font-bold">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold">
                     {item.step}
                   </span>
                   <h3 className="text-xs font-bold text-foreground leading-snug">
@@ -599,7 +731,7 @@ export default function UserGuidePage() {
             No encontramos temas que coincidan con “{search}”
           </p>
           <p className="text-xs text-muted-foreground">
-            Prueba buscando palabras como “recetas”, “arqueo”, “arriendo”, “merma” o “excel”.
+            Prueba buscando palabras como “kardex”, “arqueo”, “recibo”, “arriendo” o “excel”.
           </p>
         </div>
       ) : (
@@ -614,7 +746,7 @@ export default function UserGuidePage() {
               >
                 <div className="p-5 border-b border-border/50 bg-secondary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-pastel-pink/80 text-primary flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div>
@@ -649,7 +781,6 @@ export default function UserGuidePage() {
                 </div>
 
                 <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  {/* Propósito + Paso a paso */}
                   <div className="lg:col-span-8 space-y-4">
                     <div>
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
@@ -675,9 +806,8 @@ export default function UserGuidePage() {
                     </div>
                   </div>
 
-                  {/* Buenas prácticas / Recomendaciones */}
                   <div className="lg:col-span-4">
-                    <div className="rounded-xl bg-pastel-mint/35 border border-emerald-200/70 p-4 space-y-2.5 h-full">
+                    <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/70 p-4 space-y-2.5 h-full">
                       <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
                         <CheckCircle2 className="h-4 w-4 shrink-0" />
                         Recomendaciones clave
@@ -706,7 +836,7 @@ export default function UserGuidePage() {
       {filteredFaqs.length > 0 && (
         <div className="bg-card rounded-2xl border border-border/60 p-6 shadow-premium-soft space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-pastel-blush text-primary flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
               <HelpCircle className="h-5 w-5" />
             </div>
             <div>
@@ -738,8 +868,8 @@ export default function UserGuidePage() {
       <div className="text-center text-xs text-muted-foreground flex items-center justify-center gap-1.5 pt-2">
         <Settings className="h-3.5 w-3.5" />
         <span>
-          Guía integrada de <strong>Las Delicias de Tueta</strong> · Disponible en cualquier momento
-          desde el botón <strong>Guía</strong> en la barra superior.
+          Guía integrada de <strong>{businessName}</strong> · Plataforma{" "}
+          <strong>Mursat POS</strong>.
         </span>
       </div>
     </div>

@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { format, startOfDay, endOfDay, differenceInMinutes } from "date-fns";
 import {
   CalendarIcon,
@@ -76,7 +77,8 @@ export default function ArqueosTab() {
   const [openTime, setOpenTime] = useState(format(now, "HH:mm:ss"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showReconcileDialog, setShowReconcileDialog] = useState(false);
-  const { user } = useAuth();
+  const { user, tenant } = useAuth();
+  const { info: restaurantInfo } = useRestaurantInfo();
   const queryClient = useQueryClient();
 
   const { data: registers = [], isLoading } = useQuery<CashRegisterRecord[]>({
@@ -312,6 +314,7 @@ export default function ArqueosTab() {
       cashierName: selectedRegister.opened_by
         ? profileMap[selectedRegister.opened_by]
         : undefined,
+      businessName: restaurantInfo?.restaurant_name || tenant?.name || "ARQUEO DE CAJA",
     });
     if (!ok) {
       toast.error("Permite ventanas emergentes en el navegador para imprimir el resumen.");

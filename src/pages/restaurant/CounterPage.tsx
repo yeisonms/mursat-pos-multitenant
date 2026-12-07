@@ -10,9 +10,10 @@ import { NewOrderSheet, type CartItem } from "@/components/restaurant/NewOrderSh
 import { OrderStep2 } from "@/components/restaurant/OrderStep2";
 import { WebOrderInboxCard } from "@/components/restaurant/WebOrderInboxCard";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
-import { CheckoutDialog } from "@/components/restaurant/CheckoutDialog";
+import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
-import type { Order } from "@/types/database";
+import { printSaleReceiptSmart } from "@/lib/printService";
+import type { Order, OrderItem } from "@/types/database";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -32,7 +33,7 @@ const statusFilters = [
 ];
 
 export default function CounterPage() {
-  const { user, hasModule } = useAuth();
+  const { user, tenant, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressRetail = !usesKitchen;
 
@@ -102,24 +103,59 @@ export default function CounterPage() {
     });
   };
 
-  const handleExpressConfirmPayment = async (data: {
-    tipAmount: number;
-    paymentMethod: string;
-    grandTotal: number;
-  }) => {
+  const handleExpressConfirmPayment = async (data: CheckoutConfirmData) => {
+    const cartSnapshot = [...expressCart];
     try {
       const closed = await createExpressSale.mutateAsync({
         waiterId: user?.id || null,
         clientName: expressClientName.trim() || "Cliente Mostrador",
-        items: expressCart,
+        items: cartSnapshot,
         subtotal: expressTotal,
         tipAmount: data.tipAmount,
         grandTotal: data.grandTotal,
         paymentMethod: data.paymentMethod,
+        discountAmount: data.discountAmount,
+        discountLabel: data.discountLabel,
+        paymentSplits: data.paymentSplits,
       });
+
+      const changeMsg =
+        data.changeAmount && data.changeAmount > 0
+          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
+          : "";
       toast.success(`Venta #${closed.order_number} registrada y cobrada`, {
-        description: `$${data.grandTotal.toLocaleString("es-CO")} · ${data.paymentMethod}`,
+        description: `$${data.grandTotal.toLocaleString("es-CO")} · ${data.paymentMethod}${changeMsg}`,
       });
+
+      if (data.printReceipt) {
+        const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
+          ...item,
+          id: `express-${idx}`,
+          order_id: closed.id,
+        }));
+        void printSaleReceiptSmart({
+          order: closed,
+          items: orderItemsForReceipt,
+          staffName: user?.email ?? "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      }
+
       setExpressCart([]);
       setExpressClientName("");
       setExpressCheckoutOpen(false);
@@ -128,12 +164,10 @@ export default function CounterPage() {
     }
   };
 
-  const handleCheckout = async (data: {
-    tipAmount: number;
-    paymentMethod: string;
-    grandTotal: number;
-  }) => {
+  const handleCheckout = async (data: CheckoutConfirmData) => {
     if (!checkoutOrder) return;
+    const orderSnapshot = checkoutOrder;
+    const itemsSnapshot = [...checkoutActiveItems];
     setClosing(true);
     try {
       const { data: openRegisters } = await supabase
@@ -144,24 +178,47 @@ export default function CounterPage() {
         .limit(1);
       const openRegisterId = openRegisters?.[0]?.id ?? null;
 
-      const { error: payErr } = await supabase.from("payments").insert({
-        order_id: checkoutOrder.id,
-        cash_register_id: openRegisterId,
-        amount: data.grandTotal,
-        method: data.paymentMethod,
-      });
+      const paymentRows =
+        data.paymentSplits && data.paymentSplits.length > 0
+          ? data.paymentSplits.map((sp) => ({
+              order_id: orderSnapshot.id,
+              cash_register_id: openRegisterId,
+              amount: sp.amount,
+              method: sp.method,
+            }))
+          : [
+              {
+                order_id: orderSnapshot.id,
+                cash_register_id: openRegisterId,
+                amount: data.grandTotal,
+                method: data.paymentMethod,
+              },
+            ];
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
+      const effectiveDiscount = Math.max(0, Number(data.discountAmount || 0));
+      const netSubtotal = data.netSubtotal ?? Math.max(0, consumedTotal - effectiveDiscount);
+      const discountNote =
+        effectiveDiscount > 0
+          ? `[Descuento: -$${effectiveDiscount.toLocaleString("es-CO")}${
+              data.discountLabel ? ` (${data.discountLabel})` : ""
+            }]`
+          : "";
+      const nextNotes = [orderSnapshot.general_notes, discountNote].filter(Boolean).join(" · ") || null;
+
+      const closedAt = new Date().toISOString();
       const { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
-          total_amount: consumedTotal,
+          total_amount: netSubtotal,
           tip_amount: data.tipAmount,
-          closed_at: new Date().toISOString(),
+          general_notes: nextNotes,
+          closed_at: closedAt,
           payment_method: data.paymentMethod,
         })
-        .eq("id", checkoutOrder.id);
+        .eq("id", orderSnapshot.id);
       if (orderErr) throw orderErr;
 
       qc.invalidateQueries({ queryKey: ["orders"] });
@@ -170,6 +227,39 @@ export default function CounterPage() {
       qc.invalidateQueries({ queryKey: ["supply_items"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
       toast.success("Pedido cerrado y cobro registrado");
+
+      if (data.printReceipt) {
+        void printSaleReceiptSmart({
+          order: {
+            ...orderSnapshot,
+            status: "cerrado",
+            total_amount: netSubtotal,
+            tip_amount: data.tipAmount,
+            general_notes: nextNotes,
+            closed_at: closedAt,
+            payment_method: data.paymentMethod,
+          },
+          items: itemsSnapshot,
+          staffName: waiterName || user?.email || "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      }
+
       setCheckoutOrder(null);
       setSelectedOrderId(null);
     } catch (err: any) {
@@ -382,6 +472,9 @@ export default function CounterPage() {
           consumedTotal={expressTotal}
           closing={createExpressSale.isPending}
           tipRate={tipRate}
+          hideTipSection={isExpressRetail}
+          showPrintOption
+          defaultPrintReceipt={isExpressRetail}
           onConfirm={handleExpressConfirmPayment}
         />
       </div>
@@ -613,6 +706,9 @@ export default function CounterPage() {
         consumedTotal={expressTotal}
         closing={createExpressSale.isPending}
         tipRate={tipRate}
+        hideTipSection={isExpressRetail}
+        showPrintOption
+        defaultPrintReceipt={isExpressRetail}
         onConfirm={handleExpressConfirmPayment}
       />
     </div>

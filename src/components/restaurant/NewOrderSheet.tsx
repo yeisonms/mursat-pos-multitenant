@@ -7,7 +7,8 @@ import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useToast } from "@/hooks/use-toast";
 import { OrderStep1 } from "./OrderStep1";
 import { OrderStep2 } from "./OrderStep2";
-import { CheckoutDialog } from "./CheckoutDialog";
+import { CheckoutDialog, type CheckoutConfirmData } from "./CheckoutDialog";
+import { printSaleReceiptSmart } from "@/lib/printService";
 import type { OrderItem, Customer } from "@/types/database";
 
 export interface CartItem extends Omit<OrderItem, "id" | "order_id"> {}
@@ -23,7 +24,7 @@ interface Props {
 }
 
 export function NewOrderSheet({ open, onOpenChange }: Props) {
-  const { user, hasModule } = useAuth();
+  const { user, tenant, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressMode = !usesKitchen;
 
@@ -130,27 +131,62 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
     }
   };
 
-  const handleConfirmExpressPayment = async (data: {
-    tipAmount: number;
-    paymentMethod: string;
-    grandTotal: number;
-  }) => {
+  const handleConfirmExpressPayment = async (data: CheckoutConfirmData) => {
+    const cartSnapshot = [...cart];
     try {
       const closed = await createExpressSale.mutateAsync({
         waiterId: user?.id || null,
         clientName: customerSelection.displayName || "Cliente Mostrador",
         customerId: customerSelection.customer?.id || null,
         generalNotes: notes || null,
-        items: cart,
+        items: cartSnapshot,
         subtotal: total,
         tipAmount: data.tipAmount,
         grandTotal: data.grandTotal,
         paymentMethod: data.paymentMethod,
+        discountAmount: data.discountAmount,
+        discountLabel: data.discountLabel,
+        paymentSplits: data.paymentSplits,
       });
+
+      const changeMsg =
+        data.changeAmount && data.changeAmount > 0
+          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
+          : "";
       toast({
         title: `Venta #${closed.order_number} cobrada y cerrada`,
-        description: `Total pagado: $${data.grandTotal.toLocaleString("es-CO")} (${data.paymentMethod})`,
+        description: `Total pagado: $${data.grandTotal.toLocaleString("es-CO")} (${data.paymentMethod})${changeMsg}`,
       });
+
+      if (data.printReceipt) {
+        const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
+          ...item,
+          id: `express-${idx}`,
+          order_id: closed.id,
+        }));
+        void printSaleReceiptSmart({
+          order: closed,
+          items: orderItemsForReceipt,
+          staffName: user?.email ?? "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      }
+
       resetAll();
       onOpenChange(false);
     } catch (err: any) {
@@ -230,6 +266,9 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         consumedTotal={total}
         closing={createExpressSale.isPending}
         tipRate={tipRate}
+        hideTipSection={isExpressMode}
+        showPrintOption
+        defaultPrintReceipt={isExpressMode}
         onConfirm={handleConfirmExpressPayment}
       />
     </>

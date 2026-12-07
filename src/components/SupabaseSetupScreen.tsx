@@ -18,7 +18,7 @@ export function SupabaseSetupScreen() {
             <div>
               <CardTitle className="text-xl">Configuración inicial requerida</CardTitle>
               <CardDescription>
-                Las Delicias de Tueta — Conecta tu proyecto de Supabase para empezar las pruebas
+                Mursat POS Multi-Tenant — Conecta tu proyecto de Supabase para empezar
               </CardDescription>
             </div>
           </div>
@@ -44,7 +44,7 @@ VITE_SUPABASE_ANON_KEY=tu-anon-key`}
                 1. Base de datos limpia
               </div>
               <p className="text-muted-foreground text-xs leading-relaxed">
-                Ejecuta <code className="font-mono">schema_limpio_delicias_tueta.sql</code> en el SQL Editor de tu proyecto Supabase.
+                Ejecuta los scripts SQL de inicialización Multi-Tenant en el SQL Editor de tu proyecto Supabase.
               </p>
             </div>
 

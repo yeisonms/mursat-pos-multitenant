@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   downloadMasterTemplateExcel,
   exportCurrentCatalogExcel,
@@ -51,6 +52,9 @@ interface Props {
 export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: Props) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { tenant, hasModule } = useAuth();
+  const usesRecipes = hasModule("usa_recetas_insumos");
+  const isRetailMode = !usesRecipes && (hasModule("usa_stock_directo") || hasModule("usa_codigo_barras"));
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [exportingMode, setExportingMode] = useState<"full" | "supplies_only" | null>(null);
@@ -81,11 +85,16 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
 
   const handleDownloadTemplate = () => {
     try {
-      downloadMasterTemplateExcel();
+      downloadMasterTemplateExcel({
+        mode: isRetailMode ? "retail" : "gastronomia",
+        businessName: tenant?.name,
+        businessSlug: tenant?.slug,
+      });
       toast({
         title: "Plantilla descargada",
-        description:
-          "Completa las hojas 1_Insumos, 2_Modificadores, 3_Productos y 4_Recetas (o solo las que necesites).",
+        description: isRetailMode
+          ? "Completa la hoja 3_Productos con SKU, Código de Barras, Precio, Costo y Stock Inicial."
+          : "Completa las hojas 1_Insumos, 2_Modificadores, 3_Productos y 4_Recetas (o solo las que necesites).",
       });
     } catch (err: any) {
       toast({
@@ -199,7 +208,9 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
             Carga y Exportación Maestra en Excel
           </DialogTitle>
           <DialogDescription>
-            {defaultFocus === "supplies"
+            {isRetailMode
+              ? "Carga masivamente o respalda tu catálogo Retail en Excel (.xlsx): productos, SKU, códigos de barras, costos y stock inicial."
+              : defaultFocus === "supplies"
               ? "Descarga la plantilla base, exporta tu inventario o importa insumos, modificadores, productos y recetas en lote."
               : "Monta o respalda todo tu comercio desde un solo archivo Excel (.xlsx): insumos, modificadores, productos y recetas."}
           </DialogDescription>
@@ -211,19 +222,21 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               1. Plantilla base y exportación actual
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className={`grid grid-cols-1 ${usesRecipes ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2.5`}>
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleDownloadTemplate}
-                className="h-auto w-full min-w-0 whitespace-normal py-3 px-3.5 flex flex-col items-start justify-start gap-1.5 rounded-xl bg-card border-primary/30 hover:bg-pastel-pink/40 text-left"
+                className="h-auto w-full min-w-0 whitespace-normal py-3 px-3.5 flex flex-col items-start justify-start gap-1.5 rounded-xl bg-card border-primary/30 hover:bg-primary/5 text-left"
               >
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                   <Download className="h-3.5 w-3.5 shrink-0" />
-                  Plantilla Maestra
+                  {isRetailMode ? "Plantilla Retail" : "Plantilla Maestra"}
                 </span>
                 <span className="text-[11px] text-muted-foreground font-normal leading-snug break-words">
-                  5 hojas con ejemplos de heladería listos para editar
+                  {isRetailMode
+                    ? "Ejemplos con SKU, Código de Barras y stock directo"
+                    : "5 hojas con insumos, modificadores, productos y recetas"}
                 </span>
               </Button>
 
@@ -243,10 +256,13 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
                   Exportar Catálogo
                 </span>
                 <span className="text-[11px] text-muted-foreground font-normal leading-snug break-words">
-                  Insumos, sabores, productos y recetas actuales
+                  {isRetailMode
+                    ? "Respaldo de productos, SKU, precios y stock actual"
+                    : "Insumos, modificadores, productos y recetas actuales"}
                 </span>
               </Button>
 
+              {usesRecipes && (
               <Button
                 type="button"
                 variant="outline"
@@ -266,6 +282,7 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
                   Solo inventario para conteo o carga de compras
                 </span>
               </Button>
+              )}
             </div>
           </div>
 

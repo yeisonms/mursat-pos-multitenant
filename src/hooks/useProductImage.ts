@@ -7,11 +7,16 @@ export function useProductImageUpload() {
   const [uploading, setUploading] = useState(false);
   const { tenantId } = useAuth();
 
-  const upload = async (file: File): Promise<string> => {
+  const upload = async (file: File, customPrefix?: string): Promise<string> => {
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "jpg";
-      const prefix = tenantId ? `${tenantId}/` : "";
+      const cleanCustom = customPrefix?.replace(/^\/+|\/+$/g, "");
+      const prefix = cleanCustom
+        ? `${cleanCustom}/`
+        : tenantId
+        ? `${tenantId}/`
+        : "";
       const fileName = `${prefix}${generateUUID()}.${ext}`;
       const { error } = await supabase.storage
         .from("product-images")

@@ -161,6 +161,9 @@ export function useCreateExpressSale() {
       tipAmount,
       grandTotal,
       paymentMethod,
+      discountAmount,
+      discountLabel,
+      paymentSplits,
     }: {
       waiterId: string | null;
       clientName?: string | null;
@@ -171,10 +174,23 @@ export function useCreateExpressSale() {
       tipAmount: number;
       grandTotal: number;
       paymentMethod: string;
+      discountAmount?: number;
+      discountLabel?: string;
+      paymentSplits?: { method: string; amount: number }[];
     }) => {
       if (items.length === 0) {
         throw new Error("Agrega al menos un producto para cobrar.");
       }
+
+      const effectiveDiscount = Math.max(0, Number(discountAmount || 0));
+      const netSubtotal = Math.max(0, Number(subtotal) - effectiveDiscount);
+      const discountNote =
+        effectiveDiscount > 0
+          ? `[Descuento: -$${effectiveDiscount.toLocaleString("es-CO")}${
+              discountLabel ? ` (${discountLabel})` : ""
+            }]`
+          : "";
+      const combinedNotes = [generalNotes?.trim(), discountNote].filter(Boolean).join(" · ") || null;
 
       // 1. Buscar arqueo de caja abierto del negocio
       const { data: openRegisters } = await supabase
@@ -193,10 +209,10 @@ export function useCreateExpressSale() {
           waiter_id: waiterId,
           customer_id: customerId || null,
           client_name: clientName?.trim() || "Cliente Mostrador",
-          general_notes: generalNotes?.trim() || null,
+          general_notes: combinedNotes,
           status: "pendiente",
           type: "recoger",
-          total_amount: subtotal,
+          total_amount: netSubtotal,
           tip_amount: tipAmount,
           payment_method: paymentMethod,
         })
@@ -227,13 +243,24 @@ export function useCreateExpressSale() {
         .insert(orderItems);
       if (itemsErr) throw itemsErr;
 
-      // 4. Registrar el ingreso en caja
-      const { error: payErr } = await supabase.from("payments").insert({
-        order_id: createdOrder.id,
-        cash_register_id: openRegisterId,
-        amount: grandTotal,
-        method: paymentMethod,
-      });
+      // 4. Registrar uno o varios ingresos en caja (soporta Pago Mixto)
+      const paymentRows =
+        paymentSplits && paymentSplits.length > 0
+          ? paymentSplits.map((sp) => ({
+              order_id: createdOrder.id,
+              cash_register_id: openRegisterId,
+              amount: sp.amount,
+              method: sp.method,
+            }))
+          : [
+              {
+                order_id: createdOrder.id,
+                cash_register_id: openRegisterId,
+                amount: grandTotal,
+                method: paymentMethod,
+              },
+            ];
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
       // 5. Cerrar inmediatamente la orden -> dispara sync_order_inventory_on_status_change()
@@ -242,7 +269,7 @@ export function useCreateExpressSale() {
         .from("orders")
         .update({
           status: "cerrado",
-          total_amount: subtotal,
+          total_amount: netSubtotal,
           tip_amount: tipAmount,
           closed_at: nowIso,
           payment_method: paymentMethod,

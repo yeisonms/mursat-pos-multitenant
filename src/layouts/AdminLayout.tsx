@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
+import { SupportModeBanner } from "@/components/SupportModeBanner";
 import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
 import type { TenantModuleKey } from "@/types/database";
 
@@ -61,7 +62,7 @@ const allMainSections: NavSection[] = [
     title: "Ventas",
     url: "/admin/sales",
     icon: DollarSign,
-    match: ["/admin/sales"],
+    match: ["/admin/sales", "/admin/customers"],
     allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
   },
   {
@@ -100,13 +101,6 @@ const allMainSections: NavSection[] = [
     ],
     allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY,
   },
-  {
-    title: "Negocios",
-    url: "/admin/tenants",
-    icon: Building2,
-    match: ["/admin/tenants"],
-    superadminOnly: true,
-  },
 ];
 
 const settingsSubTabs: SubTabItem[] = [
@@ -142,7 +136,14 @@ const subTabs: Record<string, SubTabItem[]> = {
     { title: "Insumos y Kardex", url: "/admin/insumos", requiredModule: "usa_recetas_insumos" },
     { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE, requiredModule: "usa_recetas_insumos" },
   ],
-  "/admin/sales": [{ title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" }],
+  "/admin/sales": [
+    { title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" },
+    { title: "Directorio de Clientes", url: "/admin/customers" },
+  ],
+  "/admin/customers": [
+    { title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" },
+    { title: "Directorio de Clientes", url: "/admin/customers" },
+  ],
   "/admin/gastos": [{ title: "Gastos Operativos", url: "/admin/gastos" }],
   "/admin/online-store": [{ title: "Tienda Online y QR", url: "/admin/online-store" }],
   "/admin/settings": settingsSubTabs,
@@ -207,7 +208,6 @@ export default function AdminLayout() {
       { title: "Productos", url: "/admin/products", emoji: "🏷️", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
       { title: "Insumos", url: "/admin/insumos", emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_recetas_insumos" },
       { title: "Ventas", url: "/admin/sales", emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-      { title: "Negocios", url: "/admin/tenants", emoji: "🏢", superadminOnly: true },
       { title: "Guía de Uso", url: "/admin/guia", emoji: "📖" },
     ];
 
@@ -241,6 +241,7 @@ export default function AdminLayout() {
   if (isMobile) {
     return (
       <div className="min-h-screen flex flex-col w-full bg-background">
+        <SupportModeBanner />
         <header className="bg-navbar text-navbar-foreground h-14 flex items-center px-4 justify-between shrink-0 z-50">
           <div className="flex items-center gap-3">
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -318,6 +319,7 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen flex flex-col w-full bg-background">
+      <SupportModeBanner />
       <header className="bg-card/90 backdrop-blur-xl border-b border-border/70 shadow-premium-soft sticky top-0 z-40">
         <div className="flex items-center h-16 px-6 gap-4 justify-between">
           <div className="flex items-center gap-5 min-w-0">

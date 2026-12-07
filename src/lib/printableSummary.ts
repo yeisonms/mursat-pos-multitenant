@@ -2,6 +2,35 @@ import { format } from "date-fns";
 import type { Order, OrderItem } from "@/types/database";
 import type { CashRegisterBreakdown, CashRegisterRecord } from "@/lib/cashRegister";
 
+export interface ReceiptBusinessInfo {
+  name?: string | null;
+  logoUrl?: string | null;
+  nit?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  taxRegime?: string | null;
+  posResolution?: string | null;
+  slogan?: string | null;
+  footerMessage?: string | null;
+}
+
+export function calculateCashChange(
+  grandTotal: number,
+  paidWith: number | null | undefined
+): { received: number; change: number; isSufficient: boolean } {
+  const total = Math.max(0, Number(grandTotal || 0));
+  if (paidWith === null || paidWith === undefined || Number.isNaN(Number(paidWith))) {
+    return { received: total, change: 0, isSufficient: true };
+  }
+  const received = Math.max(0, Number(paidWith));
+  const change = received - total;
+  return {
+    received,
+    change,
+    isSufficient: received >= total,
+  };
+}
+
 function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -64,19 +93,43 @@ function openThermalPrintWindow(title: string, bodyHtml: string): boolean {
   return true;
 }
 
-export function printSaleSummary(params: {
+export interface PaymentSplitEntry {
+  method: string;
+  amount: number;
+}
+
+export function buildSaleSummaryHtml(params: {
   order: Order;
   items: OrderItem[];
   tableName?: string;
   staffName?: string;
-}): boolean {
-  const { order, items, tableName, staffName } = params;
+  businessInfo?: ReceiptBusinessInfo;
+  cashReceived?: number;
+  changeAmount?: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  paymentSplits?: PaymentSplitEntry[];
+}): string {
+  const {
+    order,
+    items,
+    tableName,
+    staffName,
+    businessInfo,
+    cashReceived,
+    changeAmount,
+    discountAmount,
+    discountLabel,
+    paymentSplits,
+  } = params;
+
+  const businessTitle = (businessInfo?.name || "COMPROBANTE DE VENTA").toUpperCase();
   const typeLabel =
     order.type === "mesa"
-      ? "Mesas"
+      ? "Mesa"
       : order.type === "domicilio"
       ? "Domicilio"
-      : "Mostrador";
+      : "Mostrador / Caja";
 
   const itemsHtml = items
     .map((item) => {
@@ -101,10 +154,45 @@ export function printSaleSummary(params: {
     })
     .join("");
 
-  const html = `
+  const grandTotal =
+    Number(order.total_amount || 0) +
+    Number(order.tip_amount || 0) +
+    Number(order.delivery_fee || 0);
+  const effectiveDiscount = Math.max(0, Number(discountAmount || 0));
+  const rawSubtotal = Number(order.total_amount || 0) + effectiveDiscount;
+  const splitsHtml =
+    paymentSplits && paymentSplits.length > 1
+      ? paymentSplits
+          .map(
+            (s) =>
+              `<div class="row-sm"><span>• ${escapeHtml(s.method)}</span><span>${escapeHtml(
+                money(s.amount)
+              )}</span></div>`
+          )
+          .join("")
+      : "";
+
+  const footerLines = (businessInfo?.footerMessage || "¡Gracias por su compra!")
+    .replace(/\\n/g, "\n")
+    .split("\n")
+    .filter((l) => l.trim().length > 0)
+    .map((line) => `<div class="center sub">${escapeHtml(line)}</div>`)
+    .join("");
+
+  const logoHtml = businessInfo?.logoUrl
+    ? `<img src="${escapeHtml(businessInfo.logoUrl)}" alt="${escapeHtml(businessTitle)}" style="max-width:130px;max-height:60px;object-fit:contain;margin:0 auto 6px;display:block;filter:grayscale(100%) contrast(120%);" />`
+    : "";
+
+  return `
     <div class="center">
-      <div class="title">LAS DELICIAS DE TUETA</div>
-      <div class="sub">Comprobante de Venta #${escapeHtml(order.order_number)}</div>
+      ${logoHtml}
+      <div class="title">${escapeHtml(businessTitle)}</div>
+      ${businessInfo?.nit ? `<div class="sub">NIT: ${escapeHtml(businessInfo.nit)}</div>` : ""}
+      ${businessInfo?.taxRegime ? `<div class="sub">${escapeHtml(businessInfo.taxRegime)}</div>` : ""}
+      ${businessInfo?.address ? `<div class="sub">Dir: ${escapeHtml(businessInfo.address)}</div>` : ""}
+      ${businessInfo?.phone ? `<div class="sub">Tel: ${escapeHtml(businessInfo.phone)}</div>` : ""}
+      ${businessInfo?.posResolution ? `<div class="sub">${escapeHtml(businessInfo.posResolution)}</div>` : ""}
+      <div class="sub bold" style="margin-top:4px;">Recibo de Venta #${escapeHtml(order.order_number)}</div>
     </div>
     <div class="sep"></div>
     <div class="row"><span>Fecha:</span><span>${escapeHtml(
@@ -114,27 +202,59 @@ export function printSaleSummary(params: {
     ${tableName ? `<div class="row"><span>Mesa:</span><span>${escapeHtml(tableName)}</span></div>` : ""}
     ${order.client_name ? `<div class="row"><span>Cliente:</span><span>${escapeHtml(order.client_name)}</span></div>` : ""}
     ${staffName ? `<div class="row"><span>Atendió:</span><span>${escapeHtml(staffName)}</span></div>` : ""}
-    ${order.payment_method ? `<div class="row"><span>Pago:</span><span>${escapeHtml(order.payment_method)}</span></div>` : ""}
+    ${order.payment_method ? `<div class="row"><span>Medio de pago:</span><span class="bold">${escapeHtml(order.payment_method)}</span></div>` : ""}
     <div class="sep"></div>
     <div class="section">Detalle</div>
     ${itemsHtml || '<div class="sub">Sin ítems detallados</div>'}
     <div class="sep"></div>
-    ${Number(order.delivery_fee) > 0 ? `<div class="row"><span>Domicilio:</span><span>${escapeHtml(money(order.delivery_fee))}</span></div>` : ""}
+    <div class="row"><span>Subtotal:</span><span>${escapeHtml(money(rawSubtotal))}</span></div>
+    ${
+      effectiveDiscount > 0
+        ? `<div class="row"><span>Descuento${discountLabel ? ` (${escapeHtml(discountLabel)})` : ""}:</span><span>-${escapeHtml(money(effectiveDiscount))}</span></div>`
+        : ""
+    }
+    ${Number(order.delivery_fee) > 0 ? `<div class="row"><span>Envío / Domicilio:</span><span>${escapeHtml(money(order.delivery_fee))}</span></div>` : ""}
     ${Number(order.tip_amount) > 0 ? `<div class="row"><span>Propina:</span><span>${escapeHtml(money(order.tip_amount))}</span></div>` : ""}
-    <div class="row total"><span>TOTAL:</span><span>${escapeHtml(money(order.total_amount))}</span></div>
+    <div class="row total"><span>TOTAL PAGADO:</span><span>${escapeHtml(money(grandTotal))}</span></div>
+    ${splitsHtml}
+    ${
+      cashReceived !== undefined && cashReceived > 0
+        ? `
+          <div class="row"><span>Efectivo recibido:</span><span>${escapeHtml(money(cashReceived))}</span></div>
+          <div class="row bold"><span>Cambio / Devuelta:</span><span>${escapeHtml(money(Math.max(0, changeAmount ?? cashReceived - grandTotal)))}</span></div>
+        `
+        : ""
+    }
     <div class="sep"></div>
-    <div class="center sub">¡Gracias por su compra!</div>
+    ${businessInfo?.slogan ? `<div class="center sub bold">${escapeHtml(businessInfo.slogan)}</div>` : ""}
+    ${footerLines}
   `;
+}
 
-  return openThermalPrintWindow(`Venta #${order.order_number}`, html);
+export function printSaleSummary(params: {
+  order: Order;
+  items: OrderItem[];
+  tableName?: string;
+  staffName?: string;
+  businessInfo?: ReceiptBusinessInfo;
+  cashReceived?: number;
+  changeAmount?: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  paymentSplits?: PaymentSplitEntry[];
+}): boolean {
+  const html = buildSaleSummaryHtml(params);
+  return openThermalPrintWindow(`Venta #${params.order.order_number}`, html);
 }
 
 export function printCashRegisterSummary(params: {
   register: CashRegisterRecord;
   breakdown: CashRegisterBreakdown;
   cashierName?: string;
+  businessName?: string;
 }): boolean {
-  const { register, breakdown, cashierName } = params;
+  const { register, breakdown, cashierName, businessName } = params;
+  const headerName = (businessName || "ARQUEO DE CAJA").toUpperCase();
   const transferDetails = breakdown.paymentsByMethod
     .filter((m) => m.category === "transferencia")
     .map(
@@ -147,7 +267,7 @@ export function printCashRegisterSummary(params: {
 
   const html = `
     <div class="center">
-      <div class="title">LAS DELICIAS DE TUETA</div>
+      <div class="title">${escapeHtml(headerName)}</div>
       <div class="sub">Resumen de Arqueo #${escapeHtml(register.id.slice(0, 8))}</div>
     </div>
     <div class="sep"></div>

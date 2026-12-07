@@ -17,6 +17,7 @@ import {
   Search,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   Dialog,
   DialogContent,
@@ -167,6 +168,7 @@ export function TransferReconciliationDialog({
   cashRegisterId,
 }: Props) {
   const qc = useQueryClient();
+  const { tenant } = useAuth();
   const [shiftDate, setShiftDate] = useState<string>(
     defaultShiftDate || getTodayColombiaDate()
   );
@@ -380,7 +382,7 @@ export function TransferReconciliationDialog({
               <div>
                 <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2 text-white">
                   <Smartphone className="h-5 w-5" />
-                  Conciliación Nocturna de Transferencias (Tueta × transferYA)
+                  Conciliación Nocturna de Transferencias ({tenant?.name || "POS"} × transferYA)
                 </DialogTitle>
                 <DialogDescription className="text-violet-100 text-xs mt-0.5">
                   Turno 00:00 a 23:30 Hora Colombia (America/Bogota, UTC-5) • Cruce 1 a 1 contra pagos PROCESSED
@@ -438,7 +440,7 @@ export function TransferReconciliationDialog({
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>
                   El cruce en vivo está activo. Para guardar revisiones manuales en base de datos, ejecuta{" "}
-                  <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de Tueta.
+                  <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de tu proyecto Supabase.
                 </span>
               </div>
             )}

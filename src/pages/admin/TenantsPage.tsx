@@ -154,6 +154,9 @@ export default function TenantsPage() {
 
       // 2. Si indicaron correo y clave para el Administrador del cliente, crearlo vía Edge Function
       if (form.admin_email.trim() && form.admin_password.length >= 6) {
+        const {
+          data: { session: activeSession },
+        } = await supabase.auth.getSession();
         const { data: fnData, error: fnErr } = await supabase.functions.invoke("create-user", {
           body: {
             tenant_id: newTenantId,
@@ -163,6 +166,9 @@ export default function TenantsPage() {
             role: "admin",
             is_active: true,
           },
+          headers: activeSession?.access_token
+            ? { Authorization: `Bearer ${activeSession.access_token}` }
+            : undefined,
         });
 
         if (fnErr || (fnData && fnData.error)) {

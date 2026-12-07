@@ -63,7 +63,7 @@ function formatMoney(value: number): string {
 export default function ProfitabilityTab() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { tenant } = useAuth();
+  const { tenant, tenantId } = useAuth();
 
   const initialMonth = useMemo(() => {
     const param = searchParams.get("month");
@@ -219,10 +219,10 @@ export default function ProfitabilityTab() {
   }, [ranking.products, productSortBy]);
 
   const pendingTemplatesCount = useMemo(() => {
-    const templates = loadFixedExpenseTemplates();
+    const templates = loadFixedExpenseTemplates(tenantId);
     return countPendingConfiguredTemplates(templates, expenses);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, monthStr, templatesTick]);
+  }, [expenses, monthStr, templatesTick, tenantId]);
 
   const isLoading = loadingOrders || loadingMovements || loadingExpenses;
   const isProfitable = report.netProfit >= 0;

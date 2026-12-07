@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { getDefaultRouteForRole } from "@/lib/roleAccess";
+import { applyTenantTheme, TENANT_THEME_PRESETS, type TenantThemePreset } from "@/lib/themes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,23 +21,89 @@ import {
   ArrowRight,
   Store,
   UtensilsCrossed,
-  Bike,
-  ShoppingBag,
+  IceCreamCone,
+  Layers,
+  BarChart3,
+  CheckCircle2,
+  ExternalLink,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import type { TenantBusinessType } from "@/types/database";
+
+interface PublicBrandInfo {
+  id: string;
+  name: string;
+  slug: string;
+  business_type: TenantBusinessType;
+  logo_url: string | null;
+  theme_preset?: TenantThemePreset;
+  is_active: boolean;
+  subscription_status?: string;
+}
 
 export default function AuthPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
   const [inactiveAlert, setInactiveAlert] = useState(false);
+  const [wrongTenantAlert, setWrongTenantAlert] = useState<string | null>(null);
+
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
-  const { session, isActive, role, tenantId, isSuperadmin, modules, profileLoading } = useAuth();
+  const {
+    session,
+    user,
+    isActive,
+    role,
+    tenantId,
+    isSuperadmin,
+    isSupportMode,
+    modules,
+    profileLoading,
+    syncProfileForUser,
+    signOut,
+  } = useAuth();
   const isMobile = useIsMobile();
+
+  // Cargar identidad pública si el cliente entró por su enlace /login/:slug
+  const { data: brandInfo, isLoading: loadingBrand } = useQuery<PublicBrandInfo | null>({
+    queryKey: ["tenant-login-brand", slug],
+    enabled: !!slug,
+    queryFn: async () => {
+      if (!slug) return null;
+      const cleanSlug = slug.trim().toLowerCase();
+
+      const { data: rpcBrand, error: rpcErr } = await supabase.rpc(
+        "get_tenant_public_brand",
+        { p_slug: cleanSlug }
+      );
+      if (!rpcErr && rpcBrand) {
+        return rpcBrand as unknown as PublicBrandInfo;
+      }
+
+      const { data: fallback } = await supabase
+        .from("tenants")
+        .select("id, name, slug, business_type, logo_url, is_active")
+        .eq("slug", cleanSlug)
+        .maybeSingle();
+
+      return (fallback as PublicBrandInfo | null) ?? null;
+    },
+  });
+
+  useEffect(() => {
+    if (slug && brandInfo?.theme_preset) {
+      applyTenantTheme(brandInfo.theme_preset);
+      document.title = `${brandInfo.name} — Iniciar Sesión`;
+    } else if (!slug) {
+      applyTenantTheme("mursat-indigo");
+      document.title = "Mursat Solutions — Acceso Plataforma POS";
+    }
+  }, [slug, brandInfo]);
 
   useEffect(() => {
     if (searchParams.get("inactive") === "true") {
@@ -43,27 +111,62 @@ export default function AuthPage() {
     }
   }, [searchParams]);
 
+  // Redirección inteligente una vez autenticado:
+  // - En /login/:slug SOLO redirige automáticamente si la sesión activa pertenece a ESE mismo negocio.
+  //   Si en el navegador hay una sesión de Superadmin o de otro comercio, se queda en el formulario
+  //   para permitir iniciar sesión con un usuario de esta tienda sin rebotar a /superadmin.
   useEffect(() => {
-    if (session && !profileLoading && isActive === true) {
-      if (!tenantId && (isSuperadmin || role === "admin")) {
-        navigate("/admin/tenants", { replace: true });
-        return;
+    if (!session || profileLoading || isActive !== true) return;
+
+    if (slug) {
+      if (loadingBrand || !brandInfo) return;
+      if (tenantId === brandInfo.id) {
+        const dest =
+          role === "admin" && !isMobile
+            ? "/admin/products"
+            : getDefaultRouteForRole(role, modules);
+        navigate(dest, { replace: true });
       }
-      const dest =
-        role === "admin" && !isMobile
-          ? "/admin/products"
-          : getDefaultRouteForRole(role, modules);
-      navigate(dest, { replace: true });
+      return;
     }
-  }, [session, isActive, role, tenantId, isSuperadmin, modules, profileLoading, navigate, isMobile]);
+
+    if (isSuperadmin && !isSupportMode) {
+      navigate("/superadmin", { replace: true });
+      return;
+    }
+    if (!tenantId && role === "admin") {
+      navigate("/superadmin", { replace: true });
+      return;
+    }
+    const dest =
+      role === "admin" && !isMobile
+        ? "/admin/products"
+        : getDefaultRouteForRole(role, modules);
+    navigate(dest, { replace: true });
+  }, [
+    session,
+    isActive,
+    role,
+    tenantId,
+    isSuperadmin,
+    isSupportMode,
+    modules,
+    profileLoading,
+    slug,
+    loadingBrand,
+    brandInfo,
+    navigate,
+    isMobile,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setInactiveAlert(false);
+    setWrongTenantAlert(null);
 
     try {
-      if (isSignUp) {
+      if (isSignUp && !slug) {
         const { error } = await supabase.auth.signUp({
           email,
           password,
@@ -71,8 +174,8 @@ export default function AuthPage() {
         });
         if (error) throw error;
         toast({
-          title: "Cuenta creada",
-          description: "Tu cuenta ha sido creada. Si eres el primer administrador, inicia sesión para configurar tu primer negocio.",
+          title: "Cuenta registrada",
+          description: "Si eres el administrador inicial de la plataforma, inicia sesión ahora.",
         });
         await supabase.auth.signOut();
       } else {
@@ -84,7 +187,7 @@ export default function AuthPage() {
 
         const { data: profile } = await supabase
           .from("profiles")
-          .select("is_active, role")
+          .select("is_active, role, tenant_id, is_superadmin")
           .eq("id", data.user.id)
           .maybeSingle();
 
@@ -94,12 +197,37 @@ export default function AuthPage() {
           return;
         }
 
+        // Si está entrando por /login/:slug de un comercio específico, validar que pertenezca a ese comercio
+        if (slug && brandInfo && !profile.is_superadmin && profile.tenant_id !== brandInfo.id) {
+          await supabase.auth.signOut();
+          setWrongTenantAlert(
+            `Este usuario no pertenece al negocio "${brandInfo.name}". Verifica tu enlace de acceso.`
+          );
+          return;
+        }
+
+        // Si el Superadmin entra desde /login/:slug, activar Modo Soporte automáticamente en esa tienda
+        if (slug && brandInfo && profile.is_superadmin) {
+          await supabase.rpc("switch_active_tenant", { p_tenant_id: brandInfo.id });
+          await syncProfileForUser(data.user.id);
+          navigate("/admin/products", { replace: true });
+          return;
+        }
+
+        // Sincronizar AuthContext con el nuevo usuario ANTES de navegar para evitar condición de carrera
+        await syncProfileForUser(data.user.id);
+
+        if (profile.is_superadmin) {
+          navigate("/superadmin", { replace: true });
+          return;
+        }
+
         navigate("/", { replace: true });
       }
     } catch (error: any) {
       toast({
-        title: "Error",
-        description: error.message || "Ocurrió un error",
+        title: "Error de autenticación",
+        description: error.message || "Credenciales inválidas",
         variant: "destructive",
       });
     } finally {
@@ -107,136 +235,149 @@ export default function AuthPage() {
     }
   };
 
-  return (
-    <main className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-background">
-      {/* Left Showcase (Desktop) */}
-      <section className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-12 xl:p-16 overflow-hidden bg-gradient-to-br from-pastel-pink/80 via-background to-pastel-lavender/65 border-r border-border/50">
-        <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-pastel-blush/60 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-pastel-mint/70 blur-3xl pointer-events-none" />
+  // ===========================================================================
+  // MODO A: PORTAL MARCA BLANCA DE CLIENTE (/login/:slug — ej. /login/divanas)
+  // ===========================================================================
+  if (slug) {
+    if (loadingBrand) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      );
+    }
 
-        {/* Brand Identity */}
-        <div className="relative z-10 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-card/95 shadow-premium-soft border border-border/60 flex items-center justify-center text-primary">
-            <Store className="h-6 w-6" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground">
-              Plataforma SaaS Multi-Negocio
-            </span>
-            <h1 className="font-headline text-2xl xl:text-3xl font-bold text-primary tracking-tight">
-              Mursat POS
-            </h1>
+    if (!brandInfo) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+          <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto">
+              <Store className="h-6 w-6" />
+            </div>
+            <h1 className="text-xl font-bold text-slate-900">Enlace de negocio no encontrado</h1>
+            <p className="text-sm text-slate-500">
+              No existe un comercio registrado con el identificador <strong>{slug}</strong>.
+            </p>
+            <Button variant="outline" onClick={() => navigate("/auth")}>
+              Ir al acceso general
+            </Button>
           </div>
         </div>
+      );
+    }
 
-        {/* Visual Showcase */}
-        <div className="relative z-10 my-8 flex flex-col items-center">
-          <div className="w-full max-w-lg rounded-3xl overflow-hidden shadow-premium border border-white/90 bg-white/70 backdrop-blur-sm p-2.5">
-            <div className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-pastel-pink/40">
+    const BrandIcon =
+      brandInfo.business_type === "retail"
+        ? ScanBarcode
+        : brandInfo.business_type === "heladeria"
+        ? IceCreamCone
+        : UtensilsCrossed;
+
+    const swatchHex =
+      TENANT_THEME_PRESETS[brandInfo.theme_preset || "mursat-indigo"]?.swatchHex || "#4F46E5";
+
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 sm:p-8">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10 space-y-6">
+          {/* Encabezado Marca Blanca del Negocio */}
+          <div className="flex flex-col items-center text-center space-y-3">
+            {brandInfo.logo_url ? (
               <img
-                src="/login-heladeria.jpg"
-                alt="Mursat POS Punto de Venta e Inventario"
-                className="w-full h-full object-cover"
+                src={brandInfo.logo_url}
+                alt={brandInfo.name}
+                className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-1 shadow-sm"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-foreground/15 via-transparent to-transparent pointer-events-none" />
+            ) : (
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-md"
+                style={{ backgroundColor: swatchHex }}
+              >
+                <BrandIcon className="h-7 w-7" />
+              </div>
+            )}
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                Portal de Equipo &amp; Punto de Venta
+              </span>
+              <h1 className="text-2xl font-extrabold text-slate-900 mt-0.5">
+                {brandInfo.name}
+              </h1>
             </div>
           </div>
 
-          <div className="mt-8 text-center max-w-md">
-            <p className="font-headline text-2xl text-foreground font-semibold leading-snug">
-              Un solo sistema para restaurantes, heladerías y comercios retail
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-              Opera caja rápida con lector de código de barras, recetas e insumos, mesas, domicilios, finanzas P&amp;G y catálogo en línea con datos aislados por negocio.
-            </p>
-          </div>
-        </div>
+          {/* Aviso claro si en el navegador ya existe sesión de Superadmin o de otro negocio */}
+          {session && brandInfo && tenantId !== brandInfo.id && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950 space-y-2">
+              <p className="leading-relaxed">
+                Sesión activa en este navegador: <strong>{user?.email}</strong>
+                {isSuperadmin ? " (Consola Mursat)" : " (otro comercio)"}. Si inicias sesión aquí con un usuario de{" "}
+                <strong>{brandInfo.name}</strong>, se reemplazará la sesión de este navegador.{" "}
+                <span className="text-amber-800">
+                  Tip: usa una ventana de incógnito para probar ambos perfiles en paralelo.
+                </span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {isSuperadmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate("/superadmin")}
+                    className="h-7 text-[11px] bg-white"
+                  >
+                    Ir a Consola Mursat
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    await signOut();
+                  }}
+                  className="h-7 text-[11px] text-amber-900 hover:bg-amber-100"
+                >
+                  Cerrar sesión actual
+                </Button>
+              </div>
+            </div>
+          )}
 
-        {/* Module Pills */}
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-card/95 border border-border/60 text-xs font-semibold text-foreground shadow-premium-soft">
-            <ScanBarcode className="h-3.5 w-3.5 text-primary" />
-            Retail &amp; Código de Barras
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pastel-blush/85 border border-border/50 text-xs font-semibold text-pastel-blush-foreground shadow-premium-soft">
-            <UtensilsCrossed className="h-3.5 w-3.5 text-primary" />
-            Mesas &amp; Recetas
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pastel-mint/90 border border-pastel-mint-foreground/15 text-xs font-semibold text-pastel-mint-foreground shadow-premium-soft">
-            <Bike className="h-3.5 w-3.5 text-pastel-mint-foreground" />
-            Domicilios
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pastel-pink/90 border border-primary/15 text-xs font-semibold text-pastel-pink-foreground shadow-premium-soft">
-            <ShoppingBag className="h-3.5 w-3.5 text-primary" />
-            Tienda Online
-          </span>
-        </div>
-      </section>
-
-      {/* Right Authentication Form Panel */}
-      <section className="lg:col-span-6 xl:col-span-5 relative flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14 overflow-hidden">
-        <div className="lg:hidden absolute -top-24 -right-24 w-72 h-72 rounded-full bg-pastel-pink/60 blur-3xl pointer-events-none" />
-        <div className="lg:hidden absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-pastel-mint/60 blur-3xl pointer-events-none" />
-
-        {/* Mobile Brand Header */}
-        <div className="lg:hidden relative z-10 flex flex-col items-center text-center mb-6">
-          <div className="w-14 h-14 rounded-2xl bg-card shadow-premium-soft border border-border/70 flex items-center justify-center text-primary mb-3">
-            <Store className="h-7 w-7" />
-          </div>
-          <span className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground">
-            Punto de Venta Cloud
-          </span>
-          <h1 className="font-headline text-2xl font-bold text-primary tracking-tight mt-0.5">
-            Mursat POS
-          </h1>
-        </div>
-
-        <div className="relative z-10 w-full max-w-md bg-card rounded-3xl border border-border/70 shadow-premium p-7 sm:p-10 transition-all duration-300">
-          <div className="mb-7">
-            <h2 className="font-headline text-3xl font-bold text-foreground tracking-tight">
-              {isSignUp ? "Crear cuenta" : "Bienvenido de nuevo"}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {isSignUp
-                ? "Regístrate en Mursat POS para comenzar"
-                : "Ingresa las credenciales de tu negocio para continuar"}
-            </p>
-          </div>
-
-          {inactiveAlert && (
-            <Alert variant="destructive" className="mb-6 rounded-2xl border-destructive/30 bg-destructive/5">
+          {(inactiveAlert || wrongTenantAlert) && (
+            <Alert variant="destructive" className="rounded-2xl">
               <ShieldAlert className="h-4 w-4" />
-              <AlertDescription className="ml-2">
-                Cuenta pendiente de aprobación por el Administrador del negocio. Contacta a soporte.
+              <AlertDescription className="ml-2 text-xs">
+                {wrongTenantAlert ||
+                  "Tu cuenta está inactiva. Solicita activación al administrador del negocio."}
               </AlertDescription>
             </Alert>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="email" className="text-sm font-semibold text-foreground">
-                Correo Electrónico
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className="text-xs font-bold text-slate-700">
+                Correo de Usuario
               </Label>
               <div className="relative">
-                <Mail className="h-4 w-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   id="email"
                   type="email"
-                  placeholder="admin@minegocio.com"
+                  placeholder={`usuario@${brandInfo.slug}.com`}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="h-12 pl-10 pr-4 rounded-xl border-input bg-background/70 focus-visible:ring-primary/25 focus-visible:border-primary transition-all"
+                  className="h-11 pl-10 rounded-xl"
                 />
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-sm font-semibold text-foreground">
+            <div className="space-y-1.5">
+              <Label htmlFor="password" className="text-xs font-bold text-slate-700">
                 Contraseña
               </Label>
               <div className="relative">
-                <Lock className="h-4 w-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
@@ -245,48 +386,240 @@ export default function AuthPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={6}
-                  className="h-12 pl-10 pr-11 rounded-xl border-input bg-background/70 focus-visible:ring-primary/25 focus-visible:border-primary transition-all"
+                  className="h-11 pl-10 pr-10 rounded-xl"
                 />
                 <button
                   type="button"
-                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-secondary/80 transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
-            <div className="pt-2">
-              <Button
-                type="submit"
-                className="w-full h-12 text-sm sm:text-base font-semibold rounded-xl shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] transition-all duration-200 gap-2"
-                disabled={loading}
-              >
-                {loading ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <>
-                    <span>{isSignUp ? "Registrarse" : "Iniciar Sesión"}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </Button>
-            </div>
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full h-11 rounded-xl font-semibold gap-2 text-white shadow-md"
+              style={{ backgroundColor: swatchHex }}
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <>
+                  <span>Ingresar a {brandInfo.name}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </Button>
           </form>
 
-          <div className="mt-8 pt-6 border-t border-border/60 text-center text-sm text-muted-foreground">
-            <span>{isSignUp ? "¿Ya tienes una cuenta?" : "¿Aún no tienes cuenta?"}</span>
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+            <span>Tecnología Mursat POS</span>
+            <a
+              href={`/t/${brandInfo.slug}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium"
+            >
+              Ver catálogo público <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // ===========================================================================
+  // MODO B: PORTAL CORPORATIVO MURSAT SOLUTIONS (/auth) — Cero rastro de Tueta
+  // ===========================================================================
+  return (
+    <main className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-slate-50">
+      {/* Panel Corporativo Oscuro Mursat Solutions */}
+      <section className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-12 xl:p-16 overflow-hidden bg-slate-950 text-white">
+        <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/25 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
+
+        {/* Marca Mursat Solutions */}
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-600/30 flex items-center justify-center text-white">
+            <Layers className="h-6 w-6" />
+          </div>
+          <div>
+            <span className="block text-[11px] font-bold tracking-[0.18em] uppercase text-indigo-400">
+              Mursat Solutions Cloud
+            </span>
+            <h1 className="text-2xl xl:text-3xl font-extrabold tracking-tight text-white">
+              Mursat POS Multi-Tenant
+            </h1>
+          </div>
+        </div>
+
+        {/* Tarjetas Arquitectónicas SaaS (sin fotos de heladería) */}
+        <div className="relative z-10 my-10 space-y-6 max-w-xl">
+          <h2 className="text-3xl xl:text-4xl font-extrabold leading-tight tracking-tight text-white">
+            Un solo ecosistema POS para múltiples industrias y comercios.
+          </h2>
+          <p className="text-slate-400 text-base leading-relaxed">
+            Administra clientes, planes, módulos e inventarios aislados desde una arquitectura unificada en tiempo real.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-1.5 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center">
+                <ScanBarcode className="h-4 w-4" />
+              </div>
+              <p className="font-bold text-sm text-white">Retail &amp; Código de Barras</p>
+              <p className="text-xs text-slate-400">
+                Escaneo láser instantáneo, SKU, stock 1 a 1 y cobro express en un solo paso.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-1.5 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
+                <UtensilsCrossed className="h-4 w-4" />
+              </div>
+              <p className="font-bold text-sm text-white">Restaurantes &amp; Recetas</p>
+              <p className="text-xs text-slate-400">
+                Salas, mesas, comandas térmicas, descuento por insumos y domicilios.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-1.5 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center">
+                <BarChart3 className="h-4 w-4" />
+              </div>
+              <p className="font-bold text-sm text-white">Finanzas &amp; P&amp;G Real</p>
+              <p className="text-xs text-slate-400">
+                Arqueos de caja, costo promedio ponderado (CPP), gastos y utilidad neta.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-1.5 backdrop-blur-sm">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center">
+                <CheckCircle2 className="h-4 w-4" />
+              </div>
+              <p className="font-bold text-sm text-white">Aislamiento Multi-Tenant</p>
+              <p className="text-xs text-slate-400">
+                Datos, usuarios, impresoras y tiendas online `/t/:slug` 100% independientes.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-xs text-slate-500">
+          © {new Date().getFullYear()} Mursat Solutions · Infraestructura Cloud POS
+        </div>
+      </section>
+
+      {/* Formulario de Autenticación */}
+      <section className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14">
+        {/* Header Móvil */}
+        <div className="lg:hidden flex flex-col items-center text-center mb-6">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md mb-2.5">
+            <Layers className="h-6 w-6" />
+          </div>
+          <span className="text-[11px] font-bold tracking-widest uppercase text-indigo-600">
+            Mursat Solutions
+          </span>
+          <h1 className="text-2xl font-extrabold text-slate-900 mt-0.5">Mursat POS</h1>
+        </div>
+
+        <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">
+          <div className="mb-7">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              {isSignUp ? "Crear cuenta inicial" : "Iniciar Sesión"}
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-500">
+              {isSignUp
+                ? "Registro en plataforma Mursat POS"
+                : "Accede a tu consola de administración o al punto de venta de tu negocio."}
+            </p>
+          </div>
+
+          {inactiveAlert && (
+            <Alert variant="destructive" className="mb-6 rounded-2xl">
+              <ShieldAlert className="h-4 w-4" />
+              <AlertDescription className="ml-2 text-xs">
+                Cuenta pendiente de activación por el administrador.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="email" className="text-xs font-bold text-slate-700">
+                Correo Electrónico
+              </Label>
+              <div className="relative">
+                <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="usuario@empresa.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="h-12 pl-10 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="password" className="text-xs font-bold text-slate-700">
+                Contraseña
+              </Label>
+              <div className="relative">
+                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  className="h-12 pl-10 pr-11 rounded-xl"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full h-12 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 gap-2"
+            >
+              {loading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <>
+                  <span>{isSignUp ? "Registrarse" : "Continuar"}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </Button>
+          </form>
+
+          <div className="mt-7 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+            <span>{isSignUp ? "¿Ya tienes cuenta?" : "¿Configuración inicial?"}</span>
             <button
               type="button"
               onClick={() => {
                 setIsSignUp(!isSignUp);
                 setInactiveAlert(false);
               }}
-              className="text-primary font-semibold hover:text-primary/80 transition-colors ml-1.5"
+              className="text-indigo-600 font-bold hover:underline ml-1.5"
             >
-              {isSignUp ? "Iniciar sesión aquí" : "Regístrate ahora"}
+              {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
             </button>
           </div>
         </div>

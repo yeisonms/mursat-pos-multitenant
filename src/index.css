@@ -4,70 +4,69 @@
 
 @layer base {
   :root {
-    /* Las Delicias de Tueta — Pastel Gelateria Design System (Stitch) */
-    /* Vanilla Rose Canvas (#FEF8FA) */
-    --background: 340 60% 98%;
-    /* Deep Berry Cocoa Ink (#2A1520) */
-    --foreground: 330 33% 14%;
+    /* Mursat Solutions — Corporate SaaS & Multi-Tenant POS Design System */
+    /* Clean Cool Slate Canvas (#F8FAFC) */
+    --background: 210 40% 98%;
+    /* Deep Slate Ink (#0F172A) */
+    --foreground: 222 47% 11%;
 
-    /* Pure Cream White for Elevated Cards */
+    /* Pure Crisp White Cards */
     --card: 0 0% 100%;
-    --card-foreground: 330 33% 14%;
+    --card-foreground: 222 47% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 330 33% 14%;
+    --popover-foreground: 222 47% 11%;
 
-    /* Refined Berry Rose Primary (#AE3264) */
-    --primary: 336 55% 44%;
+    /* Mursat Electric Indigo Primary (#4F46E5) */
+    --primary: 243 75% 59%;
     --primary-foreground: 0 0% 100%;
 
-    /* Soft Blush Secondary (#F9EEF3) */
-    --secondary: 336 45% 95%;
-    --secondary-foreground: 330 22% 28%;
+    /* Subtle Slate Secondary (#F1F5F9) */
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 215 25% 27%;
 
-    /* Warm Rose-Tinted Neutral Surface (#F5EBF0) */
-    --muted: 335 30% 94%;
-    --muted-foreground: 332 16% 39%;
+    /* Neutral Muted Surface (#F1F5F9) */
+    --muted: 210 40% 95%;
+    --muted-foreground: 215 16% 45%;
 
-    /* Strawberry Milk Accent (#FED8E9) */
-    --accent: 334 92% 92%;
-    --accent-foreground: 334 70% 31%;
+    /* Soft Indigo Tint Accent (#EEF2FF) */
+    --accent: 226 100% 96%;
+    --accent-foreground: 243 75% 46%;
 
-    /* Accessible Berry Crimson Error (#BA1A1A) */
-    --destructive: 0 75% 42%;
+    /* Accessible Crimson Error */
+    --destructive: 0 75% 46%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Delicate Blush Borders (#EAD3DC) */
-    --border: 336 35% 88%;
-    --input: 338 34% 84%;
-    --ring: 336 55% 44%;
+    /* Crisp Slate Borders (#E2E8F0) */
+    --border: 214 32% 91%;
+    --input: 214 32% 88%;
+    --ring: 243 75% 59%;
 
-    /* Soft Boutique Geometry */
-    --radius: 0.875rem;
+    --radius: 0.75rem;
 
-    /* Refined Deep Berry-Plum Navbar (#4A2536) */
-    --navbar: 332 33% 22%;
-    --navbar-foreground: 340 60% 98%;
+    /* Enterprise Slate-900 Navbar (#0F172A) */
+    --navbar: 222 47% 12%;
+    --navbar-foreground: 210 40% 98%;
 
-    /* Pastel Auxiliary Tokens (from Stitch) */
-    --pastel-pink: 346 100% 93%;
-    --pastel-pink-foreground: 334 70% 31%;
-    --pastel-blush: 333 95% 92%;
-    --pastel-blush-foreground: 330 24% 30%;
-    --pastel-mint: 161 36% 88%;
-    --pastel-mint-foreground: 165 18% 24%;
-    --pastel-lavender: 280 48% 95%;
-    --pastel-lavender-foreground: 285 24% 30%;
+    /* Dynamic Tenant Tint Tokens (remapped cleanly to active brand theme) */
+    --pastel-pink: 226 100% 95%;
+    --pastel-pink-foreground: 243 75% 46%;
+    --pastel-blush: 226 95% 94%;
+    --pastel-blush-foreground: 222 47% 22%;
+    --pastel-mint: 158 64% 91%;
+    --pastel-mint-foreground: 162 47% 22%;
+    --pastel-lavender: 250 90% 96%;
+    --pastel-lavender-foreground: 245 45% 32%;
 
-    /* Boutique Sidebar */
-    --sidebar-background: 336 100% 99%;
-    --sidebar-foreground: 330 33% 14%;
-    --sidebar-primary: 336 55% 44%;
+    /* Clean Sidebar */
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-primary: 243 75% 59%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 334 92% 93%;
-    --sidebar-accent-foreground: 334 70% 31%;
-    --sidebar-border: 336 35% 90%;
-    --sidebar-ring: 336 55% 44%;
+    --sidebar-accent: 226 100% 96%;
+    --sidebar-accent-foreground: 243 75% 46%;
+    --sidebar-border: 214 32% 91%;
+    --sidebar-ring: 243 75% 59%;
   }
 }
 
@@ -82,12 +81,12 @@
   }
 
   .font-headline {
-    font-family: 'Playfair Display', Georgia, serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.02em;
   }
 
   /* Mobile touch-friendly targets */
   @media (max-width: 767px) {
-
     input,
     select,
     textarea,
@@ -100,7 +99,7 @@
 
 /* Print styles for receipt */
 @media print {
-  body>*:not(#print-receipt-container) {
+  body > *:not(#print-receipt-container) {
     display: none !important;
   }
 
@@ -117,10 +116,5 @@
   @page {
     size: 80mm auto;
     margin: 0;
-  }
-
-  * {
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
   }
 }

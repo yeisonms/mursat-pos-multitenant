@@ -54,7 +54,7 @@ export default function PrintListener() {
   }, [storageKey]);
 
   useEffect(() => {
-    if (!user || isMobile || !isPrintModeEnabled) {
+    if (!user || !tenantId || isMobile || !isPrintModeEnabled) {
       return;
     }
 
@@ -191,7 +191,7 @@ export default function PrintListener() {
 
   // Listener paralelo aislado por tenant_id para reimpresiones manuales (cola_impresion)
   useEffect(() => {
-    if (!user || isMobile || !isPrintModeEnabled) return;
+    if (!user || !tenantId || isMobile || !isPrintModeEnabled) return;
 
     const realtimeFilter = tenantId ? `tenant_id=eq.${tenantId}` : undefined;
 

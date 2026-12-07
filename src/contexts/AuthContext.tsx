@@ -1,7 +1,17 @@
-import { createContext, useContext, useEffect, useState, useRef, useMemo, useCallback, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useRef,
+  useMemo,
+  useCallback,
+  ReactNode,
+} from "react";
 import { Session, User } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { applyTenantTheme } from "@/lib/themes";
 import {
   DEFAULT_TENANT_MODULES,
   type Tenant,
@@ -27,10 +37,13 @@ export interface AuthContextType {
   tenantId: string | null;
   tenant: Tenant | null;
   isSuperadmin: boolean;
+  isSupportMode: boolean;
   modules: TenantModules;
   hasModule: (key: TenantModuleKey) => boolean;
   profileLoading: boolean;
   refreshProfile: () => Promise<void>;
+  syncProfileForUser: (userId: string) => Promise<void>;
+  exitSupportMode: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -43,10 +56,13 @@ const AuthContext = createContext<AuthContextType>({
   tenantId: null,
   tenant: null,
   isSuperadmin: false,
+  isSupportMode: false,
   modules: DEFAULT_TENANT_MODULES,
   hasModule: (key) => DEFAULT_TENANT_MODULES[key],
   profileLoading: true,
   refreshProfile: async () => {},
+  syncProfileForUser: async () => {},
+  exitSupportMode: async () => {},
   signOut: async () => {},
 });
 
@@ -72,7 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileLoading(true);
       }
 
-      // Intentar carga completa Multi-Tenant (profiles + join a tenants)
       const { data, error } = await supabase
         .from("profiles")
         .select("is_active, role, tenant_id, is_superadmin, tenants:tenant_id(*)")
@@ -86,10 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? ((rawData.tenants[0] as Tenant | undefined) ?? null)
           : ((rawData.tenants as Tenant | null) ?? null);
 
-        // Si cambió de usuario o de tenant activo, limpiar caché de React Query para evitar fugas en memoria
         if (
           (previousUserRef.current && previousUserRef.current !== userId) ||
-          (previousTenantRef.current && previousTenantRef.current !== nextTenantId)
+          previousTenantRef.current !== nextTenantId
         ) {
           queryClient.clear();
         }
@@ -102,7 +116,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setTenant(joinedTenant);
         setIsSuperadmin(Boolean(rawData.is_superadmin));
       } else {
-        // Respaldo compatible si aún no se ha corrido 02_multitenant_core_upgrade.sql
         const fallback = await supabase
           .from("profiles")
           .select("is_active, role")
@@ -122,6 +135,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient]
   );
 
+  // Aplicar dinámicamente la paleta del negocio activo (o Mursat Índigo si está en consola master)
+  useEffect(() => {
+    if (tenant?.theme_preset) {
+      applyTenantTheme(tenant.theme_preset);
+    } else {
+      applyTenantTheme("mursat-indigo");
+    }
+  }, [tenant?.theme_preset]);
+
   useEffect(() => {
     const {
       data: { subscription },
@@ -140,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setTenant(null);
         setIsSuperadmin(false);
         setProfileLoading(false);
+        applyTenantTheme("mursat-indigo");
       }
     });
 
@@ -162,8 +185,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session?.user?.id, checkProfile]);
 
+  const syncProfileForUser = useCallback(
+    async (userId: string) => {
+      await checkProfile(userId);
+    },
+    [checkProfile]
+  );
+
+  const exitSupportMode = useCallback(async () => {
+    const { error } = await supabase.rpc("exit_support_mode");
+    if (error) {
+      // Respaldo directo en caso de que aún no se haya ejecutado 03_saas_superadmin_plans_themes.sql
+      if (session?.user?.id) {
+        await supabase
+          .from("profiles")
+          .update({ tenant_id: null })
+          .eq("id", session.user.id);
+      }
+    }
+    queryClient.clear();
+    if (session?.user?.id) {
+      await checkProfile(session.user.id);
+    }
+  }, [session?.user?.id, queryClient, checkProfile]);
+
   const signOut = useCallback(async () => {
     queryClient.clear();
+    applyTenantTheme("mursat-indigo");
     await supabase.auth.signOut();
   }, [queryClient]);
 
@@ -177,6 +225,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [modules]
   );
 
+  const isSupportMode = Boolean(isSuperadmin && tenantId);
+
   return (
     <AuthContext.Provider
       value={{
@@ -188,10 +238,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tenantId,
         tenant,
         isSuperadmin,
+        isSupportMode,
         modules,
         hasModule,
         profileLoading,
         refreshProfile,
+        syncProfileForUser,
+        exitSupportMode,
         signOut,
       }}
     >

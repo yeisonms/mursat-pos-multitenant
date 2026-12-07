@@ -543,40 +543,131 @@ export function parseMasterWorkbook(workbook: XLSX.WorkBook): ParsedWorkbookResu
 // Generación de Plantilla Base y Exportación del Catálogo Actual (.xlsx)
 // ============================================================================
 
-function buildGuideSheet(): XLSX.WorkSheet {
-  const guideRows = [
-    ["GUÍA DE CARGA MAESTRA — LAS DELICIAS DE TUETA (HELADERÍA Y FRUTERÍA)"],
-    [""],
-    ["Orden de llenado recomendado:", "1_Insumos -> 2_Modificadores -> 3_Productos -> 4_Recetas"],
-    ["Nota sobre duplicados:", "Puedes volver a subir el mismo archivo tras editarlo; los nombres/SKUs existentes no se duplican."],
-    [""],
-    ["VALORES PERMITIDOS EN 1_Insumos"],
-    ["Categoria", "helado | fruta | empaque | topping | lacteo | bebida | insumo | otro"],
-    ["Unidad", "und | g | kg | ml | l | oz | bola | porcion  (también acepta 'unidades', 'gramos', 'litros')"],
-    ["Stock_Inicial", "Número positivo. Si el insumo ya existe, puedes elegir en el importador si se omite o se suma como Compra/Entrada."],
-    ["Activo", "SI | NO"],
-    [""],
-    ["VALORES PERMITIDOS EN 2_Modificadores"],
-    ["Logica_Precio", "sum (Suma) | max (Máximo) | average (Promedio)"],
-    ["Insumo_Descuenta", "Opcional. Nombre exacto o SKU de un insumo en 1_Insumos (ej. Helado Fresa) para descontar stock al elegir esta opción."],
-    [""],
-    ["VALORES PERMITIDOS EN 3_Productos"],
-    ["SKU / Codigo_Barras", "Opcional en restaurante; recomendado en Retail (cosméticos, fiestas, bebidas) para pistola lectora."],
-    ["Modo_Inventario", "receta (descuenta insumos de 4_Recetas) | directo (descuenta Stock_Inicial 1 a 1 del producto) | ninguno"],
-    ["Grupos_Modificadores", "Opcional. Nombres de grupos de 2_Modificadores separados por coma (ej. Sabor de Helado, Toppings)."],
-    ["SI / NO", "Aplica para Descuenta_Inventario, Disponible, Visible_Online, Favorito, IVA_Incluido."],
-    [""],
-    ["VALORES PERMITIDOS EN 4_Recetas"],
-    ["Canal", "all (Todos) | mesa (Solo Mesa) | llevar_domicilio (Llevar y Domicilio) | recoger (Solo Mostrador) | domicilio (Solo Domicilio)"],
-    ["Merma_Porcentaje", "Opcional (0 a 99). Ej: 5 suma un 5% de merma técnica por porción."],
-  ];
+function buildGuideSheet(
+  mode: "gastronomia" | "retail" = "gastronomia",
+  businessName?: string | null
+): XLSX.WorkSheet {
+  const brandTitle = (businessName || "MURSAT POS").trim().toUpperCase();
+  const guideRows =
+    mode === "retail"
+      ? [
+          [`GUÍA DE CARGA MAESTRA RETAIL — ${brandTitle}`],
+          [""],
+          ["Hoja principal:", "Completa 3_Productos con SKU, Código de Barras, Precio, Costo y Stock Inicial."],
+          ["Nota sobre duplicados:", "Puedes volver a subir el mismo archivo tras editarlo; los nombres, SKUs o códigos de barras existentes no se duplican."],
+          [""],
+          ["VALORES PERMITIDOS EN 3_Productos"],
+          ["SKU / Codigo_Barras", "Código EAN-13, UPC o referencia interna para escaneo instantáneo con lector láser en Caja Rápida."],
+          ["Modo_Inventario", "directo (descuenta Stock_Inicial 1 a 1 al vender y registra Kardex) | ninguno (venta libre sin stock)."],
+          ["Precio* / Costo", "Precio de venta al público y costo unitario de compra (para calcular margen y Rentabilidad P&G)."],
+          ["Stock_Inicial / Stock_Minimo", "Unidades iniciales en tienda y umbral mínimo para disparar alertas de reposición."],
+          ["SI / NO", "Aplica para Descuenta_Inventario, Disponible, Visible_Online, Favorito, IVA_Incluido."],
+        ]
+      : [
+          [`GUÍA DE CARGA MAESTRA — ${brandTitle}`],
+          [""],
+          ["Orden de llenado recomendado:", "1_Insumos -> 2_Modificadores -> 3_Productos -> 4_Recetas"],
+          ["Nota sobre duplicados:", "Puedes volver a subir el mismo archivo tras editarlo; los nombres/SKUs existentes no se duplican."],
+          [""],
+          ["VALORES PERMITIDOS EN 1_Insumos"],
+          ["Categoria", "helado | fruta | empaque | topping | lacteo | bebida | insumo | otro"],
+          ["Unidad", "und | g | kg | ml | l | oz | bola | porcion  (también acepta 'unidades', 'gramos', 'litros')"],
+          ["Stock_Inicial", "Número positivo. Si el insumo ya existe, puedes elegir en el importador si se omite o se suma como Compra/Entrada."],
+          ["Activo", "SI | NO"],
+          [""],
+          ["VALORES PERMITIDOS EN 2_Modificadores"],
+          ["Logica_Precio", "sum (Suma) | max (Máximo) | average (Promedio)"],
+          ["Insumo_Descuenta", "Opcional. Nombre exacto o SKU de un insumo en 1_Insumos para descontar stock al elegir esta opción."],
+          [""],
+          ["VALORES PERMITIDOS EN 3_Productos"],
+          ["SKU / Codigo_Barras", "Opcional en restaurante; recomendado en Retail (cosméticos, fiestas, bebidas) para pistola lectora."],
+          ["Modo_Inventario", "receta (descuenta insumos de 4_Recetas) | directo (descuenta Stock_Inicial 1 a 1 del producto) | ninguno"],
+          ["Grupos_Modificadores", "Opcional. Nombres de grupos de 2_Modificadores separados por coma."],
+          ["SI / NO", "Aplica para Descuenta_Inventario, Disponible, Visible_Online, Favorito, IVA_Incluido."],
+          [""],
+          ["VALORES PERMITIDOS EN 4_Recetas"],
+          ["Canal", "all (Todos) | mesa (Solo Mesa) | llevar_domicilio (Llevar y Domicilio) | recoger (Solo Mostrador) | domicilio (Solo Domicilio)"],
+          ["Merma_Porcentaje", "Opcional (0 a 99). Ej: 5 suma un 5% de merma técnica por porción."],
+        ];
   const ws = XLSX.utils.aoa_to_sheet(guideRows);
   ws["!cols"] = [{ wch: 28 }, { wch: 95 }];
   return ws;
 }
 
-export function buildMasterTemplateWorkbook(): XLSX.WorkBook {
+export interface MasterTemplateOptions {
+  mode?: "gastronomia" | "retail";
+  businessName?: string | null;
+  businessSlug?: string | null;
+}
+
+export function buildMasterTemplateWorkbook(
+  options: MasterTemplateOptions = {}
+): XLSX.WorkBook {
+  const mode = options.mode ?? "gastronomia";
   const wb = XLSX.utils.book_new();
+
+  if (mode === "retail") {
+    const retailProducts = [
+      {
+        SKU: "RET-001",
+        Codigo_Barras: "7702004003508",
+        "Nombre*": "Labial Mate Larga Duración",
+        "Categoria*": "Maquillaje",
+        Descripcion: "Ejemplo retail con código de barras y stock directo 1 a 1",
+        "Precio*": 25000,
+        Costo: 11500,
+        Modo_Inventario: "directo",
+        Stock_Inicial: 24,
+        Stock_Minimo: 5,
+        Grupos_Modificadores: "",
+        Descuenta_Inventario: "SI",
+        Disponible: "SI",
+        Visible_Online: "SI",
+        Favorito: "SI",
+        IVA_Incluido: "SI",
+      },
+      {
+        SKU: "RET-002",
+        Codigo_Barras: "7701234567890",
+        "Nombre*": "Set Globos Metalizados x12",
+        "Categoria*": "Decoración y Fiestas",
+        Descripcion: "Paquete surtido para decoración",
+        "Precio*": 18000,
+        Costo: 7200,
+        Modo_Inventario: "directo",
+        Stock_Inicial: 40,
+        Stock_Minimo: 8,
+        Grupos_Modificadores: "",
+        Descuenta_Inventario: "SI",
+        Disponible: "SI",
+        Visible_Online: "SI",
+        Favorito: "NO",
+        IVA_Incluido: "SI",
+      },
+    ];
+    const wsRetail = XLSX.utils.json_to_sheet(retailProducts);
+    wsRetail["!cols"] = [
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 30 },
+      { wch: 22 },
+      { wch: 38 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 22 },
+      { wch: 20 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 14 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsRetail, "3_Productos");
+    XLSX.utils.book_append_sheet(wb, buildGuideSheet("retail", options.businessName), "Guia");
+    return wb;
+  }
 
   // 1_Insumos
   const suppliesData = [
@@ -841,14 +932,21 @@ export function buildMasterTemplateWorkbook(): XLSX.WorkBook {
   ];
   XLSX.utils.book_append_sheet(wb, wsRecipes, "4_Recetas");
 
-  XLSX.utils.book_append_sheet(wb, buildGuideSheet(), "Guia");
+  XLSX.utils.book_append_sheet(wb, buildGuideSheet("gastronomia", options.businessName), "Guia");
 
   return wb;
 }
 
-export function downloadMasterTemplateExcel(): void {
-  const wb = buildMasterTemplateWorkbook();
-  XLSX.writeFile(wb, "plantilla_maestra_mursat_pos.xlsx");
+export function downloadMasterTemplateExcel(
+  options: MasterTemplateOptions = {}
+): void {
+  const wb = buildMasterTemplateWorkbook(options);
+  const slug = (options.businessSlug || options.businessName || "mursat_pos")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_");
+  const prefix = options.mode === "retail" ? "plantilla_retail" : "plantilla_maestra";
+  XLSX.writeFile(wb, `${prefix}_${slug}.xlsx`);
 }
 
 export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" = "full"): Promise<void> {

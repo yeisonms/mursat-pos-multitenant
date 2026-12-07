@@ -1,7 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
+import { useProductImageUpload } from "@/hooks/useProductImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  TENANT_THEME_PRESETS,
+  applyTenantTheme,
+  type TenantThemePreset,
+} from "@/lib/themes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Save, Sliders, ExternalLink } from "lucide-react";
+import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette } from "lucide-react";
 import { toast } from "sonner";
 import type { TenantModuleKey, TenantModules } from "@/types/database";
 
@@ -64,7 +70,13 @@ const MODULE_DESCRIPTIONS: {
 
 export default function GeneralSettingsPage() {
   const { info, isLoading, update, isUpdating } = useRestaurantInfo();
-  const { tenant, modules, refreshProfile } = useAuth();
+  const { upload: uploadImage, remove: removeImage, uploading: uploadingLogo } =
+    useProductImageUpload();
+  const { tenant, isSuperadmin, modules, refreshProfile } = useAuth();
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const [savingTheme, setSavingTheme] = useState(false);
+  const [removingLogo, setRemovingLogo] = useState(false);
 
   const [form, setForm] = useState({
     restaurant_name: "",
@@ -133,6 +145,85 @@ export default function GeneralSettingsPage() {
     }
   };
 
+  const currentLogoUrl = tenant?.logo_url || info?.logo_url || null;
+  const currentTheme: TenantThemePreset =
+    tenant?.theme_preset && tenant.theme_preset in TENANT_THEME_PRESETS
+      ? (tenant.theme_preset as TenantThemePreset)
+      : "mursat-indigo";
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !tenant) return;
+    if (file.size > 3 * 1024 * 1024) {
+      toast.error("El logo no puede pesar más de 3 MB.");
+      return;
+    }
+    try {
+      const previousUrl = currentLogoUrl;
+      const newUrl = await uploadImage(file, `${tenant.id}/brand`);
+
+      const { error: tenantErr } = await supabase
+        .from("tenants")
+        .update({ logo_url: newUrl, updated_at: new Date().toISOString() })
+        .eq("id", tenant.id);
+      if (tenantErr) throw tenantErr;
+
+      update({ logo_url: newUrl } as any);
+      if (previousUrl && previousUrl !== newUrl) {
+        await removeImage(previousUrl).catch(() => {});
+      }
+      await refreshProfile();
+      toast.success("Logo actualizado", {
+        description: "Ya se muestra en tu barra superior, login, tienda pública y recibo 80mm.",
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo subir el logo");
+    } finally {
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    if (!tenant || !currentLogoUrl) return;
+    setRemovingLogo(true);
+    try {
+      const previousUrl = currentLogoUrl;
+      const { error: tenantErr } = await supabase
+        .from("tenants")
+        .update({ logo_url: null, updated_at: new Date().toISOString() })
+        .eq("id", tenant.id);
+      if (tenantErr) throw tenantErr;
+
+      update({ logo_url: null } as any);
+      await removeImage(previousUrl).catch(() => {});
+      await refreshProfile();
+      toast.success("Logo eliminado");
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo eliminar el logo");
+    } finally {
+      setRemovingLogo(false);
+    }
+  };
+
+  const handleSelectTheme = async (preset: TenantThemePreset) => {
+    if (!tenant || preset === currentTheme) return;
+    applyTenantTheme(preset);
+    setSavingTheme(true);
+    try {
+      const { error } = await supabase
+        .from("tenants")
+        .update({ theme_preset: preset, updated_at: new Date().toISOString() })
+        .eq("id", tenant.id);
+      if (error) throw error;
+      await refreshProfile();
+      toast.success(`Paleta "${TENANT_THEME_PRESETS[preset].name}" aplicada`);
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo guardar el tema visual");
+    } finally {
+      setSavingTheme(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-96">
@@ -159,8 +250,8 @@ export default function GeneralSettingsPage() {
         )}
       </div>
 
-      {/* Módulos activables por negocio */}
-      {tenant && (
+      {/* Módulos activables: editables por Mursat Solutions; vista informativa para el cliente */}
+      {tenant && isSuperadmin && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -216,6 +307,116 @@ export default function GeneralSettingsPage() {
               )}
               Guardar Módulos
             </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Identidad Visual y Logo Propio */}
+      {tenant && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Palette className="h-5 w-5 text-primary" />
+              Identidad Visual y Logo del Negocio
+            </CardTitle>
+            <CardDescription>
+              Tu logo se mostrará automáticamente en tu acceso privado (/login/{tenant.slug}), barra de navegación, catálogo web (/t/{tenant.slug}) y recibos 80mm.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+              <div className="w-20 h-20 rounded-2xl border border-border bg-secondary/30 flex items-center justify-center overflow-hidden shrink-0">
+                {currentLogoUrl ? (
+                  <img
+                    src={currentLogoUrl}
+                    alt={tenant.name}
+                    className="w-full h-full object-contain bg-white p-1.5"
+                  />
+                ) : (
+                  <ImageIcon className="h-8 w-8 text-muted-foreground/40" />
+                )}
+              </div>
+
+              <div className="space-y-2 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploadingLogo}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="gap-1.5"
+                  >
+                    {uploadingLogo ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {currentLogoUrl ? "Cambiar Logo" : "Subir Logo"}
+                  </Button>
+
+                  {currentLogoUrl && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={removingLogo || uploadingLogo}
+                      onClick={handleRemoveLogo}
+                      className="gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+                    >
+                      {removingLogo ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                      Quitar
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Formatos PNG, JPG o WEBP (máx. 3 MB). Recomendado fondo blanco o transparente.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-border/50">
+              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Paleta de Marca del Sistema {savingTheme && "(Guardando...)"}
+              </Label>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Object.values(TENANT_THEME_PRESETS).map((preset) => {
+                  const selected = currentTheme === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={savingTheme}
+                      onClick={() => handleSelectTheme(preset.id)}
+                      className={`p-2.5 rounded-xl border text-left transition-all ${
+                        selected
+                          ? "border-primary ring-2 ring-primary/20 bg-primary/5"
+                          : "border-border hover:bg-secondary/40"
+                      }`}
+                    >
+                      <div
+                        className="w-5 h-5 rounded-full mb-1.5 shadow-sm"
+                        style={{ backgroundColor: preset.swatchHex }}
+                      />
+                      <p className="text-xs font-semibold text-foreground leading-tight">
+                        {preset.name}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}

@@ -1614,6 +1614,10 @@ BEGIN
 END;
 $$;
 
+GRANT ALL ON public.tenants TO postgres, service_role;
+GRANT SELECT ON public.tenants TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.tenants TO authenticated;
+GRANT SELECT ON public.v_low_stock_supplies, public.v_low_stock_products, public.v_product_recipe_costs TO authenticated, service_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
 
 COMMIT;

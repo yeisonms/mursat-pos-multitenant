@@ -39,6 +39,11 @@ export interface Tenant {
   timezone: string;
   is_active: boolean;
   plan_code: string;
+  subscription_status?: "trial" | "active" | "past_due" | "suspended";
+  subscription_ends_at?: string | null;
+  monthly_price?: number;
+  theme_preset?: "mursat-indigo" | "rose-beauty" | "emerald-fresh" | "amber-bistro" | "slate-minimal";
+  owner_notes?: string | null;
   last_order_number: number;
   active_modules: Partial<TenantModules> | null;
   settings: Record<string, unknown> | null;

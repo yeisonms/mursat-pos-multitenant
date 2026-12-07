@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Receipt, Printer, ArrowRightLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CheckoutDialog } from "@/components/restaurant/CheckoutDialog";
+import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
 import TableControlReceipt from "@/components/restaurant/TableControlReceipt";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
@@ -267,7 +267,7 @@ export default function TableTakeOrderPage() {
     }
   };
 
-  const handleCheckout = async (data: { tipAmount: number; paymentMethod: string; grandTotal: number }) => {
+  const handleCheckout = async (data: CheckoutConfirmData) => {
     // Determine which order we're checking out
     const targetOrder = checkoutOrderOverride || order;
     if (!targetOrder) return;
@@ -283,12 +283,23 @@ export default function TableTakeOrderPage() {
 
       const openRegisterId = openRegisters?.[0]?.id ?? null;
 
-      const { error: payErr } = await supabase.from("payments").insert({
-        order_id: targetOrder.id,
-        cash_register_id: openRegisterId,
-        amount: data.grandTotal,
-        method: data.paymentMethod,
-      });
+      const paymentRows =
+        data.paymentSplits && data.paymentSplits.length > 0
+          ? data.paymentSplits.map((sp) => ({
+              order_id: targetOrder.id,
+              cash_register_id: openRegisterId,
+              amount: sp.amount,
+              method: sp.method,
+            }))
+          : [
+              {
+                order_id: targetOrder.id,
+                cash_register_id: openRegisterId,
+                amount: data.grandTotal,
+                method: data.paymentMethod,
+              },
+            ];
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
       // Ensure we hit the database to calculate total_amount directly for the specific order.
@@ -300,12 +311,14 @@ export default function TableTakeOrderPage() {
         .neq("status", "cancelado");
 
       const overrideConsumedTotal = (splitItems || []).reduce((s, i) => s + i.quantity * i.unit_price, 0);
+      const effectiveDiscount = Math.max(0, Number(data.discountAmount || 0));
+      const netSubtotal = Math.max(0, overrideConsumedTotal - effectiveDiscount);
 
       const { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
-          total_amount: overrideConsumedTotal,
+          total_amount: netSubtotal,
           tip_amount: data.tipAmount,
           closed_at: new Date().toISOString(),
           payment_method: data.paymentMethod,

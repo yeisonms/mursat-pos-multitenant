@@ -69,7 +69,7 @@ function formatExpenseDate(rawDate: string): string {
 
 export default function ExpensesPage() {
   const navigate = useNavigate();
-  const { role } = useAuth();
+  const { role, tenantId } = useAuth();
   const canManageFinance = hasAllowedRole(role, ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE);
   const queryClient = useQueryClient();
 
@@ -215,10 +215,10 @@ export default function ExpensesPage() {
   }, [visibleExpenses]);
 
   const pendingTemplatesCount = useMemo(() => {
-    const templates = loadFixedExpenseTemplates();
+    const templates = loadFixedExpenseTemplates(tenantId);
     return countPendingConfiguredTemplates(templates, expenses as any);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, dateFilter, templatesTick]);
+  }, [expenses, dateFilter, templatesTick, tenantId]);
 
   const openCreateExpense = () => {
     setEditingExpense(null);
