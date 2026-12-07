@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   computeProfitabilityReport,
+  computeSalesRanking,
   isInventoryPurchaseCategory,
 } from "@/lib/profitability";
 
@@ -130,5 +131,71 @@ describe("profitability calculations (P&G)", () => {
     expect(report.operatingExpensesTotal).toBe(250000);
     expect(report.excludedInventoryExpensesTotal).toBe(0);
     expect(report.netProfit).toBe(750000);
+  });
+
+  it("ranks best-selling and most profitable products and flavors accurately from Kardex costs", () => {
+    const orderItems = [
+      {
+        id: "oi-1",
+        order_id: "o1",
+        product_id: "p-cono",
+        quantity: 3,
+        unit_price: 6000,
+        status: "activo",
+        modifiers: [
+          { group_id: "g1", group_name: "Sabor de Helado", option_id: "opt-fresa", option_name: "Fresa", price_extra: 0 },
+        ],
+        products: { id: "p-cono", name: "Cono 1 Bola", cost: 0, categories: { name: "Conos" } },
+      },
+      {
+        id: "oi-2",
+        order_id: "o2",
+        product_id: "p-ensalada",
+        quantity: 1,
+        unit_price: 16000,
+        status: "activo",
+        modifiers: [
+          { group_id: "g1", group_name: "Sabor de Helado", option_id: "opt-fresa", option_name: "Fresa", price_extra: 0 },
+          { group_id: "g2", group_name: "Toppings", option_id: "opt-chispas", option_name: "Chispas", price_extra: 2000 },
+        ],
+        products: { id: "p-ensalada", name: "Ensalada de Frutas", cost: 0, categories: { name: "Ensaladas" } },
+      },
+      // Cancelado: no debe contar en el ranking
+      {
+        id: "oi-cancel",
+        order_id: "o2",
+        product_id: "p-cono",
+        quantity: 5,
+        unit_price: 6000,
+        status: "cancelado",
+        modifiers: [],
+        products: { id: "p-cono", name: "Cono 1 Bola", cost: 0, categories: { name: "Conos" } },
+      },
+    ];
+
+    const movements = [
+      { id: "m1", movement_type: "venta_salida", total_cost: 6000, created_at: "2026-12-06T12:00:00Z", reference_order_item_id: "oi-1" },
+      { id: "m2", movement_type: "venta_salida", total_cost: 5000, created_at: "2026-12-06T12:05:00Z", reference_order_item_id: "oi-2" },
+    ];
+
+    const ranking = computeSalesRanking(orderItems, movements);
+
+    expect(ranking.totalUnitsSold).toBe(4);
+    expect(ranking.products[0].productName).toBe("Cono 1 Bola");
+    expect(ranking.products[0].unitsSold).toBe(3);
+    expect(ranking.products[0].revenue).toBe(18000);
+    expect(ranking.products[0].cost).toBe(6000);
+    expect(ranking.products[0].grossProfit).toBe(12000);
+    expect(ranking.products[0].marginPct).toBeCloseTo(66.67, 1);
+
+    expect(ranking.products[1].productName).toBe("Ensalada de Frutas");
+    expect(ranking.products[1].grossProfit).toBe(11000);
+
+    // Sabores: Fresa elegido 4 veces (3 en Cono + 1 en Ensalada), Chispas 1 vez (+2000)
+    expect(ranking.flavors[0].optionName).toBe("Fresa");
+    expect(ranking.flavors[0].timesSelected).toBe(4);
+    expect(ranking.flavors[0].sharePct).toBe(80);
+    expect(ranking.flavors[1].optionName).toBe("Chispas");
+    expect(ranking.flavors[1].extraRevenue).toBe(2000);
   });
 });

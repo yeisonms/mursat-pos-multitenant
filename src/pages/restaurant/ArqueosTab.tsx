@@ -7,7 +7,6 @@ import {
   CalendarIcon,
   Loader2,
   Printer,
-  Trash2,
   ArrowLeft,
   Smartphone,
   Banknote,
@@ -16,6 +15,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
+import { printCashRegisterSummary } from "@/lib/printableSummary";
 import {
   computeCashRegisterBreakdown,
   computeCashDifference,
@@ -304,6 +304,20 @@ export default function ArqueosTab() {
       }).format(new Date(selectedRegister.opened_at))
     : undefined;
 
+  const handlePrintSelectedRegister = () => {
+    if (!selectedRegister || !selectedBreakdown) return;
+    const ok = printCashRegisterSummary({
+      register: selectedRegister,
+      breakdown: selectedBreakdown,
+      cashierName: selectedRegister.opened_by
+        ? profileMap[selectedRegister.opened_by]
+        : undefined,
+    });
+    if (!ok) {
+      toast.error("Permite ventanas emergentes en el navegador para imprimir el resumen.");
+    }
+  };
+
   return (
     <div className="flex h-full relative">
       <div
@@ -327,7 +341,7 @@ export default function ArqueosTab() {
             </Button>
             <Button
               size="sm"
-              className="bg-amber-500 hover:bg-amber-600 text-white text-xs h-8"
+              className="rounded-xl text-xs h-8"
               onClick={handleOpenDialog}
             >
               Abrir la caja
@@ -337,9 +351,9 @@ export default function ArqueosTab() {
 
         {/* Dialog Nuevo Arqueo */}
         <Dialog open={showOpenDialog} onOpenChange={setShowOpenDialog}>
-          <DialogContent className="sm:max-w-[480px] p-0 overflow-hidden">
-            <DialogHeader className="bg-amber-500 px-4 py-2 text-left">
-              <DialogTitle className="text-sm font-bold uppercase tracking-wide text-white">
+          <DialogContent className="sm:max-w-[480px] p-0 overflow-hidden rounded-2xl">
+            <DialogHeader className="bg-primary px-4 py-2.5 text-left">
+              <DialogTitle className="text-sm font-bold uppercase tracking-wide text-primary-foreground">
                 Nuevo Arqueo de Caja
               </DialogTitle>
               <DialogDescription className="sr-only">
@@ -377,7 +391,7 @@ export default function ArqueosTab() {
                   value={startAmount}
                   onChange={(e) => setStartAmount(e.target.value)}
                   min={0}
-                  className="h-9 sm:h-8 text-xs border-amber-300 focus-visible:ring-amber-400 w-full sm:flex-1"
+                  className="h-9 sm:h-8 text-xs border-primary/40 focus-visible:ring-primary/40 w-full sm:flex-1"
                 />
               </div>
             </div>
@@ -386,13 +400,13 @@ export default function ArqueosTab() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowOpenDialog(false)}
-                className="w-full sm:w-auto order-1 sm:order-none"
+                className="w-full sm:w-auto order-1 sm:order-none rounded-xl"
               >
                 Cancelar
               </Button>
               <Button
                 size="sm"
-                className="bg-amber-500 hover:bg-amber-600 text-white w-full sm:w-auto"
+                className="w-full sm:w-auto rounded-xl"
                 onClick={handleOpenCash}
                 disabled={openCashMutation.isPending}
               >
@@ -690,7 +704,7 @@ export default function ArqueosTab() {
                         "cursor-pointer text-xs border-l-4 transition-colors",
                         isOpen ? "border-l-red-500" : "border-l-green-500",
                         r.id === selectedId
-                          ? "bg-amber-100/80 hover:bg-amber-100/80"
+                          ? "bg-pastel-pink/55 hover:bg-pastel-pink/70"
                           : "hover:bg-muted/40"
                       )}
                     >
@@ -758,43 +772,40 @@ export default function ArqueosTab() {
           selectedId ? "flex" : "hidden md:flex"
         )}
       >
-        <div className="flex items-center justify-between px-4 py-2 bg-amber-500">
+        <div className="flex items-center justify-between px-4 py-2 bg-primary">
           <div className="flex items-center gap-2">
             <button
-              className="md:hidden text-white hover:opacity-80 active:opacity-60 transition-opacity"
+              className="md:hidden text-primary-foreground hover:opacity-80 active:opacity-60 transition-opacity"
               onClick={() => setSelectedId(null)}
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <h2 className="text-sm font-bold uppercase tracking-wide text-white">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-primary-foreground">
               Arqueo de Caja
             </h2>
           </div>
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             {selectedRegister?.status === "open" && (
               <Button
                 size="sm"
                 variant="destructive"
-                className="h-7 text-xs px-2 mr-2"
+                className="h-7 text-xs px-2.5 rounded-lg"
                 onClick={handleOpenCloseDialog}
               >
                 Cerrar Caja
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-white hover:bg-amber-600"
-            >
-              <Printer className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-white hover:bg-amber-600"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+            {selectedRegister && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Imprimir resumen de arqueo"
+                onClick={handlePrintSelectedRegister}
+                className="h-7 w-7 text-primary-foreground hover:bg-white/15"
+              >
+                <Printer className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         </div>
 

@@ -138,7 +138,7 @@ const GUIDE_MODULES: GuideModule[] = [
       "Lleva el control exacto en unidades, gramos o mililitros de toda tu materia prima y empaques, con historial auditado (Kardex) y alertas automáticas de stock bajo.",
     steps: [
       "Crea tus insumos definiendo unidad (und, g, ml), stock mínimo para alertas y costo unitario (puedes usar la calculadora rápida indicando cuánto pagaste por el lote).",
-      "Cuando compres mercancía a un proveedor, haz clic en Movimiento → Compra / Entrada (+), elige 'Por total pagado ($)', ingresa cantidad y valor de la factura.",
+      "Cuando compres mercancía a un proveedor, haz clic en Movimiento → Compra / Entrada (+), elige 'Por total pagado ($)', ingresa cantidad y valor de la factura. Si el cajero sacó ese efectivo de la caja registradora, marca el checkbox 'Pagado en efectivo desde la caja abierta' para descontarlo automáticamente del Arqueo sin duplicarlo en Rentabilidad.",
       "El sistema calcula automáticamente el costo unitario y actualiza el Costo Promedio Ponderado (CPP) combinando tu inventario anterior con la nueva compra.",
       "Si un insumo se daña, derrite o vence, regístralo como Movimiento → Merma / Daño (-) para que el Kardex y la Rentabilidad reflejen esa pérdida.",
       "Revisa la campana de notificaciones arriba o haz clic en la tarjeta 'Alertas de Stock Bajo' para saber qué debes reponer.",
@@ -266,9 +266,9 @@ const GUIDE_MODULES: GuideModule[] = [
       "Permite consultar el historial detallado de todas las ventas por día/semana/mes y cuadrar el dinero al abrir y cerrar cada turno de caja.",
     steps: [
       "Al iniciar el día o turno, ve a Ventas → Arqueos → Abrir Caja e ingresa el dinero base en efectivo con el que arranca la gaveta.",
-      "Durante el turno, todas las ventas cerradas suman automáticamente a 'Total vendido' y los retiros de caja suman a 'Total retirado'.",
-      "En la pestaña 'Ventas' puedes filtrar por fecha, tipo (Mesas, Mostrador, Domicilio), vendedor o método de pago (Efectivo, Transferencia, Crédito).",
-      "Al finalizar el turno, cuenta el dinero real, ve a Arqueos → Cerrar Caja e ingresa el monto contado para ver si la diferencia es $0 o si hubo sobrante/faltante.",
+      "Durante el turno, las ventas en Efectivo y los egresos de caja actualizan el 'Efectivo Esperado en Gaveta', mientras que Transferencias y Crédito se muestran por separado (fuera de gaveta).",
+      "En la pestaña 'Ventas' puedes filtrar por fecha, tipo, vendedor o método de pago, imprimir cualquier comprobante y descargar el reporte con el botón 'Exportar Excel'.",
+      "Al finalizar el turno, cuenta solo los billetes y monedas físicos, ve a Arqueos → Cerrar Caja e ingresa el monto contado para validar si la caja quedó cuadrada ($0), con sobrante o faltante. También puedes imprimir el resumen del arqueo.",
     ],
     tips: [
       "Recuerda que el Arqueo cuadra el flujo de dinero del turno; NO calcula ganancia neta (para eso usa la pestaña Rentabilidad).",
@@ -300,6 +300,7 @@ const GUIDE_MODULES: GuideModule[] = [
       "Gastos pequeños del turno (ej. hielo, aseo pagado desde la gaveta): haz clic en '+ Nuevo gasto' y selecciona la caja abierta en 'Descontar de Caja' para que le cuadre al cajero.",
       "Gastos fijos del mes (Arriendo, Nómina, Luz, Agua, Internet): haz clic en 'Plantilla Gastos Fijos', escribe tus montos mensuales una sola vez y presiona 'Cargar gastos'.",
       "Los gastos de la plantilla se registran automáticamente como 'Independientes' (sin afectar la caja del cajero) y el sistema recuerda cuáles ya cargaste ese mes para no duplicarlos.",
+      "Si te equivocas al digitar un gasto, usa los botones Editar (✏️) o Eliminar (🗑️) en cada fila: el sistema sincroniza automáticamente el efectivo esperado del arqueo vinculado. En 'Cat. de Gastos' también puedes eliminar categorías que no tengan gastos asociados.",
       "Usa el botón 'Ver Rentabilidad (P&G)' para saltar directo al Estado de Resultados del mismo mes.",
     ],
     tips: [
@@ -331,8 +332,8 @@ const GUIDE_MODULES: GuideModule[] = [
       "Entra a Ventas → Rentabilidad (P&G) y selecciona el mes que deseas analizar.",
       "Revisa la cascada contable: (+) Ventas Cerradas → (-) Costo Real de Insumos Vendidos → (-) Mermas → (=) Utilidad Bruta → (-) Gastos Fijos y Operativos → (=) Ganancia Neta Real.",
       "Si aparece el aviso de gastos fijos pendientes, cárgalos en 1 clic para que el resultado incluya Arriendo y Nómina.",
-      "Consulta el recuadro 'Punto de Equilibrio Mensual' para saber exactamente cuánto debes vender al mes para cubrir tus gastos con tu margen real.",
-      "Haz clic en 'Exportar Excel' para descargar el reporte mensual en 3 hojas (Estado de Resultados, Resumen por Categoría y Detalle de Gastos).",
+      "Consulta el recuadro 'Punto de Equilibrio Mensual' y la tabla 'Ranking de Productos y Sabores' (más vendidos, más rentables y sabores favoritos) para tomar decisiones sobre tu carta.",
+      "Haz clic en 'Exportar Excel' para descargar el reporte mensual completo en hasta 5 hojas (Estado de Resultados, Resumen por Categoría, Detalle de Gastos, Top Productos y Top Sabores).",
     ],
     tips: [
       "Mantén encendido el interruptor 'Evitar doble descuento de compras de insumos' para que las compras anotadas en categorías de insumos no se resten dos veces.",
@@ -401,7 +402,7 @@ const GUIDE_FAQS: GuideFaq[] = [
     question:
       "¿Qué hago si el cajero sacó efectivo de la caja registradora para pagarle a un proveedor de insumos?",
     answer:
-      "Haz dos registros complementarios: 1) En Inventario → Movimiento → Compra/Entrada ingresa los gramos o unidades para subir stock y actualizar el Costo Promedio Ponderado. 2) En Gastos → Nuevo gasto registra el retiro bajo la categoría 'Frutas e Insumos' (o 'Empaques') seleccionando la caja abierta. Así le cuadra el efectivo físico al cajero en el Arqueo y, en Rentabilidad (P&G), el sistema excluye automáticamente esa categoría para no restarla doble.",
+      "Al registrar la entrada en Inventario → Movimiento → Compra/Entrada, simplemente marca la casilla 'Pagado en efectivo desde la caja abierta'. El sistema sube el stock con Costo Promedio Ponderado, descuenta ese efectivo del Arqueo del cajero bajo 'Frutas e Insumos' (o 'Empaques y Desechables') y Rentabilidad (P&G) lo excluye automáticamente para no restarlo dos veces.",
     keywords: ["proveedor", "caja", "efectivo", "arqueo", "insumos", "retiro"],
   },
   {
