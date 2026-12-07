@@ -69,15 +69,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Sesión inválida o expirada." }, 401);
     }
 
-    // Cliente administrador (Service Role) para validar rol y crear usuarios en Auth
+    // Cliente administrador (Service Role) para validar rol/tenant y crear usuarios en Auth
     const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
       auth: { persistSession: false },
     });
 
-    // 2. Verificar que quien invoca sea admin o subadmin activo
+    // 2. Verificar que quien invoca sea admin, subadmin o superadmin activo con tenant asignado
     const { data: callerProfile, error: profileErr } = await adminClient
       .from("profiles")
-      .select("role, is_active")
+      .select("role, is_active, tenant_id, is_superadmin")
       .eq("id", caller.id)
       .maybeSingle();
 
@@ -85,7 +85,8 @@ Deno.serve(async (req: Request) => {
       profileErr ||
       !callerProfile ||
       !callerProfile.is_active ||
-      !["admin", "subadmin"].includes(callerProfile.role)
+      (!callerProfile.is_superadmin &&
+        !["admin", "subadmin"].includes(callerProfile.role))
     ) {
       return jsonResponse(
         { error: "Solo administradores o subadministradores pueden crear usuarios." },
@@ -93,10 +94,24 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 3. Leer y validar datos enviados desde UserFormDialog / useTeam.ts
+    // 3. Leer y validar datos enviados desde UserFormDialog / Onboarding
     const payload = await req.json().catch(() => null);
     if (!payload) {
       return jsonResponse({ error: "Cuerpo JSON inválido." }, 400);
+    }
+
+    // Un superadmin puede indicar un tenant_id destino explícito (ej. al dar de alta el admin de un nuevo cliente);
+    // cualquier otro usuario hereda estrictamente su propio callerProfile.tenant_id.
+    const targetTenantId =
+      callerProfile.is_superadmin && payload.tenant_id
+        ? String(payload.tenant_id).trim()
+        : callerProfile.tenant_id;
+
+    if (!targetTenantId) {
+      return jsonResponse(
+        { error: "No hay un negocio (tenant_id) activo asociado para crear este usuario." },
+        400
+      );
     }
 
     const email = String(payload.email ?? "").trim().toLowerCase();
@@ -118,23 +133,27 @@ Deno.serve(async (req: Request) => {
     if (!VALID_ROLES.includes(role as (typeof VALID_ROLES)[number])) {
       return jsonResponse({ error: `Rol inválido: ${role}` }, 400);
     }
-    if (callerProfile.role === "subadmin" && role === "admin") {
+    if (!callerProfile.is_superadmin && callerProfile.role === "subadmin" && role === "admin") {
       return jsonResponse(
         { error: "Un subadministrador no puede crear usuarios administradores." },
         403
       );
     }
 
-    // 4. Crear usuario en Supabase Auth con correo confirmado de inmediato
+    // 4. Crear usuario en Supabase Auth con correo confirmado y tenant_id sellado en app_metadata
     const { data: created, error: createErr } =
       await adminClient.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
+        app_metadata: {
+          tenant_id: targetTenantId,
+        },
         user_metadata: {
           full_name: full_name || email.split("@")[0],
           role,
           is_active,
+          tenant_id: targetTenantId,
         },
       });
 
@@ -145,10 +164,11 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 5. Asegurar consistencia inmediata del perfil en public.profiles
+    // 5. Asegurar consistencia inmediata del perfil en public.profiles con su tenant_id
     const { error: upsertErr } = await adminClient.from("profiles").upsert(
       {
         id: created.user.id,
+        tenant_id: targetTenantId,
         email,
         full_name: full_name || email.split("@")[0],
         role,
@@ -172,6 +192,7 @@ Deno.serve(async (req: Request) => {
       ok: true,
       user: {
         id: created.user.id,
+        tenant_id: targetTenantId,
         email: created.user.email,
         full_name: full_name || email.split("@")[0],
         role,

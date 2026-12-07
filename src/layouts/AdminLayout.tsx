@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
@@ -14,12 +14,15 @@ import {
   IceCreamCone,
   Package,
   BookOpen,
+  Building2,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
 import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
+import type { TenantModuleKey } from "@/types/database";
 
 interface NavSection {
   title: string;
@@ -27,154 +30,214 @@ interface NavSection {
   icon: typeof UtensilsCrossed;
   match: string[];
   allowedRoles?: readonly string[];
+  requiredModule?: TenantModuleKey;
+  superadminOnly?: boolean;
 }
 
 interface SubTabItem {
   title: string;
   url: string;
   allowedRoles?: readonly string[];
+  requiredModule?: TenantModuleKey;
 }
 
 const allMainSections: NavSection[] = [
-  { title: "Productos", url: "/admin/products", icon: UtensilsCrossed, match: ["/admin/products", "/admin/categories", "/admin/modifiers"], allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
-  { title: "Inventario", url: "/admin/insumos", icon: Package, match: ["/admin/insumos", "/admin/recetas"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-  { title: "Ventas", url: "/admin/sales", icon: DollarSign, match: ["/admin/sales"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-  { title: "Gastos", url: "/admin/gastos", icon: TrendingDown, match: ["/admin/gastos"], allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-  { title: "Órdenes", url: "/restaurant/counter", icon: ShoppingCart, match: ["/restaurant"] },
-  { title: "Tienda Online", url: "/admin/online-store", icon: Store, match: ["/admin/online-store"], allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
-  { title: "Configuración", url: "/admin/tables", icon: Settings, match: ["/admin/tables", "/admin/settings", "/admin/team", "/admin/printers", "/admin/payment-methods", "/admin/permissions"], allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY },
+  {
+    title: "Productos",
+    url: "/admin/products",
+    icon: Package,
+    match: ["/admin/products", "/admin/categories", "/admin/modifiers"],
+    allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE,
+  },
+  {
+    title: "Insumos",
+    url: "/admin/insumos",
+    icon: UtensilsCrossed,
+    match: ["/admin/insumos", "/admin/recetas"],
+    allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
+    requiredModule: "usa_recetas_insumos",
+  },
+  {
+    title: "Ventas",
+    url: "/admin/sales",
+    icon: DollarSign,
+    match: ["/admin/sales"],
+    allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
+  },
+  {
+    title: "Gastos",
+    url: "/admin/gastos",
+    icon: TrendingDown,
+    match: ["/admin/gastos"],
+    allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
+    requiredModule: "usa_finanzas_gastos",
+  },
+  {
+    title: "POS / Caja",
+    url: "/restaurant/counter",
+    icon: ShoppingCart,
+    match: ["/restaurant"],
+  },
+  {
+    title: "Tienda Online",
+    url: "/admin/online-store",
+    icon: Store,
+    match: ["/admin/online-store"],
+    allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE,
+    requiredModule: "usa_pedidos_web",
+  },
+  {
+    title: "Configuración",
+    url: "/admin/settings",
+    icon: Settings,
+    match: [
+      "/admin/tables",
+      "/admin/settings",
+      "/admin/team",
+      "/admin/printers",
+      "/admin/payment-methods",
+      "/admin/permissions",
+    ],
+    allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY,
+  },
+  {
+    title: "Negocios",
+    url: "/admin/tenants",
+    icon: Building2,
+    match: ["/admin/tenants"],
+    superadminOnly: true,
+  },
+];
+
+const settingsSubTabs: SubTabItem[] = [
+  { title: "General y Módulos", url: "/admin/settings" },
+  { title: "Salas y Mesas", url: "/admin/tables", requiredModule: "usa_mesas" },
+  { title: "M. Pago", url: "/admin/payment-methods" },
+  { title: "Equipo", url: "/admin/team" },
+  { title: "Permisos", url: "/admin/permissions" },
+  { title: "Impresoras", url: "/admin/printers" },
 ];
 
 const subTabs: Record<string, SubTabItem[]> = {
   "/admin/products": [
-    { title: "Productos", url: "/admin/products" },
-    { title: "Cat. de Productos", url: "/admin/categories" },
+    { title: "Productos y Stock", url: "/admin/products" },
+    { title: "Categorías", url: "/admin/categories" },
     { title: "Modificadores", url: "/admin/modifiers" },
   ],
   "/admin/categories": [
-    { title: "Productos", url: "/admin/products" },
-    { title: "Cat. de Productos", url: "/admin/categories" },
+    { title: "Productos y Stock", url: "/admin/products" },
+    { title: "Categorías", url: "/admin/categories" },
     { title: "Modificadores", url: "/admin/modifiers" },
   ],
   "/admin/modifiers": [
-    { title: "Productos", url: "/admin/products" },
-    { title: "Cat. de Productos", url: "/admin/categories" },
+    { title: "Productos y Stock", url: "/admin/products" },
+    { title: "Categorías", url: "/admin/categories" },
     { title: "Modificadores", url: "/admin/modifiers" },
   ],
   "/admin/insumos": [
-    { title: "Insumos y Kardex", url: "/admin/insumos" },
-    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+    { title: "Insumos y Kardex", url: "/admin/insumos", requiredModule: "usa_recetas_insumos" },
+    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE, requiredModule: "usa_recetas_insumos" },
   ],
   "/admin/recetas": [
-    { title: "Insumos y Kardex", url: "/admin/insumos" },
-    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+    { title: "Insumos y Kardex", url: "/admin/insumos", requiredModule: "usa_recetas_insumos" },
+    { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE, requiredModule: "usa_recetas_insumos" },
   ],
-  "/admin/orders": [
-    { title: "Pedidos", url: "/admin/orders" },
-  ],
-  "/admin/sales": [
-    { title: "Ventas", url: "/admin/sales" },
-  ],
-  "/admin/gastos": [
-    { title: "Gastos", url: "/admin/gastos" },
-  ],
-  "/admin/online-store": [
-    { title: "Configuración", url: "/admin/online-store" },
-  ],
-  "/admin/settings": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/tables": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/team": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/printers": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/payment-methods": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/permissions": [
-    { title: "General", url: "/admin/settings" },
-    { title: "Salas y Mesas", url: "/admin/tables" },
-    { title: "M. Pago", url: "/admin/payment-methods" },
-    { title: "Equipo", url: "/admin/team" },
-    { title: "Permisos", url: "/admin/permissions" },
-    { title: "Impresoras", url: "/admin/printers" },
-  ],
-  "/admin/guia": [
-    { title: "Guía de Utilización", url: "/admin/guia" },
-  ],
+  "/admin/sales": [{ title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" }],
+  "/admin/gastos": [{ title: "Gastos Operativos", url: "/admin/gastos" }],
+  "/admin/online-store": [{ title: "Tienda Online y QR", url: "/admin/online-store" }],
+  "/admin/settings": settingsSubTabs,
+  "/admin/tables": settingsSubTabs,
+  "/admin/team": settingsSubTabs,
+  "/admin/printers": settingsSubTabs,
+  "/admin/payment-methods": settingsSubTabs,
+  "/admin/permissions": settingsSubTabs,
+  "/admin/tenants": [{ title: "Clientes / Negocios Multi-Tenant", url: "/admin/tenants" }],
+  "/admin/guia": [{ title: "Guía de Utilización", url: "/admin/guia" }],
 };
-
-const mobileNavItems = [
-  { title: "Mostrador", url: "/restaurant/counter", icon: ShoppingCart, emoji: "🛍️" },
-  { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️" },
-  { title: "Domicilios", url: "/restaurant/delivery", icon: UtensilsCrossed, emoji: "🛵" },
-  { title: "Inventario", url: "/admin/insumos", icon: Package, emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-  { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
-  { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
-];
 
 export default function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, signOut, role } = useAuth();
+  const { user, signOut, role, tenant, tenantId, isSuperadmin, hasModule } = useAuth();
   const isMobile = useIsMobile();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const currentPath = location.pathname;
 
-  const visibleSections = useMemo(() =>
-    allMainSections.filter(s => !s.allowedRoles || (role && s.allowedRoles.includes(role))),
-    [role]
+  const brandName = tenant?.name || "Mursat POS";
+  const BrandIcon =
+    tenant?.business_type === "heladeria"
+      ? IceCreamCone
+      : tenant?.business_type === "retail"
+      ? Store
+      : tenant?.business_type === "mixto"
+      ? Sparkles
+      : UtensilsCrossed;
+
+  useEffect(() => {
+    document.title = tenant?.name ? `${tenant.name} — Mursat POS` : "Mursat POS";
+  }, [tenant?.name]);
+
+  const canSeeSuperadmin = isSuperadmin || (role === "admin" && !tenantId);
+
+  const visibleSections = useMemo(
+    () =>
+      allMainSections.filter((s) => {
+        if (s.superadminOnly) return canSeeSuperadmin;
+        if (s.requiredModule && !hasModule(s.requiredModule)) return false;
+        if (!isSuperadmin && s.allowedRoles && (!role || !s.allowedRoles.includes(role))) {
+          return false;
+        }
+        return true;
+      }),
+    [role, isSuperadmin, canSeeSuperadmin, hasModule]
   );
 
-  const visibleMobileItems = useMemo(() =>
-    mobileNavItems.filter(item => !item.allowedRoles || (role && item.allowedRoles.includes(role))),
-    [role]
-  );
+  const mobileNavItems = useMemo(() => {
+    const items: {
+      title: string;
+      url: string;
+      emoji: string;
+      allowedRoles?: readonly string[];
+      requiredModule?: TenantModuleKey;
+      superadminOnly?: boolean;
+    }[] = [
+      { title: "Mostrador / Caja", url: "/restaurant/counter", emoji: "🛍️" },
+      { title: "Mesas", url: "/restaurant/tables", emoji: "🍽️", requiredModule: "usa_mesas" },
+      { title: "Domicilios", url: "/restaurant/delivery", emoji: "🛵", requiredModule: "usa_domicilios" },
+      { title: "Productos", url: "/admin/products", emoji: "🏷️", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
+      { title: "Insumos", url: "/admin/insumos", emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_recetas_insumos" },
+      { title: "Ventas", url: "/admin/sales", emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+      { title: "Negocios", url: "/admin/tenants", emoji: "🏢", superadminOnly: true },
+      { title: "Guía de Uso", url: "/admin/guia", emoji: "📖" },
+    ];
+
+    return items.filter((item) => {
+      if (item.superadminOnly) return canSeeSuperadmin;
+      if (item.requiredModule && !hasModule(item.requiredModule)) return false;
+      if (!isSuperadmin && item.allowedRoles && (!role || !item.allowedRoles.includes(role))) {
+        return false;
+      }
+      return true;
+    });
+  }, [role, isSuperadmin, canSeeSuperadmin, hasModule]);
 
   const handleLogout = async () => {
     await signOut();
     navigate("/auth", { replace: true });
   };
-  const currentTabs = (subTabs[currentPath] || []).filter((tab) =>
-    hasAllowedRole(role, tab.allowedRoles)
-  );
 
-  const currentSection = allMainSections.find(s => s.match.some(m => currentPath.startsWith(m)));
+  const currentTabs = (subTabs[currentPath] || []).filter((tab) => {
+    if (tab.requiredModule && !hasModule(tab.requiredModule)) return false;
+    return isSuperadmin || hasAllowedRole(role, tab.allowedRoles);
+  });
+
+  const currentSection = allMainSections.find((s) =>
+    s.match.some((m) => currentPath.startsWith(m))
+  );
   const pageTitle = currentPath.startsWith("/admin/guia")
     ? "Guía de Utilización"
     : currentSection?.title ?? "Admin";
 
-  // Mobile layout: clean header + drawer only
   if (isMobile) {
     return (
       <div className="min-h-screen flex flex-col w-full bg-background">
@@ -189,26 +252,40 @@ export default function AdminLayout() {
               <SheetContent side="left" className="w-72 p-0 flex flex-col">
                 <div className="px-5 py-5 border-b border-border bg-pastel-pink/35">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
-                      <IceCreamCone className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <p className="font-headline text-base font-bold text-primary leading-tight">Las Delicias de Tueta</p>
+                    {tenant?.logo_url ? (
+                      <img
+                        src={tenant.logo_url}
+                        alt={brandName}
+                        className="w-8 h-8 rounded-xl object-cover border border-border bg-white"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
+                        <BrandIcon className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-headline text-base font-bold text-primary leading-tight truncate">
+                        {brandName}
+                      </p>
                       <p className="text-xs text-muted-foreground">Panel de gestión</p>
                     </div>
                   </div>
                 </div>
                 <nav className="flex-1 py-2 overflow-y-auto">
-                  {visibleMobileItems.map((item) => {
+                  {mobileNavItems.map((item) => {
                     const isActive = location.pathname.startsWith(item.url);
                     return (
                       <button
                         key={item.url}
-                        onClick={() => { navigate(item.url); setDrawerOpen(false); }}
-                        className={`w-full flex items-center gap-3 px-5 py-3.5 text-left text-base transition-colors ${isActive
-                          ? "bg-primary text-primary-foreground font-semibold rounded-lg mx-2 w-auto"
-                          : "text-foreground hover:bg-muted"
-                          }`}
+                        onClick={() => {
+                          navigate(item.url);
+                          setDrawerOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-3 px-5 py-3.5 text-left text-base transition-colors ${
+                          isActive
+                            ? "bg-primary text-primary-foreground font-semibold rounded-lg mx-2 w-auto"
+                            : "text-foreground hover:bg-muted"
+                        }`}
                       >
                         <span className="text-lg">{item.emoji}</span>
                         {item.title}
@@ -217,7 +294,7 @@ export default function AdminLayout() {
                   })}
                 </nav>
                 <div className="border-t border-border px-5 py-4">
-                  <div className="text-sm font-medium">{user?.email ?? ""}</div>
+                  <div className="text-sm font-medium truncate">{user?.email ?? ""}</div>
                   <button
                     onClick={handleLogout}
                     className="flex items-center gap-2 text-sm text-muted-foreground mt-2 hover:text-destructive"
@@ -228,7 +305,7 @@ export default function AdminLayout() {
                 </div>
               </SheetContent>
             </Sheet>
-            <h1 className="text-lg font-bold">{pageTitle}</h1>
+            <h1 className="text-lg font-bold truncate">{pageTitle}</h1>
           </div>
           <DeliveryNotificationsBell variant="dark" />
         </header>
@@ -239,42 +316,49 @@ export default function AdminLayout() {
     );
   }
 
-  // Desktop layout
   return (
     <div className="min-h-screen flex flex-col w-full bg-background">
-      {/* Top Icon Bar */}
       <header className="bg-card/90 backdrop-blur-xl border-b border-border/70 shadow-premium-soft sticky top-0 z-40">
         <div className="flex items-center h-16 px-6 gap-4 justify-between">
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-pastel-pink flex items-center justify-center text-primary shadow-sm">
-                <IceCreamCone className="h-5 w-5" />
-              </div>
-              <span className="font-headline text-xl font-bold text-primary tracking-tight">
-                Las Delicias de Tueta
+          <div className="flex items-center gap-5 min-w-0">
+            <div className="flex items-center gap-2.5 shrink-0">
+              {tenant?.logo_url ? (
+                <img
+                  src={tenant.logo_url}
+                  alt={brandName}
+                  className="w-9 h-9 rounded-xl object-cover border border-border bg-white shadow-sm"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-xl bg-pastel-pink flex items-center justify-center text-primary shadow-sm">
+                  <BrandIcon className="h-5 w-5" />
+                </div>
+              )}
+              <span className="font-headline text-xl font-bold text-primary tracking-tight max-w-[200px] truncate">
+                {brandName}
               </span>
             </div>
-            <nav className="flex items-center gap-1">
+            <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar">
               {visibleSections.map((section) => {
                 const isActive = section.match.some((m) => currentPath.startsWith(m));
                 return (
                   <NavLink
                     key={section.url}
                     to={section.url}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-full transition-all font-medium text-sm ${isActive
-                      ? "text-primary bg-pastel-pink/75 font-semibold shadow-sm"
-                      : "text-muted-foreground hover:text-primary hover:bg-secondary/80"
-                      }`}
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-full transition-all font-medium text-sm whitespace-nowrap ${
+                      isActive
+                        ? "text-primary bg-pastel-pink/75 font-semibold shadow-sm"
+                        : "text-muted-foreground hover:text-primary hover:bg-secondary/80"
+                    }`}
                     activeClassName=""
                   >
-                    <section.icon className={`h-4 w-4 ${isActive ? 'text-primary' : ''}`} />
+                    <section.icon className={`h-4 w-4 ${isActive ? "text-primary" : ""}`} />
                     <span>{section.title}</span>
                   </NavLink>
                 );
               })}
             </nav>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <NavLink
               to="/admin/guia"
               title="Guía de Utilización del Sistema"
@@ -296,26 +380,26 @@ export default function AdminLayout() {
               className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl h-10 px-4"
             >
               <LogOut className="h-4 w-4 mr-2" />
-              <span className="text-sm font-medium">Cerrar Sesión</span>
+              <span className="text-sm font-medium">Salir</span>
             </Button>
           </div>
         </div>
       </header>
 
-      {/* Sub-tabs Bar */}
       {currentTabs.length > 0 && (
         <div className="bg-background/80 backdrop-blur-md border-b border-border/50 sticky top-16 z-30">
-          <div className="flex items-center h-12 px-6 gap-2">
+          <div className="flex items-center h-12 px-6 gap-2 overflow-x-auto no-scrollbar">
             {currentTabs.map((tab) => {
               const isActive = currentPath === tab.url;
               return (
                 <NavLink
                   key={tab.url}
                   to={tab.url}
-                  className={`px-4 h-full flex items-center text-sm font-medium transition-all relative ${isActive
-                    ? "text-primary"
-                    : "text-muted-foreground hover:text-foreground"
-                    }`}
+                  className={`px-4 h-full flex items-center text-sm font-medium transition-all relative whitespace-nowrap ${
+                    isActive
+                      ? "text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                   activeClassName=""
                 >
                   {tab.title}
@@ -329,7 +413,6 @@ export default function AdminLayout() {
         </div>
       )}
 
-      {/* Main Content */}
       <main className="flex-1 overflow-auto p-6">
         <Outlet />
       </main>

@@ -1,33 +1,46 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { executePrintJob, type PrintComandaOptions } from "@/lib/printService";
 import { toast } from "sonner";
 
 export const PRINT_MODE_KEY = "tueta_print_mode";
 
+export function getPrintModeKey(tenantId?: string | null): string {
+  return tenantId ? `mursat_print_mode_${tenantId}` : PRINT_MODE_KEY;
+}
+
 /**
- * PrintListener — Background daemon that picks up print jobs from Supabase Realtime.
- *
- * IMPORTANT: This component is only active if the user has explicitly enabled
- * "Print Mode" on this device (stored in localStorage as tueta_print_mode=enabled).
- *
- * This prevents multiple open tabs or remote devices from competing to claim
- * the same print job, which was causing silent failures.
+ * PrintListener — Demonio en segundo plano aislado por tenant_id que procesa
+ * trabajos de impresión térmica desde Supabase Realtime.
  */
 export default function PrintListener() {
-  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const { user, tenantId } = useAuth();
+  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+    navigator.userAgent
+  );
+  const storageKey = getPrintModeKey(tenantId);
+
   const [isPrintModeEnabled, setIsPrintModeEnabled] = useState(
-    () => localStorage.getItem(PRINT_MODE_KEY) === "enabled"
+    () =>
+      localStorage.getItem(storageKey) === "enabled" ||
+      (!tenantId && localStorage.getItem(PRINT_MODE_KEY) === "enabled")
   );
 
-  // Listen for localStorage changes from other components (e.g. PrintersPage toggle)
+  // Re-evaluar clave al cambiar el tenant activo
+  useEffect(() => {
+    setIsPrintModeEnabled(
+      localStorage.getItem(storageKey) === "enabled" ||
+        (!tenantId && localStorage.getItem(PRINT_MODE_KEY) === "enabled")
+    );
+  }, [storageKey, tenantId]);
+
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === PRINT_MODE_KEY) {
+      if (e.key === storageKey || e.key === PRINT_MODE_KEY) {
         setIsPrintModeEnabled(e.newValue === "enabled");
       }
     };
-    // Also listen for same-tab changes via a custom event
     const handleCustom = (e: Event) => {
       const newValue = (e as CustomEvent<string>).detail;
       setIsPrintModeEnabled(newValue === "enabled");
@@ -38,66 +51,63 @@ export default function PrintListener() {
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("tueta_print_mode_changed", handleCustom);
     };
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
-    // Only desktop + explicitly enabled sessions act as a print server
-    if (isMobile || !isPrintModeEnabled) {
-      if (!isMobile && !isPrintModeEnabled) {
-        console.log("🖨️ Modo Impresión desactivado en este dispositivo. Actívalo en Ajustes → Impresoras.");
-      }
+    if (!user || isMobile || !isPrintModeEnabled) {
       return;
     }
 
-    console.log("📡 Modo Impresión ACTIVO — escuchando trabajos de Supabase...");
-
-    // Tiempo máximo de antigüedad de un ticket para ser impreso automáticamente (5 minutos).
-    // Evita imprimir tickets viejos acumulados de días o meses anteriores.
     const MAX_JOB_AGE_MS = 5 * 60 * 1000;
 
-    // Al iniciar el modo impresión, depura inmediatamente todos los tickets viejos que hayan quedado pendientes
-    // en la base de datos para no saturar la impresora con cientos de órdenes del pasado.
     const purgeOldJobs = async () => {
       try {
         const cutoffIso = new Date(Date.now() - MAX_JOB_AGE_MS).toISOString();
-        const { error } = await supabase
+        let query = supabase
           .from("print_jobs")
           .update({ status: "expired" })
           .eq("status", "pending")
           .lt("created_at", cutoffIso);
 
-        if (error) {
-          console.error("Error al purgar cola antigua de impresión:", error);
-        } else {
-          console.log("🧹 Cola antigua de impresión depurada (tickets viejos marcados como expired).");
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
         }
+
+        await query;
       } catch (err) {
         console.error("Error en purgeOldJobs:", err);
       }
     };
     purgeOldJobs();
 
+    const realtimeFilter = tenantId ? `tenant_id=eq.${tenantId}` : undefined;
+
     const channel = supabase
-      .channel("print-jobs-listener")
+      .channel(`print-jobs-listener-${tenantId || "default"}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "print_jobs",
+          ...(realtimeFilter ? { filter: realtimeFilter } : {}),
         },
         async (payload) => {
-          // Si el trabajo recibido tiene más de 5 minutos de creado, lo descartamos
-          const jobTime = payload.new.created_at ? new Date(payload.new.created_at).getTime() : Date.now();
-          if (Date.now() - jobTime > MAX_JOB_AGE_MS) {
-            console.log("⏳ Ignorando y expirando trabajo antiguo recibido por Realtime:", payload.new.id);
-            await supabase.from("print_jobs").update({ status: "expired" }).eq("id", payload.new.id);
+          if (tenantId && payload.new.tenant_id && payload.new.tenant_id !== tenantId) {
             return;
           }
 
-          console.log("🚨 ¡TRABAJO DE IMPRESIÓN DETECTADO!", payload.new);
+          const jobTime = payload.new.created_at
+            ? new Date(payload.new.created_at).getTime()
+            : Date.now();
+          if (Date.now() - jobTime > MAX_JOB_AGE_MS) {
+            await supabase
+              .from("print_jobs")
+              .update({ status: "expired" })
+              .eq("id", payload.new.id);
+            return;
+          }
 
-          // 2. Reclamar el trabajo atómicamente para evitar impresiones duplicadas
           const { data: claimData, error: claimError } = await supabase
             .from("print_jobs")
             .update({ status: "printed" })
@@ -107,18 +117,14 @@ export default function PrintListener() {
             .maybeSingle();
 
           if (claimError || !claimData) {
-            console.log("⚠️ Trabajo ya procesado por otra pestaña o dispositivo ignorando.");
-            return; // Alguien más ya lo imprimió
+            return;
           }
 
           try {
             const printOptions = payload.new.payload as PrintComandaOptions;
-            
-            // 3. Ejecutar la impresión física local
             await executePrintJob(printOptions);
-            
           } catch (error) {
-            console.error("Error procesando trabajo de impresión en segundo plano:", error);
+            console.error("Error procesando trabajo de impresión:", error);
             toast.error("Fallo de Impresión", {
               description: "No se pudo enviar el ticket a la impresora física.",
             });
@@ -127,21 +133,17 @@ export default function PrintListener() {
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          console.log("📡 [PrintListener] Suscrito a trabajos de impresión remotos.");
           toast.success("Modo Impresión Activo", {
-            description: "Este equipo imprimirá las comandas de cocina.",
+            description: "Este equipo imprimirá los tickets de tu negocio.",
             duration: 3000,
           });
-        } else if (status === "CHANNEL_ERROR") {
-          console.error("❌ [PrintListener] Error en canal de Supabase Realtime.");
         }
       });
 
-    // Polling fallback: solo procesa tickets creados en los últimos 5 minutos
     const pollPendingJobs = async () => {
       try {
         const cutoffIso = new Date(Date.now() - MAX_JOB_AGE_MS).toISOString();
-        const { data: pendingJobs, error: fetchErr } = await supabase
+        let query = supabase
           .from("print_jobs")
           .select("*")
           .eq("status", "pending")
@@ -149,6 +151,11 @@ export default function PrintListener() {
           .order("created_at", { ascending: true })
           .limit(5);
 
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
+        }
+
+        const { data: pendingJobs, error: fetchErr } = await query;
         if (fetchErr || !pendingJobs || pendingJobs.length === 0) return;
 
         for (const job of pendingJobs) {
@@ -162,15 +169,14 @@ export default function PrintListener() {
 
           if (claimError || !claimData) continue;
 
-          console.log("🚨 [PrintListener:Poll] Procesando trabajo reciente recuperado:", job.id);
           try {
             await executePrintJob(job.payload as PrintComandaOptions);
           } catch (err) {
-            console.error("❌ Error procesando trabajo pendiente:", err);
+            console.error("Error procesando trabajo pendiente:", err);
           }
         }
-      } catch (e) {
-        // Silent catch for background poll
+      } catch {
+        // Silencioso en segundo plano
       }
     };
 
@@ -181,53 +187,54 @@ export default function PrintListener() {
       clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
-  }, [isMobile, isPrintModeEnabled]);
+  }, [user, tenantId, isMobile, isPrintModeEnabled]);
 
-  // NUEVO LISTENER PARALELO: Escucha exclusivamente la tabla "cola_impresion"
+  // Listener paralelo aislado por tenant_id para reimpresiones manuales (cola_impresion)
   useEffect(() => {
-    if (isMobile || !isPrintModeEnabled) return;
+    if (!user || isMobile || !isPrintModeEnabled) return;
+
+    const realtimeFilter = tenantId ? `tenant_id=eq.${tenantId}` : undefined;
 
     const colaChannel = supabase
-      .channel("cola-impresion-listener")
+      .channel(`cola-impresion-listener-${tenantId || "default"}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "cola_impresion",
+          ...(realtimeFilter ? { filter: realtimeFilter } : {}),
         },
         async (payload) => {
-          console.log("🚨 REIMPRESIÓN MANUAL DETECTADA!", payload.new);
+          if (tenantId && payload.new.tenant_id && payload.new.tenant_id !== tenantId) {
+            return;
+          }
+
           try {
             const orderId = payload.new.pedido_id;
-            
             const { data: order, error: orderErr } = await supabase
               .from("orders")
               .select("*")
               .eq("id", orderId)
               .single();
 
-            if (orderErr || !order) {
-              console.error("❌ Elemento order no encontrado:", orderErr);
-              return;
-            }
+            if (orderErr || !order) return;
 
             const { data: itemsData, error: itemsErr } = await supabase
               .from("order_items")
-              .select(`
+              .select(
+                `
                 *,
                 products (
                   name,
                   category_id
                 )
-              `)
+              `
+              )
               .eq("order_id", orderId)
               .eq("status", "activo");
 
-            if (itemsErr || !itemsData || itemsData.length === 0) {
-              console.warn("⚠️ Sin items para reimprimir");
-              return;
-            }
+            if (itemsErr || !itemsData || itemsData.length === 0) return;
 
             let waiterName: string | undefined;
             if (order.waiter_id) {
@@ -239,11 +246,15 @@ export default function PrintListener() {
               waiterName = profile?.full_name || undefined;
             }
 
-            const typeLabel = order.type === "domicilio" ? "DOMICILIO" : order.type === "recoger" ? "RECOGER" : "MESA";
+            const typeLabel =
+              order.type === "domicilio"
+                ? "DOMICILIO"
+                : order.type === "recoger"
+                ? "MOSTRADOR"
+                : "MESA";
             const orderLabel = `${typeLabel} #${order.order_number}`;
 
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const printItems: any[] = itemsData.map((row: any) => ({
+            const printItems = itemsData.map((row: any) => ({
               product_id: row.product_id,
               product_name: row.products?.name || "Producto",
               quantity: row.quantity,
@@ -252,7 +263,6 @@ export default function PrintListener() {
               modifiers: row.modifiers || [],
             }));
 
-            // Llamada directa a la función de red local
             await executePrintJob({
               items: printItems,
               orderLabel,
@@ -264,25 +274,20 @@ export default function PrintListener() {
               generalNotes: order.general_notes,
               totalAmount: order.total_amount,
             });
-            console.log("✅ Reimpresión manual enviada a servidor local");
           } catch (err) {
             console.error("Error en reimpresión paralela:", err);
             toast.error("Error de Reimpresión", {
-              description: "Fallo al enviar a las impresoras de cocina.",
+              description: "Fallo al enviar a las impresoras configuradas.",
             });
           }
         }
       )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          console.log("📡 [PrintListener] Suscrito a cola_impresion (reimpresiones manuales).");
-        }
-      });
+      .subscribe();
 
     return () => {
       supabase.removeChannel(colaChannel);
     };
-  }, [isMobile, isPrintModeEnabled]);
+  }, [user, tenantId, isMobile, isPrintModeEnabled]);
 
   return null;
 }

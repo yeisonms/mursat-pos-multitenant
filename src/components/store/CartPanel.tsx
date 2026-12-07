@@ -6,20 +6,32 @@ import { Trash2 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 
 function formatPrice(n: number) {
-  return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+  }).format(n);
 }
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  slug?: string;
+  deliveryFeeAmount?: number;
 }
 
-export default function CartPanel({ open, onClose }: Props) {
+export default function CartPanel({
+  open,
+  onClose,
+  slug,
+  deliveryFeeAmount = 0,
+}: Props) {
   const { items, removeItem, subtotal, deliveryMethod } = useCart();
   const navigate = useNavigate();
 
-  const deliveryFee = deliveryMethod === "delivery" ? 1000 : 0;
+  const deliveryFee = deliveryMethod === "delivery" ? Number(deliveryFeeAmount || 0) : 0;
   const total = subtotal + deliveryFee;
+  const checkoutUrl = slug ? `/t/${slug}/checkout` : "/menu/checkout";
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
@@ -30,7 +42,9 @@ export default function CartPanel({ open, onClose }: Props) {
 
         <div className="flex-1 overflow-y-auto px-5 space-y-4">
           {items.length === 0 ? (
-            <p className="text-muted-foreground text-sm py-8 text-center">Tu carrito está vacío.</p>
+            <p className="text-muted-foreground text-sm py-8 text-center">
+              Tu carrito está vacío.
+            </p>
           ) : (
             items.map((item) => (
               <div key={item.id} className="space-y-1">
@@ -39,15 +53,25 @@ export default function CartPanel({ open, onClose }: Props) {
                     <p className="font-semibold text-sm">{item.product_name}</p>
                     {item.modifiers.length > 0 && (
                       <p className="text-xs text-muted-foreground">
-                        {item.modifiers.map((m) => `(x${item.quantity}) ${m.option_name}`).join(", ")}
+                        {item.modifiers
+                          .map((m) => `(x${item.quantity}) ${m.option_name}`)
+                          .join(", ")}
                       </p>
                     )}
-                    {item.notes && <p className="text-xs text-muted-foreground italic">"{item.notes}"</p>}
+                    {item.notes && (
+                      <p className="text-xs text-muted-foreground italic">"{item.notes}"</p>
+                    )}
                     <p className="text-sm font-bold text-primary">
-                      (x{item.quantity}) {formatPrice((item.unit_price + item.extras_total) * item.quantity)}
+                      (x{item.quantity}){" "}
+                      {formatPrice((item.unit_price + item.extras_total) * item.quantity)}
                     </p>
                   </div>
-                  <Button variant="ghost" size="icon" className="shrink-0" onClick={() => removeItem(item.id)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    onClick={() => removeItem(item.id)}
+                  >
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>
@@ -79,7 +103,7 @@ export default function CartPanel({ open, onClose }: Props) {
               size="lg"
               onClick={() => {
                 onClose();
-                navigate("/menu/checkout");
+                navigate(checkoutUrl);
               }}
             >
               Continuar

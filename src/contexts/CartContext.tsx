@@ -3,20 +3,24 @@ import { generateUUID } from "@/lib/utils";
 import type { SelectedModifier } from "@/types/database";
 
 export interface CartItem {
-  id: string; // unique cart item id
+  id: string;
   product_id: string;
   product_name: string;
   image_url: string | null;
   quantity: number;
-  unit_price: number; // base price
-  extras_total: number; // sum of modifier extras
+  unit_price: number;
+  extras_total: number;
   notes: string;
   modifiers: SelectedModifier[];
 }
 
-export type ScheduleOption = { type: "asap" } | { type: "scheduled"; date: string; time: string };
+export type ScheduleOption =
+  | { type: "asap" }
+  | { type: "scheduled"; date: string; time: string };
 
 interface CartContextType {
+  storeSlug: string | null;
+  syncStoreSlug: (slug: string | null) => void;
   items: CartItem[];
   deliveryMethod: "pickup" | "delivery";
   setDeliveryMethod: (m: "pickup" | "delivery") => void;
@@ -33,9 +37,20 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | null>(null);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const [storeSlug, setStoreSlug] = useState<string | null>(null);
   const [items, setItems] = useState<CartItem[]>([]);
   const [deliveryMethod, setDeliveryMethod] = useState<"pickup" | "delivery">("delivery");
   const [schedule, setSchedule] = useState<ScheduleOption>({ type: "asap" });
+
+  // Si el comprador navega de una tienda (/t/negocio-a) a otra (/t/negocio-b), limpiar el carrito
+  const syncStoreSlug = useCallback((nextSlug: string | null) => {
+    setStoreSlug((prev) => {
+      if (prev !== null && nextSlug !== null && prev !== nextSlug) {
+        setItems([]);
+      }
+      return nextSlug;
+    });
+  }, []);
 
   const addItem = useCallback((item: Omit<CartItem, "id">) => {
     const id = generateUUID();
@@ -47,17 +62,34 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const removeItem = useCallback((id: string) => {
-    setItems((prev) => prev.filter((i) => i.id !== id));
+    setItems((prev) => prev.filter((i) => i !== id));
   }, []);
 
   const clearCart = useCallback(() => setItems([]), []);
 
   const itemCount = items.reduce((s, i) => s + i.quantity, 0);
-  const subtotal = items.reduce((s, i) => s + (i.unit_price + i.extras_total) * i.quantity, 0);
+  const subtotal = items.reduce(
+    (s, i) => s + (i.unit_price + i.extras_total) * i.quantity,
+    0
+  );
 
   return (
     <CartContext.Provider
-      value={{ items, deliveryMethod, setDeliveryMethod, schedule, setSchedule, addItem, updateItem, removeItem, clearCart, itemCount, subtotal }}
+      value={{
+        storeSlug,
+        syncStoreSlug,
+        items,
+        deliveryMethod,
+        setDeliveryMethod,
+        schedule,
+        setSchedule,
+        addItem,
+        updateItem,
+        removeItem,
+        clearCart,
+        itemCount,
+        subtotal,
+      }}
     >
       {children}
     </CartContext.Provider>

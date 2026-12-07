@@ -33,6 +33,7 @@ import RolePermissionsPage from "@/pages/admin/RolePermissionsPage";
 import ExpensesPage from "@/pages/admin/ExpensesPage";
 import SuppliesPage from "@/pages/admin/SuppliesPage";
 import RecipesPage from "@/pages/admin/RecipesPage";
+import TenantsPage from "@/pages/admin/TenantsPage";
 import UserGuidePage from "@/pages/admin/UserGuidePage";
 import AuthPage from "@/pages/AuthPage";
 import NotFound from "./pages/NotFound";
@@ -44,13 +45,19 @@ import PrintListener from "@/components/PrintListener";
 import { DeliveryNotificationListener } from "@/components/DeliveryNotificationListener";
 
 function RoleRedirect() {
-  const { role } = useAuth();
-  return <Navigate to={getDefaultRouteForRole(role)} replace />;
+  const { role, tenantId, isSuperadmin, modules } = useAuth();
+  if (!tenantId && (isSuperadmin || role === "admin")) {
+    return <Navigate to="/admin/tenants" replace />;
+  }
+  return <Navigate to={getDefaultRouteForRole(role, modules)} replace />;
 }
 
 function AdminIndexRedirect() {
-  const { role } = useAuth();
-  return <Navigate to={getAdminIndexRouteForRole(role)} replace />;
+  const { role, tenantId, isSuperadmin, modules } = useAuth();
+  if (!tenantId && (isSuperadmin || role === "admin")) {
+    return <Navigate to="/admin/tenants" replace />;
+  }
+  return <Navigate to={getAdminIndexRouteForRole(role, modules)} replace />;
 }
 
 const queryClient = new QueryClient();
@@ -62,174 +69,215 @@ const App = () => {
 
   return (
     <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <AuthProvider>
-        <CartProvider>
-          <BrowserRouter>
-            <AudioAlertProvider>
-              <PrintListener />
-              <DeliveryNotificationListener />
-              <Routes>
-                <Route path="/menu" element={<StorePage />} />
-                <Route path="/menu/checkout" element={<CheckoutPage />} />
-                <Route path="/auth" element={<AuthPage />} />
-                <Route
-                  path="/"
-                  element={
-                    <ProtectedRoute>
-                      <RoleRedirect />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/admin"
-                  element={
-                    <ProtectedRoute>
-                      <AdminLayout />
-                    </ProtectedRoute>
-                  }
-                >
-                  <Route index element={<AdminIndexRedirect />} />
+      <TooltipProvider>
+        <Toaster />
+        <Sonner />
+        <AuthProvider>
+          <CartProvider>
+            <BrowserRouter>
+              <AudioAlertProvider>
+                <PrintListener />
+                <DeliveryNotificationListener />
+                <Routes>
+                  {/* Tienda Online Multi-Tenant por negocio (/t/:slug) + respaldo legacy /menu */}
+                  <Route path="/t/:slug" element={<StorePage />} />
+                  <Route path="/t/:slug/checkout" element={<CheckoutPage />} />
+                  <Route path="/menu" element={<StorePage />} />
+                  <Route path="/menu/checkout" element={<CheckoutPage />} />
+
+                  <Route path="/auth" element={<AuthPage />} />
                   <Route
-                    path="products"
+                    path="/"
                     element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
-                        <ProductsPage />
+                      <ProtectedRoute>
+                        <RoleRedirect />
                       </ProtectedRoute>
                     }
                   />
                   <Route
-                    path="categories"
+                    path="/admin"
                     element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
-                        <CategoriesPage />
+                      <ProtectedRoute>
+                        <AdminLayout />
                       </ProtectedRoute>
                     }
-                  />
+                  >
+                    <Route index element={<AdminIndexRedirect />} />
+                    <Route
+                      path="products"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
+                          <ProductsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="categories"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
+                          <CategoriesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="modifiers"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
+                          <ModifiersPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="insumos"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}
+                          requiredModule="usa_recetas_insumos"
+                        >
+                          <SuppliesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="recetas"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}
+                          requiredModule="usa_recetas_insumos"
+                        >
+                          <RecipesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="guia" element={<UserGuidePage />} />
+                    <Route
+                      path="tables"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}
+                          requiredModule="usa_mesas"
+                        >
+                          <TablesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="sales"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
+                          <SalesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="gastos"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}
+                          requiredModule="usa_finanzas_gastos"
+                        >
+                          <ExpensesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="online-store"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}
+                          requiredModule="usa_pedidos_web"
+                        >
+                          <OnlineStoreSettingsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="team"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
+                          <TeamPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="printers"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
+                          <PrintersPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="payment-methods"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
+                          <PaymentMethodsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="settings"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
+                          <GeneralSettingsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="permissions"
+                      element={
+                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
+                          <RolePermissionsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="tenants"
+                      element={
+                        <ProtectedRoute requireSuperadmin>
+                          <TenantsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                  </Route>
                   <Route
-                    path="modifiers"
+                    path="/restaurant"
                     element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
-                        <ModifiersPage />
+                      <ProtectedRoute>
+                        <RestaurantLayout />
                       </ProtectedRoute>
                     }
-                  />
-                  <Route
-                    path="insumos"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
-                        <SuppliesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="recetas"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
-                        <RecipesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route path="guia" element={<UserGuidePage />} />
-                  <Route
-                    path="tables"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <TablesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="sales"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
-                        <SalesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="gastos"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
-                        <ExpensesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="online-store"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}>
-                        <OnlineStoreSettingsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="team"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <TeamPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="printers"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <PrintersPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="payment-methods"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <PaymentMethodsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="settings"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <GeneralSettingsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="permissions"
-                    element={
-                      <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.ADMIN_ONLY}>
-                        <RolePermissionsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                </Route>
-                <Route
-                  path="/restaurant"
-                  element={
-                    <ProtectedRoute>
-                      <RestaurantLayout />
-                    </ProtectedRoute>
-                  }
-                >
-                  <Route index element={<Navigate to="counter" replace />} />
-                  <Route path="counter" element={<CounterPage />} />
-                  <Route path="counter/:orderId/take-order" element={<TableTakeOrderPage />} />
-                  <Route path="tables" element={<TablesMapPage />} />
-                  <Route path="tables/:orderId/take-order" element={<TableTakeOrderPage />} />
-                  <Route path="delivery" element={<DeliveryPage />} />
-                  <Route path="delivery/:orderId/take-order" element={<TableTakeOrderPage />} />
-                </Route>
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </AudioAlertProvider>
-          </BrowserRouter>
-        </CartProvider>
-      </AuthProvider>
-    </TooltipProvider>
-  </QueryClientProvider>
+                  >
+                    <Route index element={<Navigate to="counter" replace />} />
+                    <Route path="counter" element={<CounterPage />} />
+                    <Route path="counter/:orderId/take-order" element={<TableTakeOrderPage />} />
+                    <Route
+                      path="tables"
+                      element={
+                        <ProtectedRoute requiredModule="usa_mesas">
+                          <TablesMapPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="tables/:orderId/take-order" element={<TableTakeOrderPage />} />
+                    <Route
+                      path="delivery"
+                      element={
+                        <ProtectedRoute requiredModule="usa_domicilios">
+                          <DeliveryPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="delivery/:orderId/take-order" element={<TableTakeOrderPage />} />
+                  </Route>
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </AudioAlertProvider>
+            </BrowserRouter>
+          </CartProvider>
+        </AuthProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
   );
 };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
   ArrowLeft,
@@ -11,13 +11,16 @@ import {
   Trash2,
   ShoppingCart,
   AlertCircle,
+  ScanBarcode,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFavoriteProducts, useSearchProducts } from "@/hooks/useOrders";
+import { useProducts, findProductByBarcodeOrSku } from "@/hooks/useProducts";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
 import { useCategories } from "@/hooks/useCategories";
+import { useAuth } from "@/contexts/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
@@ -35,10 +38,34 @@ interface Props {
   onCloseOrder: () => void;
   isSubmitting: boolean;
   onBack: () => void;
-  mode?: "counter" | "mesa";
+  mode?: "counter" | "mesa" | "domicilio" | "recoger";
+  primaryActionLabel?: string;
+  hideBackButton?: boolean;
+  autoFocusScanner?: boolean;
 }
 
 export type ModifierSelectionsMap = Record<string, SelectedModifier[]>;
+
+function playScannerBeep() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1046, ctx.currentTime);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.08);
+    setTimeout(() => ctx.close().catch(() => {}), 150);
+  } catch {
+    // Ignorar si el navegador bloquea WebAudio
+  }
+}
 
 export function getMissingModifierGroups(
   groups: (ModifierGroup & { options: ModifierOption[] })[],
@@ -46,7 +73,6 @@ export function getMissingModifierGroups(
 ): (ModifierGroup & { options: ModifierOption[] })[] {
   return groups.filter((g) => {
     if (g.min_selection <= 0) return false;
-    // Si el grupo no tiene opciones cargadas aún o configuradas, no bloquear con opciones vacías
     if (!g.options || g.options.length === 0) return false;
     const count = (selections[g.id] || []).length;
     const requiredMin = Math.min(g.min_selection, g.options.length);
@@ -85,8 +111,12 @@ export function OrderStep2({
   isSubmitting,
   onBack,
   mode = "counter",
+  primaryActionLabel,
+  hideBackButton = false,
+  autoFocusScanner = false,
 }: Props) {
   const [search, setSearch] = useState("");
+  const [scanningCode, setScanningCode] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [qty, setQty] = useState(1);
   const [itemNotes, setItemNotes] = useState("");
@@ -96,14 +126,26 @@ export function OrderStep2({
   const [showModifierValidation, setShowModifierValidation] = useState(false);
   const [showMobileCart, setShowMobileCart] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const isMobile = useIsMobile();
+  const { hasModule } = useAuth();
+  const usesBarcode = hasModule("usa_codigo_barras");
+  const usesKitchen = hasModule("usa_comandas_cocina");
+
+  const { data: allProducts = [] } = useProducts();
   const { data: favorites = [], isLoading: loadFav } = useFavoriteProducts();
   const { data: searchResults = [] } = useSearchProducts(search);
   const { data: modifierGroups = [], isLoading: loadingModifiers } = useProductModifierGroups(
     editingProduct?.id ?? null
   );
   const { data: categories = [] } = useCategories();
+
+  useEffect(() => {
+    if (autoFocusScanner && !isMobile) {
+      setTimeout(() => searchInputRef.current?.focus(), 80);
+    }
+  }, [autoFocusScanner, isMobile]);
 
   // Fetch products by category
   const { data: categoryProducts = [] } = useQuery<Product[]>({
@@ -122,9 +164,8 @@ export function OrderStep2({
     enabled: !!activeCategoryId,
   });
 
-  const displayProducts = search.length >= 2 ? searchResults : [];
+  const displayProducts = search.trim().length >= 2 ? searchResults : [];
 
-  // Reset modifiers when product changes
   useEffect(() => {
     if (editingProduct && editingCartIndex === null) {
       setSelectedModifiers({});
@@ -140,6 +181,78 @@ export function OrderStep2({
     setEditingCartIndex(null);
     setSelectedModifiers({});
     setShowModifierValidation(false);
+  };
+
+  /**
+   * Captura rápida por Lector de Código de Barras (pistola USB/Bluetooth + Enter) o SKU exacto.
+   * Si el producto no exige modificadores obligatorios, lo suma +1 al carrito de inmediato.
+   */
+  const handleBarcodeOrEnter = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    const rawCode = search.trim();
+    if (!rawCode) return;
+
+    e.preventDefault();
+    setScanningCode(true);
+
+    try {
+      let matched = findProductByBarcodeOrSku(allProducts, rawCode);
+
+      if (!matched) {
+        const { data } = await supabase
+          .from("products")
+          .select("*")
+          .eq("is_available", true)
+          .or(`barcode.eq.${rawCode},sku.ilike.${rawCode}`)
+          .limit(1)
+          .maybeSingle();
+        if (data) matched = data as Product;
+      }
+
+      if (!matched && displayProducts.length === 1) {
+        matched = displayProducts[0] as Product;
+      }
+
+      if (!matched) {
+        toast.error(`Código o producto no encontrado: "${rawCode}"`);
+        return;
+      }
+
+      // Verificar si el producto tiene grupos modificadores obligatorios
+      const { data: prodModLinks } = await supabase
+        .from("product_modifiers")
+        .select("group_id, modifier_groups:group_id(min_selection)")
+        .eq("product_id", matched.id);
+
+      const requiresModifiers = (prodModLinks || []).some(
+        (link: any) => Number(link?.modifier_groups?.min_selection || 0) > 0
+      );
+
+      if (requiresModifiers) {
+        setSearch("");
+        handleSelectProduct(matched);
+        return;
+      }
+
+      onAddToCart({
+        product_id: matched.id,
+        product_name: matched.name,
+        quantity: 1,
+        unit_price: matched.price,
+        notes: null,
+        modifiers: [],
+      });
+
+      playScannerBeep();
+      toast.success(`+1 ${matched.name}`, {
+        description: `$${matched.price.toLocaleString("es-CO")}`,
+        duration: 1400,
+      });
+      setSearch("");
+      searchInputRef.current?.focus();
+    } finally {
+      setScanningCode(false);
+    }
   };
 
   const handleEditCartItem = (index: number) => {
@@ -268,6 +381,9 @@ export function OrderStep2({
     setEditingCartIndex(null);
     setSelectedModifiers({});
     setShowModifierValidation(false);
+    if (usesBarcode && !isMobile) {
+      setTimeout(() => searchInputRef.current?.focus(), 50);
+    }
   };
 
   const handleCancel = () => {
@@ -278,6 +394,20 @@ export function OrderStep2({
   };
 
   const itemTotal = editingProduct ? qty * (editingProduct.price + modifierExtra) : 0;
+
+  const resolvedActionLabel =
+    primaryActionLabel ||
+    (mode === "mesa"
+      ? usesKitchen
+        ? "Enviar a Cocina"
+        : "Confirmar Pedido"
+      : usesKitchen
+      ? "Crear Pedido"
+      : "Cobrar y Cerrar Venta");
+
+  const searchPlaceholder = usesBarcode
+    ? "Escanear código de barras + Enter o buscar..."
+    : "Buscar producto por nombre o SKU...";
 
   const renderModifierSelector = (
     group: ModifierGroup & { options: ModifierOption[] },
@@ -313,9 +443,7 @@ export function OrderStep2({
                   : ""
               }`}
             >
-              <SelectValue
-                placeholder={`--- Elige ${group.public_name || group.name} ---`}
-              />
+              <SelectValue placeholder={`--- Elige ${group.public_name || group.name} ---`} />
             </SelectTrigger>
             <SelectContent>
               {group.options.map((opt) => (
@@ -329,7 +457,6 @@ export function OrderStep2({
       );
     }
 
-    // Multi-select (ej. elegir 2 sabores o varios toppings)
     return (
       <div
         key={group.id}
@@ -373,75 +500,89 @@ export function OrderStep2({
 
   // Mobile layout
   if (isMobile) {
-    // Mobile cart view (full screen overlay)
     if (showMobileCart) {
       return (
         <div className="flex flex-col h-full bg-background">
           <div className="bg-primary text-primary-foreground h-14 flex items-center px-4 gap-3 shrink-0">
-            <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-white/20" onClick={() => setShowMobileCart(false)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-primary-foreground hover:bg-white/20"
+              onClick={() => setShowMobileCart(false)}
+            >
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div className="flex-1">
-              <h2 className="font-bold">Pedido</h2>
-              <p className="text-xs opacity-80">En Curso</p>
+              <h2 className="font-bold">Resumen de Venta</h2>
+              <p className="text-xs opacity-80">{cart.length} ítem(s)</p>
             </div>
           </div>
 
           <div className="flex-1 overflow-auto p-4 space-y-4">
-            {/* Existing items */}
             {existingItems.length > 0 && (
               <div className="bg-muted/50 rounded-xl p-4 space-y-2">
                 <p className="text-sm font-semibold text-muted-foreground">Confirmados</p>
                 {existingItems.map((item, i) => (
                   <div key={`ex-${i}`} className="flex items-center justify-between text-sm">
-                    <span>{item.quantity} {item.product_name}</span>
-                    <span className="font-medium">{(item.quantity * item.unit_price).toLocaleString("es-CO", { minimumFractionDigits: 2 })}</span>
+                    <span>
+                      {item.quantity} {item.product_name}
+                    </span>
+                    <span className="font-medium">
+                      ${(item.quantity * item.unit_price).toLocaleString("es-CO")}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* New cart items */}
             {cart.length > 0 ? (
               <div className="bg-accent/30 rounded-xl p-4 space-y-2">
-                <p className="text-sm font-semibold">Pendiente</p>
+                <p className="text-sm font-semibold">En Carrito</p>
                 {cart.map((item, i) => (
                   <div key={i} className="flex items-center justify-between text-sm">
-                    <button className="flex-1 text-left" onClick={() => { setShowMobileCart(false); handleEditCartItem(i); }}>
-                      <span>{item.quantity} {item.product_name}</span>
-                      {item.notes && <span className="text-xs text-muted-foreground ml-1">({item.notes})</span>}
-                      <span className="ml-2 text-muted-foreground">{(item.quantity * item.unit_price).toLocaleString("es-CO", { minimumFractionDigits: 2 })}</span>
+                    <button
+                      className="flex-1 text-left"
+                      onClick={() => {
+                        setShowMobileCart(false);
+                        handleEditCartItem(i);
+                      }}
+                    >
+                      <span>
+                        {item.quantity}x {item.product_name}
+                      </span>
+                      {item.notes && (
+                        <span className="text-xs text-muted-foreground ml-1">({item.notes})</span>
+                      )}
+                      <span className="ml-2 font-medium text-muted-foreground">
+                        ${(item.quantity * item.unit_price).toLocaleString("es-CO")}
+                      </span>
                     </button>
-                    <button onClick={() => onRemoveFromCart(i)} className="text-muted-foreground hover:text-destructive p-1">
+                    <button
+                      onClick={() => onRemoveFromCart(i)}
+                      className="text-muted-foreground hover:text-destructive p-1"
+                    >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
                 ))}
                 <div className="flex justify-between font-bold text-sm pt-2 border-t border-border">
-                  <span>Total a confirmar</span>
-                  <span>{total.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex gap-2 pt-2">
-                  <Button variant="outline" className="flex-1 h-11" onClick={() => setShowMobileCart(false)}>
-                    Cancelar
-                  </Button>
-                  <Button className="flex-1 h-11 font-semibold" onClick={onCloseOrder} disabled={isSubmitting}>
-                    {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                    Confirmar
-                  </Button>
+                  <span>Total</span>
+                  <span>${total.toLocaleString("es-CO")}</span>
                 </div>
               </div>
             ) : (
               <div className="text-center text-muted-foreground py-8">
                 <p>Sin productos agregados</p>
-                <button onClick={() => setShowMobileCart(false)} className="text-primary text-sm mt-2 font-medium">
+                <button
+                  onClick={() => setShowMobileCart(false)}
+                  className="text-primary text-sm mt-2 font-medium"
+                >
                   + Adicionar productos
                 </button>
               </div>
             )}
           </div>
 
-          {/* Bottom action */}
           <div className="border-t border-border p-4 bg-card">
             <Button
               className="w-full h-12 text-base font-semibold"
@@ -449,20 +590,24 @@ export function OrderStep2({
               disabled={cart.length === 0 || isSubmitting}
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {mode === "mesa" ? "Enviar a Cocina" : "Cerrar Pedido"}
+              {resolvedActionLabel}
             </Button>
           </div>
         </div>
       );
     }
 
-    // Mobile product editing overlay
     if (editingProduct) {
       const hasMissing = !loadingModifiers && missingRequiredGroups.length > 0;
       return (
         <div className="flex flex-col h-full bg-background">
           <div className="bg-primary text-primary-foreground h-14 flex items-center px-4 gap-3 shrink-0">
-            <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-primary/80" onClick={handleCancel}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-primary-foreground hover:bg-primary/80"
+              onClick={handleCancel}
+            >
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <h2 className="font-bold flex-1 truncate">{editingProduct.name}</h2>
@@ -470,41 +615,47 @@ export function OrderStep2({
           </div>
 
           <div className="flex-1 overflow-auto p-4 space-y-4">
-            {/* Quantity */}
             <div className="flex items-center justify-center gap-4">
-              <Button size="icon" variant="outline" className="h-10 w-10" onClick={() => setQty(Math.max(1, qty - 1))}>
+              <Button
+                size="icon"
+                variant="outline"
+                className="h-10 w-10"
+                onClick={() => setQty(Math.max(1, qty - 1))}
+              >
                 <Minus className="h-4 w-4" />
               </Button>
               <span className="text-2xl font-bold w-12 text-center">{qty}</span>
-              <Button size="icon" variant="outline" className="h-10 w-10" onClick={() => setQty(qty + 1)}>
+              <Button
+                size="icon"
+                variant="outline"
+                className="h-10 w-10"
+                onClick={() => setQty(qty + 1)}
+              >
                 <Plus className="h-4 w-4" />
               </Button>
             </div>
 
-            {/* Modifiers */}
             {loadingModifiers ? (
               <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
                 <Loader2 className="h-4 w-4 animate-spin" /> Cargando opciones...
               </div>
             ) : modifierGroups.length > 0 ? (
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-muted-foreground">Sabores / Modificadores</p>
+                <p className="text-sm font-semibold text-muted-foreground">Opciones / Modificadores</p>
                 {modifierGroups.map((group) => renderModifierSelector(group, false))}
               </div>
             ) : null}
 
-            {/* Notes */}
             <div className="space-y-2">
               <p className="text-sm font-semibold text-muted-foreground">Comentario</p>
               <Input
-                placeholder="Ej: Sin salsa, con servilletas..."
+                placeholder="Nota opcional..."
                 value={itemNotes}
                 onChange={(e) => setItemNotes(e.target.value)}
               />
             </div>
           </div>
 
-          {/* Confirm button */}
           <div className="border-t border-border p-4 bg-card space-y-2">
             {hasMissing && (
               <p className="text-xs text-destructive font-medium flex items-center gap-1.5">
@@ -525,21 +676,36 @@ export function OrderStep2({
       );
     }
 
-    // Mobile product selection view
     return (
       <div className="flex flex-col h-full">
-        {/* Search bar */}
         <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-navbar">
-          <Button variant="ghost" size="icon" onClick={onBack} className="shrink-0 text-navbar-foreground hover:bg-primary/80">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
+          {!hideBackButton && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onBack}
+              className="shrink-0 text-navbar-foreground hover:bg-primary/80"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+          )}
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar producto..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 bg-background" />
+            {usesBarcode ? (
+              <ScanBarcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary" />
+            ) : (
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            )}
+            <Input
+              ref={searchInputRef}
+              placeholder={searchPlaceholder}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={handleBarcodeOrEnter}
+              className="pl-9 bg-background"
+            />
           </div>
         </div>
 
-        {/* Category tabs - horizontal scroll */}
         {!search && (
           <div className="flex items-center gap-0 border-b border-border bg-muted/30 overflow-x-auto px-1">
             <button
@@ -568,9 +734,8 @@ export function OrderStep2({
           </div>
         )}
 
-        {/* Product list */}
         <div className="flex-1 overflow-auto">
-          {search.length >= 2 ? (
+          {search.trim().length >= 2 ? (
             <div className="divide-y divide-border">
               {displayProducts.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-8">Sin resultados</p>
@@ -583,7 +748,9 @@ export function OrderStep2({
                   >
                     <div>
                       <p className="text-sm font-medium">{p.name}</p>
-                      <p className="text-xs text-muted-foreground">$ {(p as Product).price.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</p>
+                      <p className="text-xs text-muted-foreground">
+                        $ {(p as Product).price.toLocaleString("es-CO")}
+                      </p>
                     </div>
                     <div className="h-10 w-10 rounded-full border-2 border-border flex items-center justify-center shrink-0">
                       <Plus className="h-5 w-5 text-foreground" />
@@ -595,7 +762,9 @@ export function OrderStep2({
           ) : activeCategoryId ? (
             <div className="divide-y divide-border">
               {categoryProducts.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-8">Sin productos en esta categoría</p>
+                <p className="text-sm text-muted-foreground text-center py-8">
+                  Sin productos en esta categoría
+                </p>
               ) : (
                 categoryProducts.map((p) => (
                   <button
@@ -605,7 +774,9 @@ export function OrderStep2({
                   >
                     <div>
                       <p className="text-sm font-medium">{p.name}</p>
-                      <p className="text-xs text-muted-foreground">$ {p.price.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</p>
+                      <p className="text-xs text-muted-foreground">
+                        $ {p.price.toLocaleString("es-CO")}
+                      </p>
                     </div>
                     <div className="h-10 w-10 rounded-full border-2 border-border flex items-center justify-center shrink-0">
                       <Plus className="h-5 w-5 text-foreground" />
@@ -615,12 +786,15 @@ export function OrderStep2({
               )}
             </div>
           ) : (
-            /* Favorites */
             <div className="divide-y divide-border">
               {loadFav ? (
-                <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+                <div className="flex justify-center py-8">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
               ) : favorites.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-8">No hay favoritos. Marca productos en Admin.</p>
+                <p className="text-sm text-muted-foreground text-center py-8">
+                  No hay favoritos. Selecciona una categoría o escanea un código.
+                </p>
               ) : (
                 favorites.map((p) => (
                   <button
@@ -630,7 +804,9 @@ export function OrderStep2({
                   >
                     <div>
                       <p className="text-sm font-medium">{p.name}</p>
-                      <p className="text-xs text-muted-foreground">$ {(p as Product).price.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</p>
+                      <p className="text-xs text-muted-foreground">
+                        $ {(p as Product).price.toLocaleString("es-CO")}
+                      </p>
                     </div>
                     <div className="h-10 w-10 rounded-full border-2 border-border flex items-center justify-center shrink-0">
                       <Plus className="h-5 w-5 text-foreground" />
@@ -642,16 +818,17 @@ export function OrderStep2({
           )}
         </div>
 
-        {/* Floating cart button */}
         <div className="border-t border-border p-3 bg-card">
           <Button
             className="w-full h-12 text-base font-semibold gap-2"
             onClick={() => setShowMobileCart(true)}
           >
             <ShoppingCart className="h-5 w-5" />
-            Confirmar
+            Ver Carrito
             {cart.length > 0 && (
-              <span className="ml-1">({cart.length}) — ${total.toLocaleString()}</span>
+              <span className="ml-1">
+                ({cart.length}) — ${total.toLocaleString("es-CO")}
+              </span>
             )}
           </Button>
         </div>
@@ -661,34 +838,96 @@ export function OrderStep2({
 
   // Desktop layout
   const hasMissingDesktop = !loadingModifiers && missingRequiredGroups.length > 0;
+  const gridSourceProducts = activeCategoryId ? categoryProducts : (favorites as Product[]);
 
   return (
     <div className="flex flex-col h-full">
-      {/* Top bar */}
-      <div className="flex items-center gap-2 px-4 py-2 border-b border-border">
-        <Button variant="ghost" size="icon" onClick={onBack} className="shrink-0">
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
+      {/* Top Search & Barcode Scanner Bar */}
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-card/60">
+        {!hideBackButton && (
+          <Button variant="ghost" size="icon" onClick={onBack} className="shrink-0">
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+        )}
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Buscar producto..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+          {scanningCode ? (
+            <Loader2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-primary" />
+          ) : usesBarcode ? (
+            <ScanBarcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary" />
+          ) : (
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          )}
+          <Input
+            ref={searchInputRef}
+            placeholder={searchPlaceholder}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={handleBarcodeOrEnter}
+            className={`pl-9 ${usesBarcode ? "border-primary/40 focus-visible:ring-primary/30" : ""}`}
+          />
         </div>
       </div>
+
+      {/* Category Filter Pills on Desktop */}
+      {!search && categories.length > 0 && (
+        <div className="flex items-center gap-1.5 px-4 py-2 border-b border-border/60 bg-secondary/20 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setActiveCategoryId(null)}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+              !activeCategoryId
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "bg-background text-muted-foreground hover:text-foreground border border-border/60"
+            }`}
+          >
+            ⭐ Favoritos
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setActiveCategoryId(cat.id)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeCategoryId === cat.id
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "bg-background text-muted-foreground hover:text-foreground border border-border/60"
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Item edit row */}
       {editingProduct && (
         <div className="border-b-2 border-amber-400">
           <div className="bg-amber-100 px-3 py-2 flex items-center gap-2">
-            <Button size="icon" variant="outline" className="h-8 w-8 shrink-0 border-amber-300 bg-amber-50" onClick={() => setQty(Math.max(1, qty - 1))}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-8 w-8 shrink-0 border-amber-300 bg-amber-50"
+              onClick={() => setQty(Math.max(1, qty - 1))}
+            >
               <Minus className="h-3 w-3" />
             </Button>
             <span className="w-7 text-center font-bold text-sm">{qty}</span>
-            <Button size="icon" variant="outline" className="h-8 w-8 shrink-0 border-amber-300 bg-amber-50" onClick={() => setQty(qty + 1)}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-8 w-8 shrink-0 border-amber-300 bg-amber-50"
+              onClick={() => setQty(qty + 1)}
+            >
               <Plus className="h-3 w-3" />
             </Button>
             <span className="flex-1 text-sm font-medium truncate">{editingProduct.name}</span>
             <span className="text-sm font-semibold shrink-0">$ {itemTotal.toLocaleString()}</span>
-            <Button size="icon" variant="ghost" onClick={() => setShowNotes(!showNotes)} className="h-8 w-8 shrink-0 text-amber-800">
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setShowNotes(!showNotes)}
+              className="h-8 w-8 shrink-0 text-amber-800"
+            >
               <MessageSquare className="h-4 w-4" />
             </Button>
             <Button
@@ -712,19 +951,29 @@ export function OrderStep2({
                 <Check className="h-3.5 w-3.5" />
               )}
             </Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-destructive" onClick={handleCancel}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8 shrink-0 text-destructive"
+              onClick={handleCancel}
+            >
               <X className="h-4 w-4" />
             </Button>
           </div>
           {showNotes && (
             <div className="bg-amber-50 px-3 py-2 border-t border-amber-200">
-              <Input placeholder="Comentario del ítem..." value={itemNotes} onChange={(e) => setItemNotes(e.target.value)} className="h-8 text-xs bg-white" />
+              <Input
+                placeholder="Comentario del ítem..."
+                value={itemNotes}
+                onChange={(e) => setItemNotes(e.target.value)}
+                className="h-8 text-xs bg-white"
+              />
             </div>
           )}
           {loadingModifiers ? (
             <div className="bg-amber-50 px-3 py-2 border-t border-amber-200 flex items-center gap-2 text-xs text-amber-800">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Cargando sabores/modificadores...
+              Cargando opciones...
             </div>
           ) : modifierGroups.length > 0 ? (
             <div className="bg-amber-50 px-3 py-2 border-t border-amber-200 space-y-2">
@@ -747,41 +996,75 @@ export function OrderStep2({
 
       {/* Product grid / search results */}
       <div className="flex-1 overflow-auto p-4">
-        {search.length >= 2 ? (
+        {search.trim().length >= 2 ? (
           <div className="space-y-1">
             {displayProducts.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">Sin resultados</p>
+              <p className="text-sm text-muted-foreground text-center py-4">
+                Sin resultados — presiona Enter si escaneaste un código exacto
+              </p>
             ) : (
-              displayProducts.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => handleSelectProduct(p as Product)}
-                  className="w-full text-left px-3 py-2 rounded-md hover:bg-muted flex justify-between items-center text-sm"
-                >
-                  <span>{p.name}</span>
-                  <span className="text-muted-foreground">${(p as Product).price.toLocaleString()}</span>
-                </button>
-              ))
+              displayProducts.map((p) => {
+                const prod = p as Product;
+                return (
+                  <button
+                    key={prod.id}
+                    onClick={() => handleSelectProduct(prod)}
+                    className="w-full text-left px-3 py-2 rounded-md hover:bg-muted flex justify-between items-center text-sm"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-medium">{prod.name}</span>
+                      {(prod.barcode || prod.sku) && (
+                        <span className="ml-2 text-xs font-mono text-muted-foreground">
+                          [{prod.barcode || prod.sku}]
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-primary font-semibold shrink-0">
+                      ${prod.price.toLocaleString("es-CO")}
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
         ) : (
           <>
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">⭐ Favoritos</p>
-            {loadFav ? (
-              <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-            ) : favorites.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">No hay productos favoritos. Marca productos como favoritos en Admin.</p>
+            {loadFav && !activeCategoryId ? (
+              <div className="flex justify-center py-6">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : gridSourceProducts.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">
+                {activeCategoryId
+                  ? "No hay productos activos en esta categoría."
+                  : "Escanea un código de barras arriba, elige una categoría o marca productos como favoritos."}
+              </p>
             ) : (
               <div className="grid grid-cols-2 gap-2">
-                {favorites.map((p) => (
+                {gridSourceProducts.map((p) => (
                   <button
                     key={p.id}
-                    onClick={() => handleSelectProduct(p as Product)}
+                    onClick={() => handleSelectProduct(p)}
                     className="flex flex-col items-start gap-0.5 rounded-lg border border-border bg-card p-3 text-left hover:border-primary hover:shadow-sm transition-all"
                   >
-                    <span className="text-xs text-muted-foreground font-mono">#{p.id.slice(0, 6)}</span>
-                    <span className="text-sm font-medium leading-tight">{p.name}</span>
-                    <span className="text-xs text-primary font-semibold">${(p as Product).price.toLocaleString()}</span>
+                    <div className="w-full flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                      <span className="truncate">{p.sku || p.barcode || `#${p.id.slice(0, 6)}`}</span>
+                      {p.inventory_mode === "direct" && p.track_inventory !== false && (
+                        <span
+                          className={
+                            Number(p.stock_quantity ?? 0) <= 0
+                              ? "text-destructive font-semibold"
+                              : "text-emerald-700"
+                          }
+                        >
+                          Stock: {Number(p.stock_quantity ?? 0)}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-sm font-medium leading-tight line-clamp-2">{p.name}</span>
+                    <span className="text-xs text-primary font-semibold">
+                      ${p.price.toLocaleString("es-CO")}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -792,41 +1075,83 @@ export function OrderStep2({
         {/* Existing items (for mesa re-entry) */}
         {existingItems.length > 0 && (
           <div className="mt-4 pt-3 border-t border-border">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">🕒 Pedidos anteriores ({existingItems.length})</p>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+              🕒 Pedidos anteriores ({existingItems.length})
+            </p>
             <div className="space-y-1">
               {existingItems.map((item, i) => (
-                <div key={`existing-${i}`} className="flex items-center gap-2 text-sm py-1 text-muted-foreground">
-                  <span className="flex-1">{item.quantity}x {item.product_name}</span>
-                  <span className="font-medium shrink-0">${(item.quantity * item.unit_price).toLocaleString()}</span>
+                <div
+                  key={`existing-${i}`}
+                  className="flex items-center gap-2 text-sm py-1 text-muted-foreground"
+                >
+                  <span className="flex-1">
+                    {item.quantity}x {item.product_name}
+                  </span>
+                  <span className="font-medium shrink-0">
+                    ${(item.quantity * item.unit_price).toLocaleString()}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Cart summary with edit/delete */}
+        {/* Cart summary with +/- and delete */}
         {cart.length > 0 && (
           <div className="mt-4 pt-3 border-t border-border">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-              {mode === "mesa" ? "🆕 Nueva comanda" : "Resumen"} ({cart.length} ítems)
+              {mode === "mesa" ? "🆕 Nueva comanda" : "🛒 Carrito de Venta"} ({cart.length} ítems)
             </p>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               {cart.map((item, i) => (
                 <div key={i} className="flex items-center gap-2 text-sm py-1 group">
-                  <button onClick={() => handleEditCartItem(i)} className="flex-1 text-left hover:text-primary transition-colors">
-                    <span>{item.quantity}x {item.product_name}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-6 w-6"
+                      onClick={() => {
+                        if (item.quantity <= 1) onRemoveFromCart(i);
+                        else onUpdateCartItem(i, { ...item, quantity: item.quantity - 1 });
+                      }}
+                    >
+                      <Minus className="h-3 w-3" />
+                    </Button>
+                    <span className="w-6 text-center font-semibold text-xs">{item.quantity}</span>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-6 w-6"
+                      onClick={() =>
+                        onUpdateCartItem(i, { ...item, quantity: item.quantity + 1 })
+                      }
+                    >
+                      <Plus className="h-3 w-3" />
+                    </Button>
+                  </div>
+                  <button
+                    onClick={() => handleEditCartItem(i)}
+                    className="flex-1 text-left hover:text-primary transition-colors truncate"
+                  >
+                    <span>{item.product_name}</span>
                     {item.modifiers && item.modifiers.length > 0 && (
                       <span className="text-xs text-muted-foreground ml-1">
                         [{item.modifiers.map((m) => m.option_name).join(", ")}]
                       </span>
                     )}
-                    {item.notes && <span className="text-xs text-muted-foreground ml-1">({item.notes})</span>}
+                    {item.notes && (
+                      <span className="text-xs text-muted-foreground ml-1">({item.notes})</span>
+                    )}
                   </button>
-                  <span className="font-medium shrink-0">${(item.quantity * item.unit_price).toLocaleString()}</span>
+                  <span className="font-semibold shrink-0">
+                    ${(item.quantity * item.unit_price).toLocaleString("es-CO")}
+                  </span>
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-6 w-6 opacity-0 group-hover:opacity-100 text-destructive transition-opacity"
+                    className="h-6 w-6 text-muted-foreground hover:text-destructive"
                     onClick={() => onRemoveFromCart(i)}
                   >
                     <Trash2 className="h-3 w-3" />
@@ -841,12 +1166,18 @@ export function OrderStep2({
       {/* Footer */}
       <div className="border-t border-border bg-card px-4 py-3 flex items-center justify-between">
         <div>
-          <p className="text-xs text-muted-foreground">{mode === "mesa" ? "Nueva comanda" : "Total"}</p>
-          <p className="text-lg font-bold text-primary">${total.toLocaleString()}</p>
+          <p className="text-xs text-muted-foreground">
+            {mode === "mesa" ? "Nueva comanda" : "Total a cobrar"}
+          </p>
+          <p className="text-lg font-bold text-primary">${total.toLocaleString("es-CO")}</p>
         </div>
-        <Button onClick={onCloseOrder} disabled={cart.length === 0 || isSubmitting} className="gap-2">
+        <Button
+          onClick={onCloseOrder}
+          disabled={cart.length === 0 || isSubmitting}
+          className="gap-2 font-semibold"
+        >
           {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-          {mode === "mesa" ? "Enviar a Cocina" : "Cerrar Pedido"}
+          {resolvedActionLabel}
         </Button>
       </div>
     </div>

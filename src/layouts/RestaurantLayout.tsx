@@ -1,8 +1,21 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/contexts/AuthContext";
-import { LogOut, ArrowLeft, Menu, RefreshCw, UtensilsCrossed, Monitor, Truck, DollarSign, IceCreamCone, BookOpen } from "lucide-react";
+import {
+  LogOut,
+  ArrowLeft,
+  Menu,
+  RefreshCw,
+  UtensilsCrossed,
+  Monitor,
+  Truck,
+  DollarSign,
+  IceCreamCone,
+  BookOpen,
+  Store,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -13,6 +26,7 @@ import {
   hasAllowedRole,
   getAdminIndexRouteForRole,
 } from "@/lib/roleAccess";
+import type { TenantModuleKey } from "@/types/database";
 
 interface MobileNavItem {
   title: string;
@@ -20,18 +34,24 @@ interface MobileNavItem {
   icon: typeof Monitor;
   emoji: string;
   allowedRoles?: readonly string[];
+  requiredModule?: TenantModuleKey;
 }
 
-const desktopTabs = [
+const allDesktopTabs: {
+  title: string;
+  url: string;
+  icon: typeof Monitor;
+  requiredModule?: TenantModuleKey;
+}[] = [
   { title: "Mostrador", url: "/restaurant/counter", icon: Monitor },
-  { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed },
-  { title: "Domicilio", url: "/restaurant/delivery", icon: Truck },
+  { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, requiredModule: "usa_mesas" },
+  { title: "Domicilio", url: "/restaurant/delivery", icon: Truck, requiredModule: "usa_domicilios" },
 ];
 
-const mobileNavItems: MobileNavItem[] = [
-  { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️" },
+const allMobileNavItems: MobileNavItem[] = [
+  { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️", requiredModule: "usa_mesas" },
   { title: "Mostrador", url: "/restaurant/counter", icon: Monitor, emoji: "🛍️" },
-  { title: "Domicilios", url: "/restaurant/delivery", icon: Truck, emoji: "🛵" },
+  { title: "Domicilios", url: "/restaurant/delivery", icon: Truck, emoji: "🛵", requiredModule: "usa_domicilios" },
   { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
   { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
 ];
@@ -39,52 +59,88 @@ const mobileNavItems: MobileNavItem[] = [
 export default function RestaurantLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { signOut, user, role } = useAuth();
+  const { signOut, user, role, tenant, isSuperadmin, modules, hasModule } = useAuth();
   const isMobile = useIsMobile();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const currentTab = desktopTabs.find((t) => location.pathname.startsWith(t.url));
-  const pageTitle = currentTab?.title ?? "Órdenes";
+  const brandName = tenant?.name || "Mursat POS";
+  const BrandIcon =
+    tenant?.business_type === "heladeria"
+      ? IceCreamCone
+      : tenant?.business_type === "retail"
+      ? Store
+      : tenant?.business_type === "mixto"
+      ? Sparkles
+      : UtensilsCrossed;
 
-  const visibleMobileItems = useMemo(() =>
-    mobileNavItems.filter(item => !item.allowedRoles || (role && item.allowedRoles.includes(role))),
-    [role]
+  useEffect(() => {
+    document.title = tenant?.name ? `${tenant.name} — POS` : "Mursat POS";
+  }, [tenant?.name]);
+
+  const desktopTabs = useMemo(
+    () =>
+      allDesktopTabs.filter(
+        (t) => !t.requiredModule || hasModule(t.requiredModule)
+      ),
+    [hasModule]
+  );
+
+  const visibleMobileItems = useMemo(
+    () =>
+      allMobileNavItems.filter((item) => {
+        if (item.requiredModule && !hasModule(item.requiredModule)) return false;
+        if (!isSuperadmin && item.allowedRoles && (!role || !item.allowedRoles.includes(role))) {
+          return false;
+        }
+        return true;
+      }),
+    [role, isSuperadmin, hasModule]
   );
 
   if (isMobile) {
     return (
       <div className="min-h-screen flex flex-col w-full bg-background">
-        {/* Mobile Navbar */}
         <header className="bg-navbar text-navbar-foreground h-14 flex items-center px-4 justify-between shrink-0 z-50 shadow-sm">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="text-navbar-foreground hover:bg-white/10">
+                <Button variant="ghost" size="icon" className="text-navbar-foreground hover:bg-white/10 shrink-0">
                   <Menu className="h-5 w-5" />
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-72 p-0 flex flex-col">
                 <div className="px-5 py-5 border-b border-border bg-pastel-pink/35 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
-                    <IceCreamCone className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="font-headline text-sm font-bold text-primary">Las Delicias de Tueta</p>
+                  {tenant?.logo_url ? (
+                    <img
+                      src={tenant.logo_url}
+                      alt={brandName}
+                      className="w-8 h-8 rounded-xl object-cover border border-border bg-white"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-primary">
+                      <BrandIcon className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-headline text-sm font-bold text-primary truncate">{brandName}</p>
                     <p className="text-xs text-muted-foreground">Punto de Venta</p>
                   </div>
                 </div>
                 <nav className="flex-1 py-2">
                   {visibleMobileItems.map((item) => {
                     const isActive = location.pathname.startsWith(item.url);
-                    const Icon = item.icon;
                     return (
                       <button
                         key={item.url}
-                        onClick={() => { navigate(item.url); setDrawerOpen(false); }}
-                        className={`w-full flex items-center gap-3 px-5 py-3.5 text-left text-base transition-colors ${isActive
-                          ? "bg-primary text-primary-foreground font-semibold rounded-lg mx-2 w-auto"
-                          : "text-foreground hover:bg-muted"
-                          }`}
+                        onClick={() => {
+                          navigate(item.url);
+                          setDrawerOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-3 px-5 py-3.5 text-left text-base transition-colors ${
+                          isActive
+                            ? "bg-primary text-primary-foreground font-semibold rounded-lg mx-2 w-auto"
+                            : "text-foreground hover:bg-muted"
+                        }`}
                       >
                         <span className="text-lg">{item.emoji}</span>
                         {item.title}
@@ -93,9 +149,12 @@ export default function RestaurantLayout() {
                   })}
                 </nav>
                 <div className="border-t border-border px-5 py-4">
-                  <div className="text-sm font-medium">{user?.email ?? ""}</div>
+                  <div className="text-sm font-medium truncate">{user?.email ?? ""}</div>
                   <button
-                    onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }}
+                    onClick={async () => {
+                      await signOut();
+                      navigate("/auth", { replace: true });
+                    }}
                     className="flex items-center gap-2 text-sm text-muted-foreground mt-2 hover:text-destructive"
                   >
                     <LogOut className="h-4 w-4" />
@@ -104,9 +163,9 @@ export default function RestaurantLayout() {
                 </div>
               </SheetContent>
             </Sheet>
-            <h1 className="font-headline text-lg font-bold tracking-tight">Las Delicias de Tueta</h1>
+            <h1 className="font-headline text-lg font-bold tracking-tight truncate">{brandName}</h1>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <DeliveryNotificationsBell variant="dark" />
             <Button variant="ghost" size="icon" className="text-white hover:bg-white/10" onClick={() => window.location.reload()}>
               <RefreshCw className="h-5 w-5" />
@@ -120,30 +179,29 @@ export default function RestaurantLayout() {
     );
   }
 
-  // Desktop layout
   return (
     <div className="min-h-screen flex flex-col w-full bg-background">
-      {/* Dynamic Date & Time Widget (image_0.png) */}
       <DateTimeHeader />
 
-      {/* POS Sub-Navigation Bar (Deep Berry Plum) */}
       <header className="bg-navbar text-navbar-foreground shadow-sm">
         <div className="flex items-center h-12 px-4 justify-between">
-          <div className="flex items-center gap-4">
-            {hasAllowedRole(role, ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN) && (
+          <div className="flex items-center gap-4 min-w-0">
+            {(isSuperadmin || hasAllowedRole(role, ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN)) && (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => navigate(getAdminIndexRouteForRole(role))}
-                className="text-navbar-foreground/85 hover:bg-white/10 hover:text-navbar-foreground rounded-full"
+                onClick={() => navigate(getAdminIndexRouteForRole(role, modules))}
+                className="text-navbar-foreground/85 hover:bg-white/10 hover:text-navbar-foreground rounded-full shrink-0"
               >
                 <ArrowLeft className="h-4 w-4 mr-1" />
                 <span className="text-xs">Admin</span>
               </Button>
             )}
-            <div className="flex items-center gap-2">
-              <IceCreamCone className="h-4 w-4 text-pastel-pink" />
-              <span className="font-headline text-lg font-bold tracking-tight">Las Delicias de Tueta</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <BrandIcon className="h-4 w-4 text-pastel-pink shrink-0" />
+              <span className="font-headline text-lg font-bold tracking-tight truncate max-w-[220px]">
+                {brandName}
+              </span>
             </div>
             <nav className="flex items-center gap-1 ml-4">
               {desktopTabs.map((tab) => {
@@ -152,19 +210,22 @@ export default function RestaurantLayout() {
                   <NavLink
                     key={tab.url}
                     to={tab.url}
-                    className={`px-5 py-1.5 rounded-full text-sm font-medium transition-colors ${isActive
-                      ? "text-primary-foreground bg-primary shadow-sm"
-                      : "text-navbar-foreground/75 hover:text-navbar-foreground hover:bg-white/10"
-                      }`}
+                    className={`px-5 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                      isActive
+                        ? "text-primary-foreground bg-primary shadow-sm"
+                        : "text-navbar-foreground/75 hover:text-navbar-foreground hover:bg-white/10"
+                    }`}
                     activeClassName=""
                   >
-                    {tab.title}
+                    {tab.title === "Mostrador" && !hasModule("usa_comandas_cocina")
+                      ? "Caja Rápida (POS)"
+                      : tab.title}
                   </NavLink>
                 );
               })}
             </nav>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button
               variant="ghost"
               size="sm"
@@ -176,7 +237,15 @@ export default function RestaurantLayout() {
               <span className="text-xs">Guía</span>
             </Button>
             <DeliveryNotificationsBell variant="dark" />
-            <Button variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/auth", { replace: true }); }} className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await signOut();
+                navigate("/auth", { replace: true });
+              }}
+              className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full"
+            >
               <LogOut className="h-4 w-4 mr-1" />
               <span className="text-xs">Salir</span>
             </Button>

@@ -6,28 +6,42 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
 import { getDeliveryPersonId, playDeliveryCompletedSound } from "@/lib/deliveryUtils";
-import type { Order, SupplyItem } from "@/types/database";
+import type { Order, Product, SupplyItem } from "@/types/database";
 
 /**
- * Escucha en tiempo real (Supabase Realtime + respaldo por polling ligero)
- * cuando cualquier pedido de tipo "domicilio" pasa a estado "cerrado".
- * Notifica instantáneamente a Admin / Subadmin / Cajero con el método de pago,
- * monto cobrado y nombre del domiciliario.
+ * Escucha en tiempo real (aislado por tenant_id) cierres de domicilios y alertas
+ * de stock bajo tanto en insumos (recetas) como en productos directos (retail).
  */
 export function DeliveryNotificationListener() {
-  const { user, role } = useAuth();
+  const { user, role, tenantId, isSuperadmin, hasModule } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const isPublicMenu = location.pathname.startsWith("/menu") || location.pathname.startsWith("/auth");
-  const shouldListen = !!user && !isPublicMenu && ["admin", "subadmin", "cajero"].includes(role || "");
+  const isPublicPage =
+    location.pathname.startsWith("/t/") ||
+    location.pathname.startsWith("/menu") ||
+    location.pathname.startsWith("/auth");
+  const shouldListen =
+    !!user &&
+    !isPublicPage &&
+    (isSuperadmin || ["admin", "subadmin", "cajero"].includes(role || ""));
 
   const processedIdsRef = useRef<Set<string>>(new Set());
   const mountedAtIsoRef = useRef<string>(new Date().toISOString());
   const profilesCacheRef = useRef<Record<string, { full_name: string; role: string }>>({});
   const supplyStatusRef = useRef<Map<string, "ok" | "low" | "out">>(new Map());
   const supplyBaselineReadyRef = useRef(false);
+  const productStatusRef = useRef<Map<string, "ok" | "low" | "out">>(new Map());
+  const productBaselineReadyRef = useRef(false);
+
+  useEffect(() => {
+    profilesCacheRef.current = {};
+    supplyStatusRef.current.clear();
+    supplyBaselineReadyRef.current = false;
+    productStatusRef.current.clear();
+    productBaselineReadyRef.current = false;
+  }, [tenantId]);
 
   useEffect(() => {
     if (!shouldListen) return;
@@ -48,63 +62,126 @@ export function DeliveryNotificationListener() {
 
     ensureProfilesLoaded();
 
-    const getSupplyLevel = (item: SupplyItem): "ok" | "low" | "out" => {
-      const stock = Number(item.current_stock || 0);
-      const min = Number(item.min_stock || 0);
-      if (stock <= 0) return "out";
-      if (stock <= min) return "low";
+    const getLevel = (stockVal: number, minVal: number): "ok" | "low" | "out" => {
+      if (stockVal <= 0) return "out";
+      if (stockVal <= minVal) return "low";
       return "ok";
     };
 
     const checkLowStockTransitions = async () => {
       try {
-        const { data } = await supabase
-          .from("supply_items")
-          .select("*")
-          .eq("is_active", true);
-        if (!data) return;
+        // 1. Alertas de insumos (si el negocio usa módulo de recetas/insumos)
+        if (!hasModule || hasModule("usa_recetas_insumos")) {
+          const { data } = await supabase
+            .from("supply_items")
+            .select("*")
+            .eq("is_active", true);
 
-        const items = data as SupplyItem[];
-        if (!supplyBaselineReadyRef.current) {
-          for (const item of items) {
-            supplyStatusRef.current.set(item.id, getSupplyLevel(item));
-          }
-          supplyBaselineReadyRef.current = true;
-          return;
-        }
+          if (data) {
+            const items = data as SupplyItem[];
+            if (!supplyBaselineReadyRef.current) {
+              for (const item of items) {
+                supplyStatusRef.current.set(
+                  item.id,
+                  getLevel(Number(item.current_stock || 0), Number(item.min_stock || 0))
+                );
+              }
+              supplyBaselineReadyRef.current = true;
+            } else {
+              let anyChanged = false;
+              for (const item of items) {
+                const prevLevel = supplyStatusRef.current.get(item.id) ?? "ok";
+                const nextLevel = getLevel(
+                  Number(item.current_stock || 0),
+                  Number(item.min_stock || 0)
+                );
+                if (prevLevel !== nextLevel) {
+                  anyChanged = true;
+                  supplyStatusRef.current.set(item.id, nextLevel);
 
-        let anyChanged = false;
-        for (const item of items) {
-          const prevLevel = supplyStatusRef.current.get(item.id) ?? "ok";
-          const nextLevel = getSupplyLevel(item);
-          if (prevLevel !== nextLevel) {
-            anyChanged = true;
-            supplyStatusRef.current.set(item.id, nextLevel);
-
-            if (nextLevel === "out" && prevLevel !== "out") {
-              toast.error(`Insumo agotado: ${item.name}`, {
-                description: `Stock actual: ${Number(item.current_stock)} ${item.unit} (mín. ${Number(item.min_stock)} ${item.unit})`,
-                duration: 9000,
-                action: {
-                  label: "Ver inventario",
-                  onClick: () => navigate("/admin/insumos?filter=low-stock"),
-                },
-              });
-            } else if (nextLevel === "low" && prevLevel === "ok") {
-              toast.warning(`Stock bajo: ${item.name}`, {
-                description: `Quedan ${Number(item.current_stock)} ${item.unit} (mínimo: ${Number(item.min_stock)} ${item.unit})`,
-                duration: 8000,
-                action: {
-                  label: "Ver inventario",
-                  onClick: () => navigate("/admin/insumos?filter=low-stock"),
-                },
-              });
+                  if (nextLevel === "out" && prevLevel !== "out") {
+                    toast.error(`Insumo agotado: ${item.name}`, {
+                      description: `Stock actual: ${Number(item.current_stock)} ${item.unit} (mín. ${Number(item.min_stock)} ${item.unit})`,
+                      duration: 9000,
+                      action: {
+                        label: "Ver inventario",
+                        onClick: () => navigate("/admin/insumos?filter=low-stock"),
+                      },
+                    });
+                  } else if (nextLevel === "low" && prevLevel === "ok") {
+                    toast.warning(`Stock bajo: ${item.name}`, {
+                      description: `Quedan ${Number(item.current_stock)} ${item.unit} (mínimo: ${Number(item.min_stock)} ${item.unit})`,
+                      duration: 8000,
+                      action: {
+                        label: "Ver inventario",
+                        onClick: () => navigate("/admin/insumos?filter=low-stock"),
+                      },
+                    });
+                  }
+                }
+              }
+              if (anyChanged) {
+                qc.invalidateQueries({ queryKey: ["supply_items"] });
+              }
             }
           }
         }
 
-        if (anyChanged) {
-          qc.invalidateQueries({ queryKey: ["supply_items"] });
+        // 2. Alertas de productos retail con stock directo (usa_stock_directo)
+        if (!hasModule || hasModule("usa_stock_directo")) {
+          const { data: prodData, error: prodErr } = await supabase
+            .from("products")
+            .select("id, name, stock_quantity, min_stock, inventory_mode, track_inventory, is_available")
+            .eq("is_available", true)
+            .eq("inventory_mode", "direct");
+
+          if (!prodErr && prodData) {
+            const prods = (prodData as Product[]).filter((p) => p.track_inventory !== false);
+            if (!productBaselineReadyRef.current) {
+              for (const p of prods) {
+                productStatusRef.current.set(
+                  p.id,
+                  getLevel(Number(p.stock_quantity ?? 0), Number(p.min_stock ?? 0))
+                );
+              }
+              productBaselineReadyRef.current = true;
+            } else {
+              let prodChanged = false;
+              for (const p of prods) {
+                const prev = productStatusRef.current.get(p.id) ?? "ok";
+                const next = getLevel(
+                  Number(p.stock_quantity ?? 0),
+                  Number(p.min_stock ?? 0)
+                );
+                if (prev !== next) {
+                  prodChanged = true;
+                  productStatusRef.current.set(p.id, next);
+                  if (next === "out" && prev !== "out") {
+                    toast.error(`Producto agotado: ${p.name}`, {
+                      description: `Stock disponible: ${Number(p.stock_quantity ?? 0)} und`,
+                      duration: 9000,
+                      action: {
+                        label: "Ver productos",
+                        onClick: () => navigate("/admin/products"),
+                      },
+                    });
+                  } else if (next === "low" && prev === "ok") {
+                    toast.warning(`Stock bajo en producto: ${p.name}`, {
+                      description: `Quedan ${Number(p.stock_quantity ?? 0)} und (mín. ${Number(p.min_stock ?? 0)})`,
+                      duration: 8000,
+                      action: {
+                        label: "Ver productos",
+                        onClick: () => navigate("/admin/products"),
+                      },
+                    });
+                  }
+                }
+              }
+              if (prodChanged) {
+                qc.invalidateQueries({ queryKey: ["products"] });
+              }
+            }
+          }
         }
       } catch {
         // Silencioso en segundo plano
@@ -114,11 +191,11 @@ export function DeliveryNotificationListener() {
     checkLowStockTransitions();
 
     const handleDeliveredOrder = async (order: Order) => {
+      if (tenantId && order.tenant_id && order.tenant_id !== tenantId) return;
       if (order.type !== "domicilio" || order.status !== "cerrado") return;
       if (processedIdsRef.current.has(order.id)) return;
       processedIdsRef.current.add(order.id);
 
-      // Refrescar todas las vistas de domicilios y ventas al instante
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["delivered-orders-today"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
@@ -131,9 +208,9 @@ export function DeliveryNotificationListener() {
       const driverName =
         (driverId && profilesCacheRef.current[driverId]?.full_name) || "Domiciliario";
       const paymentLabel = order.payment_method || "Efectivo";
-      const totalWithTip = (Number(order.total_amount) || 0) + (Number(order.tip_amount) || 0);
+      const totalWithTip =
+        (Number(order.total_amount) || 0) + (Number(order.tip_amount) || 0);
 
-      // Registrar en la campana de notificaciones recientes
       useDeliveryNotificationStore.getState().addNotification({
         orderId: order.id,
         orderNumber: order.order_number,
@@ -144,7 +221,6 @@ export function DeliveryNotificationListener() {
         closedAt: order.closed_at || new Date().toISOString(),
       });
 
-      // Si este mismo navegador acaba de cerrar el pedido manualmente, no duplicar el sonido/toast encima
       const locallyClosed = useDeliveryNotificationStore
         .getState()
         .locallyClosedOrderIds.includes(order.id);
@@ -162,20 +238,25 @@ export function DeliveryNotificationListener() {
       });
     };
 
+    const realtimeFilter = tenantId ? `tenant_id=eq.${tenantId}` : undefined;
+
     const channel = supabase
-      .channel("delivery-completed-listener")
+      .channel(`delivery-completed-listener-${tenantId || "default"}`)
       .on(
         "postgres_changes",
         {
           event: "UPDATE",
           schema: "public",
           table: "orders",
+          ...(realtimeFilter ? { filter: realtimeFilter } : {}),
         },
         (payload) => {
           const updated = payload.new as Order;
+          if (tenantId && updated?.tenant_id && updated.tenant_id !== tenantId) return;
           const previousStatus = (payload.old as Partial<Order> | undefined)?.status;
           if (updated?.status === "cerrado" && previousStatus !== "cerrado") {
             qc.invalidateQueries({ queryKey: ["supply_items"] });
+            qc.invalidateQueries({ queryKey: ["products"] });
             qc.invalidateQueries({ queryKey: ["inventory_movements"] });
             setTimeout(() => checkLowStockTransitions(), 600);
           }
@@ -190,10 +271,9 @@ export function DeliveryNotificationListener() {
       )
       .subscribe();
 
-    // Respaldo por polling ligero cada 8s por si Realtime se reconecta o aún no se ha corrido el SQL de publicación
     const pollRecentClosures = async () => {
       try {
-        const { data } = await supabase
+        let query = supabase
           .from("orders")
           .select("*")
           .eq("type", "domicilio")
@@ -202,6 +282,11 @@ export function DeliveryNotificationListener() {
           .order("closed_at", { ascending: false })
           .limit(10);
 
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
+        }
+
+        const { data } = await query;
         if (data && data.length > 0) {
           for (const ord of data as Order[]) {
             await handleDeliveredOrder(ord);
@@ -221,7 +306,7 @@ export function DeliveryNotificationListener() {
       clearInterval(interval);
       supabase.removeChannel(channel);
     };
-  }, [shouldListen, qc, navigate]);
+  }, [shouldListen, tenantId, qc, navigate, hasModule]);
 
   return null;
 }

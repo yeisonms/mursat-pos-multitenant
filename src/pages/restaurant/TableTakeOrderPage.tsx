@@ -23,7 +23,8 @@ export default function TableTakeOrderPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
   const isMobile = useIsMobile();
-  const { role, user } = useAuth();
+  const { role, user, hasModule } = useAuth();
+  const usesKitchen = hasModule("usa_comandas_cocina");
   const canCheckout = role === "admin" || role === "cajero";
 
   const { data: order, isLoading: loadingOrder } = useQuery({
@@ -214,15 +215,17 @@ export default function TableTakeOrderPage() {
         waiterName = profile?.full_name || undefined;
       }
 
-      printComanda({
-        items: printItems,
-        orderLabel,
-        clientName: order?.client_name || undefined,
-        waiterName,
-        orderType: order?.type || "mesa",
-        generalNotes: order?.general_notes,
-        totalAmount: (order?.total_amount || 0) + total,
-      }).catch(console.error);
+      if (usesKitchen) {
+        printComanda({
+          items: printItems,
+          orderLabel,
+          clientName: order?.client_name || undefined,
+          waiterName,
+          orderType: order?.type || "mesa",
+          generalNotes: order?.general_notes,
+          totalAmount: (order?.total_amount || 0) + total,
+        }).catch(console.error);
+      }
 
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["order-items", orderId] });

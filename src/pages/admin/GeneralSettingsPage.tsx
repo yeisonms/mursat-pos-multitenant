@@ -1,14 +1,70 @@
 import { useState, useEffect } from "react";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Save } from "lucide-react";
+import { Loader2, Save, Sliders, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
+import type { TenantModuleKey, TenantModules } from "@/types/database";
+
+const MODULE_DESCRIPTIONS: {
+  key: TenantModuleKey;
+  title: string;
+  description: string;
+}[] = [
+  {
+    key: "usa_mesas",
+    title: "Servicio a la Mesa (Salas y Mapa de Mesas)",
+    description: "Actívalo para restaurantes y heladerías; desactívalo en comercios retail.",
+  },
+  {
+    key: "usa_comandas_cocina",
+    title: "Comandas en Cocina / Preparación",
+    description:
+      "Si está desactivado, el mostrador funciona como Caja Rápida Retail (cobro y cierre en 1 solo paso).",
+  },
+  {
+    key: "usa_codigo_barras",
+    title: "Lector de Código de Barras y SKU",
+    description: "Habilita captura rápida con pistola láser + Enter para sumar productos al instante.",
+  },
+  {
+    key: "usa_stock_directo",
+    title: "Descuento de Stock Directo (1 a 1 por Producto)",
+    description:
+      "Ideal para cosméticos, artículos de fiesta y bebidas embotelladas con costo compra vs. venta.",
+  },
+  {
+    key: "usa_recetas_insumos",
+    title: "Recetas y Materias Primas (Insumos / Empaques)",
+    description: "Descuenta conos, vasos, gramos, frutas o ingredientes automáticamente por receta.",
+  },
+  {
+    key: "usa_domicilios",
+    title: "Módulo de Domicilios y Repartidores",
+    description: "Control de envíos, asignación de domiciliario y liquidación de turno.",
+  },
+  {
+    key: "usa_pedidos_web",
+    title: "Tienda Online / Catálogo Digital (/t/:slug)",
+    description: "Habilita enlace público y código QR para recibir pedidos en línea.",
+  },
+  {
+    key: "usa_finanzas_gastos",
+    title: "Gastos Operativos y Estado de Resultados (P&G)",
+    description: "Control de egresos, plantillas de gastos fijos y cálculo de utilidad neta.",
+  },
+];
 
 export default function GeneralSettingsPage() {
   const { info, isLoading, update, isUpdating } = useRestaurantInfo();
+  const { tenant, modules, refreshProfile } = useAuth();
 
   const [form, setForm] = useState({
     restaurant_name: "",
@@ -21,23 +77,60 @@ export default function GeneralSettingsPage() {
     footer_message: "",
   });
 
+  const [moduleDraft, setModuleDraft] = useState<TenantModules>(modules);
+  const [savingModules, setSavingModules] = useState(false);
+
+  useEffect(() => {
+    setModuleDraft(modules);
+  }, [modules]);
+
   useEffect(() => {
     if (info) {
       setForm({
-        restaurant_name: (info as any).restaurant_name ?? "",
-        nit: (info as any).nit ?? "",
-        address: (info as any).address ?? "",
-        phone: (info as any).phone ?? "",
-        tax_regime: (info as any).tax_regime ?? "",
-        pos_resolution: (info as any).pos_resolution ?? "",
-        slogan: (info as any).slogan ?? "",
-        footer_message: (info as any).footer_message ?? "",
+        restaurant_name: info.restaurant_name ?? "",
+        nit: info.nit ?? "",
+        address: info.address ?? "",
+        phone: info.phone ?? "",
+        tax_regime: info.tax_regime ?? "",
+        pos_resolution: info.pos_resolution ?? "",
+        slogan: info.slogan ?? "",
+        footer_message: info.footer_message ?? "",
       });
     }
   }, [info]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     update(form as any);
+    if (tenant && form.restaurant_name.trim() && form.restaurant_name.trim() !== tenant.name) {
+      await supabase
+        .from("tenants")
+        .update({ name: form.restaurant_name.trim(), updated_at: new Date().toISOString() })
+        .eq("id", tenant.id);
+      await refreshProfile();
+    }
+  };
+
+  const handleSaveModules = async () => {
+    if (!tenant) return;
+    setSavingModules(true);
+    try {
+      const { error } = await supabase
+        .from("tenants")
+        .update({
+          active_modules: moduleDraft,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", tenant.id);
+      if (error) throw error;
+      await refreshProfile();
+      toast.success("Módulos del negocio actualizados", {
+        description: "La interfaz se ha adaptado automáticamente a tu modo de operación.",
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudieron actualizar los módulos");
+    } finally {
+      setSavingModules(false);
+    }
   };
 
   if (isLoading) {
@@ -48,26 +141,102 @@ export default function GeneralSettingsPage() {
     );
   }
 
-  return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-foreground">Configuración General</h1>
+  const publicUrl = tenant?.slug ? `${window.location.origin}/t/${tenant.slug}` : null;
 
+  return (
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Configuración del Negocio</h1>
+          <p className="text-sm text-muted-foreground">
+            Identidad fiscal en tirillas POS y activación modular de funciones
+          </p>
+        </div>
+        {tenant && (
+          <Badge variant="outline" className="w-fit font-mono text-xs px-3 py-1">
+            Slug: /t/{tenant.slug}
+          </Badge>
+        )}
+      </div>
+
+      {/* Módulos activables por negocio */}
+      {tenant && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Sliders className="h-5 w-5 text-primary" />
+              Módulos y Modo de Operación
+            </CardTitle>
+            <CardDescription>
+              Activa o desactiva módulos según el rubro del negocio (Restaurante, Heladería o Tienda Retail con lector de código de barras).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="divide-y divide-border/60">
+              {MODULE_DESCRIPTIONS.map((item) => (
+                <div
+                  key={item.key}
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-foreground">{item.title}</p>
+                    <p className="text-xs text-muted-foreground">{item.description}</p>
+                  </div>
+                  <Switch
+                    checked={Boolean(moduleDraft[item.key])}
+                    onCheckedChange={(checked) =>
+                      setModuleDraft((prev) => ({ ...prev, [item.key]: checked }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+
+            {publicUrl && moduleDraft.usa_pedidos_web && (
+              <div className="rounded-xl bg-secondary/40 px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground truncate">
+                  Tienda pública activa: <strong className="text-foreground font-mono">{publicUrl}</strong>
+                </span>
+                <a
+                  href={publicUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-primary font-semibold shrink-0 hover:underline"
+                >
+                  Abrir <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
+            <Button onClick={handleSaveModules} disabled={savingModules} className="gap-2">
+              {savingModules ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Guardar Módulos
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Datos del Ticket / Factura */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Datos del Ticket / Factura</CardTitle>
           <CardDescription>
-            Estos datos se imprimirán en los controles de mesa y pre-cuentas.
+            Estos datos se imprimirán en los recibos de caja, controles de mesa y pre-cuentas.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="restaurant_name">Nombre del Negocio</Label>
+              <Label htmlFor="restaurant_name">Nombre Comercial del Negocio</Label>
               <Input
                 id="restaurant_name"
                 value={form.restaurant_name}
                 onChange={(e) => setForm((f) => ({ ...f, restaurant_name: e.target.value }))}
-                placeholder="Mi Negocio"
+                placeholder="Ej: Cosméticos Luna / Delicias"
               />
             </div>
             <div className="space-y-2">
@@ -92,12 +261,12 @@ export default function GeneralSettingsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="phone">Teléfono</Label>
+              <Label htmlFor="phone">Teléfono / WhatsApp</Label>
               <Input
                 id="phone"
                 value={form.phone}
                 onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                placeholder="601 234 5678"
+                placeholder="300 123 4567"
               />
             </div>
           </div>
@@ -109,11 +278,11 @@ export default function GeneralSettingsPage() {
                 id="tax_regime"
                 value={form.tax_regime}
                 onChange={(e) => setForm((f) => ({ ...f, tax_regime: e.target.value }))}
-                placeholder="Régimen Simplificado"
+                placeholder="No responsable de IVA / Régimen Simple"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="pos_resolution">Resolución POS</Label>
+              <Label htmlFor="pos_resolution">Resolución Facturación / POS</Label>
               <Input
                 id="pos_resolution"
                 value={form.pos_resolution}
@@ -129,7 +298,7 @@ export default function GeneralSettingsPage() {
               id="slogan"
               value={form.slogan}
               onChange={(e) => setForm((f) => ({ ...f, slogan: e.target.value }))}
-              placeholder="¡Los mejores sabores de la ciudad!"
+              placeholder="Ej: Belleza y estilo al mejor precio"
             />
           </div>
 
@@ -139,14 +308,18 @@ export default function GeneralSettingsPage() {
               id="footer_message"
               value={form.footer_message}
               onChange={(e) => setForm((f) => ({ ...f, footer_message: e.target.value }))}
-              placeholder={"Gracias por su visita\nSíguenos en redes sociales"}
-              rows={4}
+              placeholder={"GRACIAS POR SU COMPRA\n¡VUELVA PRONTO!"}
+              rows={3}
             />
           </div>
 
           <Button onClick={handleSave} disabled={isUpdating} className="w-full sm:w-auto">
-            {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
-            Guardar
+            {isUpdating ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+            ) : (
+              <Save className="h-4 w-4 mr-2" />
+            )}
+            Guardar Datos Fiscales
           </Button>
         </CardContent>
       </Card>

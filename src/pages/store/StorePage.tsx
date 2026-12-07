@@ -1,10 +1,25 @@
 import { useState, useRef, useEffect } from "react";
+import { useParams, Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useRestaurantInfo, type OpeningHours } from "@/hooks/useRestaurantInfo";
+import { usePublicStore } from "@/hooks/usePublicStore";
+import { type OpeningHours } from "@/hooks/useRestaurantInfo";
 import { useCart, type ScheduleOption } from "@/contexts/CartContext";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Category, Product } from "@/types/database";
-import { ShoppingCart, Clock, MapPin, Search, CalendarClock, Facebook, Instagram, MessageCircle, Twitter, Phone, Mail } from "lucide-react";
+import {
+  ShoppingCart,
+  Clock,
+  MapPin,
+  Search,
+  CalendarClock,
+  Facebook,
+  Instagram,
+  MessageCircle,
+  Phone,
+  Mail,
+  Store,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -19,55 +34,121 @@ import CartPanel from "@/components/store/CartPanel";
 function isOpenNow(hours: OpeningHours | null): boolean {
   if (!hours) return false;
   const dayMap: Record<number, keyof OpeningHours> = {
-    0: "domingo", 1: "lunes", 2: "martes", 3: "miercoles",
-    4: "jueves", 5: "viernes", 6: "sabado",
+    0: "domingo",
+    1: "lunes",
+    2: "martes",
+    3: "miercoles",
+    4: "jueves",
+    5: "viernes",
+    6: "sabado",
   };
   const now = new Date();
   const day = hours[dayMap[now.getDay()]];
   if (!day?.enabled) return false;
-  const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(
+    now.getMinutes()
+  ).padStart(2, "0")}`;
   return day.slots.some((s) => currentTime >= s.open && currentTime <= s.close);
 }
 
 function formatPrice(n: number) {
-  return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+  }).format(n);
 }
 
 export default function StorePage() {
-  const { info, isLoading: infoLoading } = useRestaurantInfo();
-  const { itemCount, subtotal, deliveryMethod, setDeliveryMethod, schedule, setSchedule } = useCart();
+  const { slug } = useParams<{ slug?: string }>();
+  const { tenant: authTenant } = useAuth();
+  const { data: publicStore, isLoading: storeLoading } = usePublicStore(slug);
+  const {
+    syncStoreSlug,
+    itemCount,
+    subtotal,
+    deliveryMethod,
+    setDeliveryMethod,
+    schedule,
+    setSchedule,
+  } = useCart();
+
   const [search, setSearch] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
+  useEffect(() => {
+    syncStoreSlug(slug || null);
+  }, [slug, syncStoreSlug]);
+
+  const publicTenant = publicStore?.tenant ?? null;
+  const info = publicStore?.info ?? null;
+  const targetTenantId = publicTenant?.id ?? null;
+
+  useEffect(() => {
+    if (publicTenant?.name || info?.description) {
+      document.title = `${publicTenant?.name || info?.description} — Tienda en Línea`;
+    }
+  }, [publicTenant?.name, info?.description]);
+
   const { data: categories = [], isLoading: catLoading } = useQuery<Category[]>({
-    queryKey: ["store-categories"],
+    queryKey: ["store-categories", targetTenantId || "legacy"],
+    enabled: !slug || !!targetTenantId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("categories")
         .select("*")
         .eq("show_in_store", true)
         .order("sort_order");
+      if (targetTenantId) {
+        q = q.eq("tenant_id", targetTenantId);
+      }
+      const { data, error } = await q;
       if (error) throw error;
-      return data;
+      return data as Category[];
     },
   });
 
   const { data: products = [], isLoading: prodLoading } = useQuery<Product[]>({
-    queryKey: ["store-products"],
+    queryKey: ["store-products", targetTenantId || "legacy"],
+    enabled: !slug || !!targetTenantId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("products")
         .select("*")
         .eq("is_available", true)
         .order("name");
+      if (targetTenantId) {
+        q = q.eq("tenant_id", targetTenantId);
+      }
+      const { data, error } = await q;
       if (error) throw error;
-      // filter to only products whose category is show_in_store
-      return data;
+      return data as Product[];
     },
   });
+
+  // Si entran a /menu sin slug pero hay un usuario autenticado con tenant.slug, redirigir a su tienda /t/:slug
+  if (!slug && authTenant?.slug) {
+    return <Navigate to={`/t/${authTenant.slug}`} replace />;
+  }
+
+  if (!storeLoading && slug && publicStore?.notFound) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-gray-200 shadow-sm p-8 text-center space-y-3">
+          <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+            <Store className="h-7 w-7" />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900">Tienda no disponible</h1>
+          <p className="text-sm text-gray-500">
+            No encontramos un catálogo activo en el enlace <strong>/t/{slug}</strong>. Verifica la dirección con el comercio.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const storeCategories = categories;
   const storeCategoryIds = new Set(storeCategories.map((c) => c.id));
@@ -79,12 +160,13 @@ export default function StorePage() {
     return true;
   });
 
-  const productsByCategory = storeCategories.map((cat) => ({
-    category: cat,
-    products: filteredProducts.filter((p) => p.category_id === cat.id),
-  })).filter((g) => g.products.length > 0);
+  const productsByCategory = storeCategories
+    .map((cat) => ({
+      category: cat,
+      products: filteredProducts.filter((p) => p.category_id === cat.id),
+    }))
+    .filter((g) => g.products.length > 0);
 
-  // Uncategorized
   const uncategorized = filteredProducts.filter((p) => !p.category_id);
 
   const scrollTo = (catId: string) => {
@@ -92,7 +174,6 @@ export default function StorePage() {
     sectionRefs.current[catId]?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // Intersection observer for active category
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -109,30 +190,50 @@ export default function StorePage() {
   }, [productsByCategory]);
 
   const isOpen = isOpenNow(info?.opening_hours ?? null);
-  const loading = infoLoading || catLoading || prodLoading;
+  const loading = storeLoading || catLoading || prodLoading;
+  const displayBrandName =
+    publicTenant?.name || info?.restaurant_name || info?.description || "Catálogo en Línea";
+  const displayLogo = info?.logo_url || publicTenant?.logo_url || null;
+  const deliveryFeeAmount = Number(info?.default_delivery_fee ?? 0);
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Header */}
       <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-xl border-b border-gray-200 shadow-sm flex flex-col pt-2">
         <div className="max-w-7xl mx-auto w-full px-4 py-3 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3">
-            {info?.logo_url && (
-              <img src={info.logo_url} alt="Logo" className="w-12 h-12 object-contain rounded-full border border-gray-100 shadow-sm bg-white" />
+          <div className="flex items-center gap-3 min-w-0">
+            {displayLogo && (
+              <img
+                src={displayLogo}
+                alt={displayBrandName}
+                className="w-12 h-12 object-contain rounded-full border border-gray-100 shadow-sm bg-white shrink-0"
+              />
             )}
-            <h1 className="text-xl font-bold text-gray-900">{info?.description || "Mi Negocio"}</h1>
-            <Badge variant={isOpen ? "default" : "destructive"} className="text-[10px] sm:text-xs">
+            <h1 className="text-xl font-bold text-gray-900 truncate">{displayBrandName}</h1>
+            <Badge variant={isOpen ? "default" : "destructive"} className="text-[10px] sm:text-xs shrink-0">
               {isOpen ? "Abierto" : "Cerrado"}
             </Badge>
           </div>
-          <div className="flex items-center gap-2">
-            <Select value={deliveryMethod} onValueChange={(v: "pickup" | "delivery") => setDeliveryMethod(v)}>
+          <div className="flex items-center gap-2 shrink-0">
+            <Select
+              value={deliveryMethod}
+              onValueChange={(v: "pickup" | "delivery") => setDeliveryMethod(v)}
+            >
               <SelectTrigger className="w-auto md:w-[140px] h-9 text-sm bg-gray-50 border-gray-200">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {info?.enable_pickup !== false && <SelectItem value="pickup"><MapPin className="inline w-3.5 h-3.5 mr-1" />Retirar</SelectItem>}
-                {info?.enable_delivery !== false && <SelectItem value="delivery"><MapPin className="inline w-3.5 h-3.5 mr-1" />Domicilio</SelectItem>}
+                {info?.enable_pickup !== false && (
+                  <SelectItem value="pickup">
+                    <MapPin className="inline w-3.5 h-3.5 mr-1" />
+                    Retirar
+                  </SelectItem>
+                )}
+                {info?.enable_delivery !== false && (
+                  <SelectItem value="delivery">
+                    <MapPin className="inline w-3.5 h-3.5 mr-1" />
+                    Domicilio
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             <div className="hidden sm:block">
@@ -154,7 +255,6 @@ export default function StorePage() {
           </div>
         </div>
 
-        {/* Global Search & Categories Navigation */}
         <div className="max-w-7xl mx-auto w-full px-4 pb-3 flex flex-col gap-3 shrink-0">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -171,10 +271,11 @@ export default function StorePage() {
               <button
                 key={cat.id}
                 onClick={() => scrollTo(cat.id)}
-                className={`shrink-0 px-4 py-1.5 rounded-full text-sm font-semibold transition-all duration-300 outline-none ${activeCategory === cat.id
-                  ? "bg-primary text-white shadow-md shadow-primary/20 scale-100"
-                  : "bg-transparent text-gray-500 hover:bg-gray-100 scale-[0.98] active:scale-95"
-                  }`}
+                className={`shrink-0 px-4 py-1.5 rounded-full text-sm font-semibold transition-all duration-300 outline-none ${
+                  activeCategory === cat.id
+                    ? "bg-primary text-white shadow-md shadow-primary/20 scale-100"
+                    : "bg-transparent text-gray-500 hover:bg-gray-100 scale-[0.98] active:scale-95"
+                }`}
               >
                 {cat.name}
               </button>
@@ -196,13 +297,19 @@ export default function StorePage() {
               {productsByCategory.map(({ category, products: prods }) => (
                 <section
                   key={category.id}
-                  ref={(el: HTMLDivElement | null) => { sectionRefs.current[category.id] = el; }}
+                  ref={(el: HTMLDivElement | null) => {
+                    sectionRefs.current[category.id] = el;
+                  }}
                   data-cat-id={category.id}
                 >
                   <h2 className="text-xl font-bold mb-4 text-gray-900 px-1">{category.name}</h2>
                   <div className="grid gap-4 md:gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
                     {prods.map((product) => (
-                      <ProductCard key={product.id} product={product} onClick={() => setSelectedProduct(product)} />
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        onClick={() => setSelectedProduct(product)}
+                      />
                     ))}
                   </div>
                 </section>
@@ -212,20 +319,25 @@ export default function StorePage() {
                   <h2 className="text-xl font-bold mb-4 text-gray-900 px-1">Otros</h2>
                   <div className="grid gap-4 md:gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
                     {uncategorized.map((product) => (
-                      <ProductCard key={product.id} product={product} onClick={() => setSelectedProduct(product)} />
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        onClick={() => setSelectedProduct(product)}
+                      />
                     ))}
                   </div>
                 </section>
               )}
               {filteredProducts.length === 0 && (
-                <p className="text-center text-muted-foreground py-12">No se encontraron productos.</p>
+                <p className="text-center text-muted-foreground py-12">
+                  No se encontraron productos disponibles.
+                </p>
               )}
             </>
           )}
         </main>
       </div>
 
-      {/* Floating cart bar - mobile */}
       {itemCount > 0 && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 p-3 bg-background border-t border-border z-30">
           <Button className="w-full" onClick={() => setCartOpen(true)}>
@@ -234,61 +346,69 @@ export default function StorePage() {
         </div>
       )}
 
-      {/* Nuevo Footer */}
       <footer className="bg-navbar text-navbar-foreground mt-12 pt-12 pb-6">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-8">
-          {/* Col 1 */}
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
-              {info?.logo_url && (
-                <img src={info.logo_url} alt="Logo" className="w-16 h-16 object-contain rounded-full bg-white/10 p-1" />
+              {displayLogo && (
+                <img
+                  src={displayLogo}
+                  alt="Logo"
+                  className="w-16 h-16 object-contain rounded-full bg-white/10 p-1"
+                />
               )}
-              <h2 className="text-xl font-bold leading-tight">{info?.description || "Las Delicias de Tueta"}</h2>
+              <h2 className="text-xl font-bold leading-tight">{displayBrandName}</h2>
             </div>
             {info?.slogan && (
-              <p className="text-white/80 text-sm leading-relaxed max-w-sm">
-                {info.slogan}
-              </p>
+              <p className="text-white/80 text-sm leading-relaxed max-w-sm">{info.slogan}</p>
             )}
           </div>
 
-          {/* Col 2 */}
           <div className="flex flex-col gap-4">
             <h3 className="text-white font-bold text-lg">Dirección y horarios</h3>
             <ul className="space-y-3 text-sm text-white/90">
               <li className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-white shrink-0 mt-0.5" />
-                <span className="leading-snug max-w-xs">{info?.address || "Dirección por configurar"}</span>
+                <span className="leading-snug max-w-xs">
+                  {info?.address || "Dirección por configurar"}
+                </span>
               </li>
               <li className="flex items-center gap-3">
                 <Clock className="w-4 h-4 text-white shrink-0" />
-                <span>Consulta nuestro horario</span>
+                <span>{isOpen ? "Abierto ahora" : "Cerrado en este momento"}</span>
               </li>
             </ul>
           </div>
 
-          {/* Col 3 */}
           <div className="flex flex-col gap-4">
             <h3 className="text-white font-bold text-lg">Contacto</h3>
             <ul className="space-y-3 text-sm text-white/90">
-              <li className="flex items-center gap-3">
-                <Phone className="w-4 h-4 text-white shrink-0" />
-                <span>{info?.phone || "Teléfono por configurar"}</span>
-              </li>
-              <li className="flex items-center gap-3">
-                <Mail className="w-4 h-4 text-white shrink-0" />
-                <span>{info?.email || "contacto@lasdeliciasdetueta.com"}</span>
-              </li>
+              {info?.phone && (
+                <li className="flex items-center gap-3">
+                  <Phone className="w-4 h-4 text-white shrink-0" />
+                  <span>{info.phone}</span>
+                </li>
+              )}
+              {info?.email && (
+                <li className="flex items-center gap-3">
+                  <Mail className="w-4 h-4 text-white shrink-0" />
+                  <span>{info.email}</span>
+                </li>
+              )}
             </ul>
           </div>
 
-          {/* Col 4 */}
           <div className="flex flex-col gap-4">
             <h3 className="text-white font-bold text-lg">Redes sociales</h3>
             <ul className="space-y-3 text-sm text-white/90">
               {info?.whatsapp && (
                 <li className="flex items-center gap-3">
-                  <a href={`https://wa.me/${info.whatsapp}`} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-white/80 transition-colors">
+                  <a
+                    href={`https://wa.me/${info.whatsapp}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-3 hover:text-white/80 transition-colors"
+                  >
                     <MessageCircle className="w-4 h-4 text-white shrink-0" />
                     <span>{info.whatsapp}</span>
                   </a>
@@ -296,17 +416,27 @@ export default function StorePage() {
               )}
               {info?.facebook_url && (
                 <li className="flex items-center gap-3">
-                  <a href={info.facebook_url} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-white/80 transition-colors">
+                  <a
+                    href={info.facebook_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-3 hover:text-white/80 transition-colors"
+                  >
                     <Facebook className="w-4 h-4 text-white shrink-0" />
-                    <span>{info?.description || "Las Delicias de Tueta"}</span>
+                    <span>{displayBrandName}</span>
                   </a>
                 </li>
               )}
               {info?.instagram_url && (
                 <li className="flex items-center gap-3">
-                  <a href={info.instagram_url} target="_blank" rel="noreferrer" className="flex items-center gap-3 hover:text-white/80 transition-colors">
+                  <a
+                    href={info.instagram_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-3 hover:text-white/80 transition-colors"
+                  >
                     <Instagram className="w-4 h-4 text-white shrink-0" />
-                    <span>{info?.description || "Las Delicias de Tueta"}</span>
+                    <span>{displayBrandName}</span>
                   </a>
                 </li>
               )}
@@ -314,18 +444,28 @@ export default function StorePage() {
           </div>
         </div>
 
-        {/* Bottom Bar */}
         <div className="border-t border-white/20 pt-6 px-6 max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between text-xs text-white/60 gap-4">
-          <p>© 2026 {info?.description || "Las Delicias de Tueta"}. Todos los derechos reservados.</p>
-          <p>Desarrollado por <span className="text-white/80 font-medium">Mursat Solutions</span></p>
+          <p>
+            © {new Date().getFullYear()} {displayBrandName}. Todos los derechos reservados.
+          </p>
+          <p>
+            Impulsado por <span className="text-white/80 font-medium">Mursat POS</span>
+          </p>
         </div>
       </footer>
 
-      {/* Modals / Panels */}
       {selectedProduct && (
-        <ProductDetailModal product={selectedProduct} onClose={() => setSelectedProduct(null)} />
+        <ProductDetailModal
+          product={selectedProduct}
+          onClose={() => setSelectedProduct(null)}
+        />
       )}
-      <CartPanel open={cartOpen} onClose={() => setCartOpen(false)} />
+      <CartPanel
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        slug={slug}
+        deliveryFeeAmount={deliveryFeeAmount}
+      />
     </div>
   );
 }
@@ -338,24 +478,47 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
     >
       <div className="w-[120px] h-[120px] shrink-0 bg-gray-50 overflow-hidden">
         {product.image_url ? (
-          <img src={product.image_url} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+          <img
+            src={product.image_url}
+            alt={product.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs text-center p-2">Sin imagen</div>
+          <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs text-center p-2">
+            Sin imagen
+          </div>
         )}
       </div>
       <div className="p-3.5 flex-1 flex flex-col justify-between overflow-hidden">
         <div>
-          <h3 className="font-semibold text-[15px] text-gray-900 line-clamp-2 leading-tight">{product.name}</h3>
-          {product.description && <p className="text-[13px] text-gray-500 line-clamp-2 leading-snug mt-1">{product.description}</p>}
+          <h3 className="font-semibold text-[15px] text-gray-900 line-clamp-2 leading-tight">
+            {product.name}
+          </h3>
+          {product.description && (
+            <p className="text-[13px] text-gray-500 line-clamp-2 leading-snug mt-1">
+              {product.description}
+            </p>
+          )}
         </div>
         <div className="mt-2 flex items-end justify-between">
-          <p className="text-base font-extrabold text-gray-900">{formatPrice(product.price)}</p>
+          <p className="text-base font-extrabold text-gray-900">
+            {formatPrice(product.price)}
+          </p>
         </div>
       </div>
 
-      {/* Floating Add Button */}
       <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-sm">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
           <path d="M5 12h14"></path>
           <path d="M12 5v14"></path>
         </svg>
@@ -364,7 +527,13 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
   );
 }
 
-function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOption; onScheduleChange: (s: ScheduleOption) => void }) {
+function ScheduleButton({
+  schedule,
+  onScheduleChange,
+}: {
+  schedule: ScheduleOption;
+  onScheduleChange: (s: ScheduleOption) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"asap" | "scheduled">(schedule.type);
   const [date, setDate] = useState(schedule.type === "scheduled" ? schedule.date : "");
@@ -379,20 +548,26 @@ function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOpti
     setOpen(false);
   };
 
-  const label = schedule.type === "asap"
-    ? "Lo antes posible"
-    : `${schedule.date} ${schedule.time}`;
+  const label =
+    schedule.type === "asap" ? "Lo antes posible" : `${schedule.date} ${schedule.time}`;
 
-  // Generate next 7 days
   const dateOptions = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() + i);
     const value = d.toISOString().split("T")[0];
-    const dayLabel = i === 0 ? "Hoy" : i === 1 ? "Mañana" : d.toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short" });
+    const dayLabel =
+      i === 0
+        ? "Hoy"
+        : i === 1
+        ? "Mañana"
+        : d.toLocaleDateString("es-CO", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          });
     return { value, label: dayLabel };
   });
 
-  // Generate time slots (every 30 min)
   const timeOptions: string[] = [];
   for (let h = 8; h <= 22; h++) {
     timeOptions.push(`${String(h).padStart(2, "0")}:00`);
@@ -403,7 +578,11 @@ function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOpti
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1 text-sm max-w-[200px]">
-          {schedule.type === "asap" ? <Clock className="w-3.5 h-3.5 shrink-0" /> : <CalendarClock className="w-3.5 h-3.5 shrink-0" />}
+          {schedule.type === "asap" ? (
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+          )}
           <span className="truncate">{label}</span>
         </Button>
       </PopoverTrigger>
@@ -412,11 +591,15 @@ function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOpti
         <RadioGroup value={mode} onValueChange={(v) => setMode(v as "asap" | "scheduled")}>
           <div className="flex items-center gap-2">
             <RadioGroupItem value="asap" id="sched-asap" />
-            <Label htmlFor="sched-asap" className="text-sm">Lo antes posible</Label>
+            <Label htmlFor="sched-asap" className="text-sm">
+              Lo antes posible
+            </Label>
           </div>
           <div className="flex items-center gap-2">
             <RadioGroupItem value="scheduled" id="sched-later" />
-            <Label htmlFor="sched-later" className="text-sm">Programar</Label>
+            <Label htmlFor="sched-later" className="text-sm">
+              Programar
+            </Label>
           </div>
         </RadioGroup>
 
@@ -425,10 +608,14 @@ function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOpti
             <div>
               <Label className="text-xs text-muted-foreground">Fecha</Label>
               <Select value={date} onValueChange={setDate}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Selecciona día" /></SelectTrigger>
+                <SelectTrigger className="h-9 text-sm">
+                  <SelectValue placeholder="Selecciona día" />
+                </SelectTrigger>
                 <SelectContent>
                   {dateOptions.map((d) => (
-                    <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
+                    <SelectItem key={d.value} value={d.value}>
+                      {d.label}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -436,10 +623,14 @@ function ScheduleButton({ schedule, onScheduleChange }: { schedule: ScheduleOpti
             <div>
               <Label className="text-xs text-muted-foreground">Hora</Label>
               <Select value={time} onValueChange={setTime}>
-                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Selecciona hora" /></SelectTrigger>
+                <SelectTrigger className="h-9 text-sm">
+                  <SelectValue placeholder="Selecciona hora" />
+                </SelectTrigger>
                 <SelectContent>
                   {timeOptions.map((t) => (
-                    <SelectItem key={t} value={t}>{t}</SelectItem>
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>

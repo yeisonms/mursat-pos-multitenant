@@ -136,6 +136,8 @@ const INVENTORY_PURCHASE_KEYWORDS = [
   "insumos",
   "empaque",
   "empaques",
+  "bolsa",
+  "bolsas",
   "desechable",
   "desechables",
   "fruta",
@@ -499,18 +501,19 @@ export function exportProfitabilityToExcel(
   report: ProfitabilityReport,
   periodLabel: string,
   expenses: ProfitabilityExpenseInput[],
-  ranking?: SalesRankingResult
+  ranking?: SalesRankingResult,
+  businessName = "MI NEGOCIO"
 ): void {
   const wb = XLSX.utils.book_new();
 
   const summaryRows = [
-    ["ESTADO DE RESULTADOS (P&G) — LAS DELICIAS DE TUETA", ""],
+    [`ESTADO DE RESULTADOS (P&G) — ${businessName.toUpperCase()}`, ""],
     ["Período", periodLabel],
     ["Órdenes cerradas", report.closedOrdersCount],
     ["", ""],
     ["CONCEPTO", "VALOR (COP)"],
     ["(+) Ventas Netas del Período", Math.round(report.netSales)],
-    ["(-) Costo Real de Insumos Vendidos (Recetas)", -Math.round(report.netCogs)],
+    ["(-) Costo Real de Mercancía / Insumos Vendidos (Kardex)", -Math.round(report.netCogs)],
     ["(-) Mermas y Desperdicios (Kardex)", -Math.round(report.wasteCost)],
     ["(=) UTILIDAD BRUTA", Math.round(report.grossProfit)],
     ["% Margen Bruto", `${report.grossMarginPct.toFixed(1)}%`],
@@ -624,5 +627,6 @@ export function exportProfitabilityToExcel(
   }
 
   const safeLabel = periodLabel.replace(/[^a-zA-Z0-9_-]+/g, "_");
-  XLSX.writeFile(wb, `rentabilidad_tueta_${safeLabel}.xlsx`);
+  const safeBiz = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "negocio";
+  XLSX.writeFile(wb, `rentabilidad_${safeBiz}_${safeLabel}.xlsx`);
 }

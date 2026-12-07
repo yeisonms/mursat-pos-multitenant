@@ -25,9 +25,11 @@ export function useCreateOrder() {
     mutationFn: async ({
       order,
       items,
+      skipKitchenPrint = false,
     }: {
       order: Omit<Order, "id" | "order_number" | "created_at">;
       items: Omit<OrderItem, "id" | "order_id">[];
+      skipKitchenPrint?: boolean;
     }) => {
       let { data: newOrder, error: orderError } = await supabase
         .from("orders")
@@ -35,7 +37,6 @@ export function useCreateOrder() {
         .select()
         .single();
 
-      // Respaldo seguro si aún no se ha ejecutado setup-delivery-control.sql en Supabase
       if (
         orderError &&
         (String(orderError.message || "").includes("delivery_person_id") ||
@@ -63,7 +64,7 @@ export function useCreateOrder() {
 
       if (items.length > 0) {
         const orderItems = items.map(({ product_name, modifiers, ...item }) => {
-          const modText = modifiers?.map(m => m.option_name).join(", ") || "";
+          const modText = modifiers?.map((m) => m.option_name).join(", ") || "";
           const finalNotes = [modText, item.notes].filter(Boolean).join(" - ");
           return {
             order_id: newOrder.id,
@@ -80,55 +81,186 @@ export function useCreateOrder() {
           .insert(orderItems);
         if (itemsError) throw itemsError;
 
-        // Print comandas to assigned printers
-        const productIds = [...new Set(items.map((i) => i.product_id))];
-        const { data: products } = await supabase
-          .from("products")
-          .select("id, category_id")
-          .in("id", productIds);
-        const categoryMap = new Map((products || []).map((p) => [p.id, p.category_id]));
+        if (!skipKitchenPrint) {
+          const productIds = [...new Set(items.map((i) => i.product_id))];
+          const { data: products } = await supabase
+            .from("products")
+            .select("id, category_id")
+            .in("id", productIds);
+          const categoryMap = new Map(
+            (products || []).map((p) => [p.id, p.category_id])
+          );
 
-        const typeLabel = order.type === "domicilio" ? "DOMICILIO" : order.type === "recoger" ? "RECOGER" : "MESA";
-        const orderLabel = `${typeLabel} #${newOrder.order_number}`;
-        const printItems = items.map((item) => {
-          const modText = item.modifiers?.map(m => m.option_name).join(", ") || "";
-          const finalNotes = [modText, item.notes].filter(Boolean).join(" - ");
-          return {
-            product_id: item.product_id,
-            product_name: item.product_name,
-            quantity: item.quantity,
-            notes: finalNotes || null,
-            category_id: categoryMap.get(item.product_id) || null,
-          };
-        });
-        // Fetch waiter name for ticket
-        let waiterName: string | undefined;
-        if (order.waiter_id) {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("full_name")
-            .eq("id", order.waiter_id)
-            .maybeSingle();
-          waiterName = profile?.full_name || undefined;
+          const typeLabel =
+            order.type === "domicilio"
+              ? "DOMICILIO"
+              : order.type === "recoger"
+              ? "RECOGER"
+              : "MESA";
+          const orderLabel = `${typeLabel} #${newOrder.order_number}`;
+          const printItems = items.map((item) => {
+            const modText = item.modifiers?.map((m) => m.option_name).join(", ") || "";
+            const finalNotes = [modText, item.notes].filter(Boolean).join(" - ");
+            return {
+              product_id: item.product_id,
+              product_name: item.product_name,
+              quantity: item.quantity,
+              notes: finalNotes || null,
+              category_id: categoryMap.get(item.product_id) || null,
+            };
+          });
+
+          let waiterName: string | undefined;
+          if (order.waiter_id) {
+            const { data: profile } = await supabase
+              .from("profiles")
+              .select("full_name")
+              .eq("id", order.waiter_id)
+              .maybeSingle();
+            waiterName = profile?.full_name || undefined;
+          }
+
+          printComanda({
+            items: printItems,
+            orderLabel,
+            clientName: order.client_name || undefined,
+            waiterName,
+            orderType: order.type as "mesa" | "domicilio" | "recoger",
+            deliveryAddress: order.delivery_address,
+            deliveryPhone: order.delivery_phone,
+            generalNotes: order.general_notes,
+            totalAmount: newOrder.total_amount,
+          }).catch(console.error);
         }
-
-        printComanda({
-          items: printItems,
-          orderLabel,
-          clientName: order.client_name || undefined,
-          waiterName,
-          orderType: order.type as "mesa" | "domicilio" | "recoger",
-          deliveryAddress: order.delivery_address,
-          deliveryPhone: order.delivery_phone,
-          generalNotes: order.general_notes,
-          totalAmount: newOrder.total_amount,
-        }).catch(console.error);
       }
 
-      return newOrder;
+      return newOrder as Order;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["orders"] });
+    },
+  });
+}
+
+/**
+ * Venta Directa / POS Express en 1 solo paso (para Retail: Cosméticos, Fiestas, etc.
+ * cuando usa_comandas_cocina = false).
+ * Crea la orden, registra los ítems, registra el pago en el arqueo abierto y cierra
+ * inmediatamente la orden en status = 'cerrado' (disparando el descuento de stock en Kardex).
+ */
+export function useCreateExpressSale() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      waiterId,
+      clientName,
+      customerId,
+      generalNotes,
+      items,
+      subtotal,
+      tipAmount,
+      grandTotal,
+      paymentMethod,
+    }: {
+      waiterId: string | null;
+      clientName?: string | null;
+      customerId?: string | null;
+      generalNotes?: string | null;
+      items: Omit<OrderItem, "id" | "order_id">[];
+      subtotal: number;
+      tipAmount: number;
+      grandTotal: number;
+      paymentMethod: string;
+    }) => {
+      if (items.length === 0) {
+        throw new Error("Agrega al menos un producto para cobrar.");
+      }
+
+      // 1. Buscar arqueo de caja abierto del negocio
+      const { data: openRegisters } = await supabase
+        .from("cash_registers")
+        .select("id")
+        .eq("status", "open")
+        .order("opened_at", { ascending: false })
+        .limit(1);
+      const openRegisterId = openRegisters?.[0]?.id ?? null;
+
+      // 2. Crear orden inicialmente en 'pendiente' (asigna order_number consecutivo por tenant)
+      const { data: createdOrder, error: createErr } = await supabase
+        .from("orders")
+        .insert({
+          table_id: null,
+          waiter_id: waiterId,
+          customer_id: customerId || null,
+          client_name: clientName?.trim() || "Cliente Mostrador",
+          general_notes: generalNotes?.trim() || null,
+          status: "pendiente",
+          type: "recoger",
+          total_amount: subtotal,
+          tip_amount: tipAmount,
+          payment_method: paymentMethod,
+        })
+        .select()
+        .single();
+
+      if (createErr || !createdOrder) {
+        throw createErr || new Error("No se pudo crear la venta");
+      }
+
+      // 3. Insertar ítems de la venta antes de cerrar para que el trigger de inventario los descuente
+      const orderItems = items.map(({ product_name, modifiers, ...item }) => {
+        const modText = modifiers?.map((m) => m.option_name).join(", ") || "";
+        const finalNotes = [modText, item.notes].filter(Boolean).join(" - ");
+        return {
+          order_id: createdOrder.id,
+          product_id: item.product_id,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          notes: finalNotes || null,
+          modifiers: modifiers ?? [],
+          status: "activo",
+        };
+      });
+
+      const { error: itemsErr } = await supabase
+        .from("order_items")
+        .insert(orderItems);
+      if (itemsErr) throw itemsErr;
+
+      // 4. Registrar el ingreso en caja
+      const { error: payErr } = await supabase.from("payments").insert({
+        order_id: createdOrder.id,
+        cash_register_id: openRegisterId,
+        amount: grandTotal,
+        method: paymentMethod,
+      });
+      if (payErr) throw payErr;
+
+      // 5. Cerrar inmediatamente la orden -> dispara sync_order_inventory_on_status_change()
+      const nowIso = new Date().toISOString();
+      const { data: closedOrder, error: closeErr } = await supabase
+        .from("orders")
+        .update({
+          status: "cerrado",
+          total_amount: subtotal,
+          tip_amount: tipAmount,
+          closed_at: nowIso,
+          payment_method: paymentMethod,
+        })
+        .eq("id", createdOrder.id)
+        .select()
+        .single();
+
+      if (closeErr) throw closeErr;
+      return (closedOrder || createdOrder) as Order;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["sales-orders"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["supply_items"] });
+      qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["cash-registers"] });
     },
   });
 }
@@ -153,16 +285,17 @@ export function useSearchProducts(search: string) {
   return useQuery({
     queryKey: ["products", "search", search],
     queryFn: async () => {
+      const safe = search.trim().replace(/[%_,]/g, "");
+      if (!safe) return [];
       const { data, error } = await supabase
         .from("products")
         .select("*")
         .eq("is_available", true)
-        .ilike("name", `%${search}%`)
-        .order("name")
-        .limit(20);
+        .or(`name.ilike.%${safe}%,barcode.ilike.%${safe}%,sku.ilike.%${safe}%`)
+        .limit(30);
       if (error) throw error;
       return data;
     },
-    enabled: search.length >= 2,
+    enabled: search.trim().length >= 2,
   });
 }

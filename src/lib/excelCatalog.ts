@@ -4,6 +4,7 @@ import type {
   SupplyCategory,
   SupplyUnit,
   RecipeOrderTypeScope,
+  ProductInventoryMode,
 } from "@/types/database";
 
 // ============================================================================
@@ -37,11 +38,16 @@ export interface ParsedModifierRow {
 
 export interface ParsedProductRow {
   rowNumber: number;
+  sku: string | null;
+  barcode: string | null;
   name: string;
   category_name: string;
   description: string | null;
   price: number;
   cost: number;
+  inventory_mode: ProductInventoryMode;
+  initial_stock: number;
+  min_stock: number;
   modifier_groups: string[];
   track_inventory: boolean;
   is_available: boolean;
@@ -382,14 +388,58 @@ export function parseMasterWorkbook(workbook: XLSX.WorkBook): ParsedWorkbookResu
       const name = String(pickField(r, ["nombre", "producto", "name"])).trim();
       if (!name) return;
 
+      const rawSku = pickField(r, ["sku", "codigo", "referencia", "code"]);
+      const sku = rawSku !== undefined && rawSku !== null ? String(rawSku).trim() || null : null;
+
+      const rawBarcode = pickField(r, [
+        "codigo_barras",
+        "codigo_de_barras",
+        "barcode",
+        "ean",
+        "ean13",
+      ]);
+      const barcode =
+        rawBarcode !== undefined && rawBarcode !== null
+          ? typeof rawBarcode === "number"
+            ? Math.trunc(rawBarcode).toString()
+            : String(rawBarcode).trim() || null
+          : null;
+
       const categoryName = String(
         pickField(r, ["categoria", "category"]) || "General"
       ).trim();
       const description = String(
         pickField(r, ["descripcion", "description"])
       ).trim();
-      const price = Math.max(0, parseExcelNumber(pickField(r, ["precio", "price"]), 0));
-      const cost = Math.max(0, parseExcelNumber(pickField(r, ["costo", "cost"]), 0));
+      const price = Math.max(0, parseExcelNumber(pickField(r, ["precio", "precio_venta", "price"]), 0));
+      const cost = Math.max(0, parseExcelNumber(pickField(r, ["costo", "precio_compra", "cost"]), 0));
+
+      const rawMode = normalizeTextKey(
+        pickField(r, ["modo_inventario", "tipo_inventario", "inventory_mode"])
+      );
+      const trackInventory = parseExcelBoolean(
+        pickField(r, ["descuenta_inventario", "track_inventory"]),
+        true
+      );
+      const initialStock = Math.max(
+        0,
+        parseExcelNumber(pickField(r, ["stock_inicial", "stock_actual", "stock", "initial_stock"]), 0)
+      );
+      const minStock = Math.max(
+        0,
+        parseExcelNumber(pickField(r, ["stock_minimo", "min_stock", "minimo"]), 0)
+      );
+
+      let inventoryMode: ProductInventoryMode = "recipe";
+      if (!trackInventory || ["ninguno", "none", "no", "sin_control"].includes(rawMode)) {
+        inventoryMode = "none";
+      } else if (
+        ["directo", "direct", "retail", "unidad", "stock_directo"].includes(rawMode) ||
+        (!rawMode && (barcode || initialStock > 0))
+      ) {
+        inventoryMode = "direct";
+      }
+
       const modGroupsRaw = String(
         pickField(r, ["grupos_modificadores", "modificadores", "modifier_groups"])
       ).trim();
@@ -408,16 +458,18 @@ export function parseMasterWorkbook(workbook: XLSX.WorkBook): ParsedWorkbookResu
 
       products.push({
         rowNumber: headerRowIndex + idx + 2,
+        sku,
+        barcode,
         name,
         category_name: categoryName,
         description: description || null,
         price,
         cost,
+        inventory_mode: inventoryMode,
+        initial_stock: initialStock,
+        min_stock: minStock,
         modifier_groups: modifierGroups,
-        track_inventory: parseExcelBoolean(
-          pickField(r, ["descuenta_inventario", "track_inventory"]),
-          true
-        ),
+        track_inventory: trackInventory,
         is_available: parseExcelBoolean(
           pickField(r, ["disponible", "activo", "activo_(si_/_no)", "is_available"]),
           true
@@ -509,6 +561,8 @@ function buildGuideSheet(): XLSX.WorkSheet {
     ["Insumo_Descuenta", "Opcional. Nombre exacto o SKU de un insumo en 1_Insumos (ej. Helado Fresa) para descontar stock al elegir esta opción."],
     [""],
     ["VALORES PERMITIDOS EN 3_Productos"],
+    ["SKU / Codigo_Barras", "Opcional en restaurante; recomendado en Retail (cosméticos, fiestas, bebidas) para pistola lectora."],
+    ["Modo_Inventario", "receta (descuenta insumos de 4_Recetas) | directo (descuenta Stock_Inicial 1 a 1 del producto) | ninguno"],
     ["Grupos_Modificadores", "Opcional. Nombres de grupos de 2_Modificadores separados por coma (ej. Sabor de Helado, Toppings)."],
     ["SI / NO", "Aplica para Descuenta_Inventario, Disponible, Visible_Online, Favorito, IVA_Incluido."],
     [""],
@@ -673,11 +727,16 @@ export function buildMasterTemplateWorkbook(): XLSX.WorkBook {
   // 3_Productos
   const productsData = [
     {
+      SKU: "FRU-ENS-01",
+      Codigo_Barras: "",
       "Nombre*": "Ensalada de Frutas Clásica",
       "Categoria*": "Frutería",
       Descripcion: "Fruta fresca picada con crema y queso",
       "Precio*": 12000,
       Costo: 3460,
+      Modo_Inventario: "receta",
+      Stock_Inicial: 0,
+      Stock_Minimo: 0,
       Grupos_Modificadores: "Toppings Adicionales",
       Descuenta_Inventario: "SI",
       Disponible: "SI",
@@ -686,11 +745,16 @@ export function buildMasterTemplateWorkbook(): XLSX.WorkBook {
       IVA_Incluido: "SI",
     },
     {
+      SKU: "HEL-CON-01",
+      Codigo_Barras: "",
       "Nombre*": "Cono 1 Bola",
       "Categoria*": "Helados Artesanales",
       Descripcion: "Cono waffle crocante con 1 bola a elección",
       "Precio*": 6500,
       Costo: 2020,
+      Modo_Inventario: "receta",
+      Stock_Inicial: 0,
+      Stock_Minimo: 0,
       Grupos_Modificadores: "Sabor de Helado, Toppings Adicionales",
       Descuenta_Inventario: "SI",
       Disponible: "SI",
@@ -784,7 +848,7 @@ export function buildMasterTemplateWorkbook(): XLSX.WorkBook {
 
 export function downloadMasterTemplateExcel(): void {
   const wb = buildMasterTemplateWorkbook();
-  XLSX.writeFile(wb, "plantilla_maestra_las_delicias_de_tueta.xlsx");
+  XLSX.writeFile(wb, "plantilla_maestra_mursat_pos.xlsx");
 }
 
 export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" = "full"): Promise<void> {
@@ -926,11 +990,21 @@ export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" =
         .join(", ");
 
       return {
+        SKU: p.sku || "",
+        Codigo_Barras: p.barcode || "",
         "Nombre*": p.name,
         "Categoria*": cat?.name || "General",
         Descripcion: p.description || "",
         "Precio*": Number(p.price || 0),
         Costo: Number(p.cost || 0),
+        Modo_Inventario:
+          p.inventory_mode === "direct"
+            ? "directo"
+            : p.inventory_mode === "none"
+            ? "ninguno"
+            : "receta",
+        Stock_Inicial: Number(p.stock_quantity || 0),
+        Stock_Minimo: Number(p.min_stock || 0),
         Grupos_Modificadores: assignedGroups,
         Descuenta_Inventario: p.track_inventory === false ? "NO" : "SI",
         Disponible: p.is_available ? "SI" : "NO",
@@ -944,11 +1018,16 @@ export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" =
         ? productRows
         : [
             {
+              SKU: "",
+              Codigo_Barras: "",
               "Nombre*": "",
               "Categoria*": "",
               Descripcion: "",
               "Precio*": 0,
               Costo: 0,
+              Modo_Inventario: "directo",
+              Stock_Inicial: 0,
+              Stock_Minimo: 0,
               Grupos_Modificadores: "",
               Descuenta_Inventario: "SI",
               Disponible: "SI",
@@ -998,8 +1077,8 @@ export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" =
 
   const filename =
     mode === "full"
-      ? `catalogo_completo_delicias_tueta_${today}.xlsx`
-      : `insumos_delicias_tueta_${today}.xlsx`;
+      ? `catalogo_completo_mursat_pos_${today}.xlsx`
+      : `insumos_mursat_pos_${today}.xlsx`;
   XLSX.writeFile(wb, filename);
 }
 
@@ -1262,7 +1341,26 @@ export async function executeMasterImport(
       let productId = productByName.get(prodKey);
 
       if (productId) {
-        summary.productsSkipped++;
+        if (
+          options.existingSupplyMode === "add_purchase" &&
+          row.inventory_mode === "direct" &&
+          row.initial_stock > 0
+        ) {
+          const { error: restockErr } = await supabase.rpc(
+            "register_product_stock_movement",
+            {
+              p_product_id: productId,
+              p_movement_type: "compra_entrada",
+              p_quantity: row.initial_stock,
+              p_unit_cost: row.cost > 0 ? row.cost : null,
+              p_notes: "Entrada masiva retail desde Excel",
+            }
+          );
+          if (restockErr) throw restockErr;
+          summary.suppliesRestocked++;
+        } else {
+          summary.productsSkipped++;
+        }
       } else {
         const catKey = normalizeTextKey(row.category_name);
         let categoryId = catByName.get(catKey);
@@ -1288,11 +1386,16 @@ export async function executeMasterImport(
         const { data: newProd, error: prodErr } = await supabase
           .from("products")
           .insert({
+            sku: row.sku,
+            barcode: row.barcode,
             name: row.name,
             description: row.description,
             category_id: categoryId,
             price: row.price,
             cost: row.cost,
+            inventory_mode: row.inventory_mode,
+            stock_quantity: 0,
+            min_stock: row.min_stock,
             track_inventory: row.track_inventory,
             is_available: row.is_available,
             is_visible_online: row.is_visible_online,
@@ -1306,6 +1409,20 @@ export async function executeMasterImport(
         productId = newProd.id;
         productByName.set(prodKey, productId);
         summary.productsCreated++;
+
+        if (row.inventory_mode === "direct" && row.initial_stock > 0) {
+          const { error: initStockErr } = await supabase.rpc(
+            "register_product_stock_movement",
+            {
+              p_product_id: productId,
+              p_movement_type: "inventario_inicial",
+              p_quantity: row.initial_stock,
+              p_unit_cost: row.cost,
+              p_notes: "Inventario inicial retail desde Excel",
+            }
+          );
+          if (initStockErr) throw initStockErr;
+        }
 
         // Asociar grupos modificadores si se indicaron
         if (row.modifier_groups.length > 0) {

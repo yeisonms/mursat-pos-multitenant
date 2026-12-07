@@ -31,6 +31,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   computeProfitabilityReport,
   computeSalesRanking,
@@ -62,6 +63,7 @@ function formatMoney(value: number): string {
 export default function ProfitabilityTab() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { tenant } = useAuth();
 
   const initialMonth = useMemo(() => {
     const param = searchParams.get("month");
@@ -304,7 +306,15 @@ export default function ProfitabilityTab() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => exportProfitabilityToExcel(report, monthStr, expenses, ranking)}
+            onClick={() =>
+              exportProfitabilityToExcel(
+                report,
+                monthStr,
+                expenses,
+                ranking,
+                tenant?.name || "MI NEGOCIO"
+              )
+            }
             className="rounded-xl h-10 gap-2 border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
           >
             <Download className="h-4 w-4" />

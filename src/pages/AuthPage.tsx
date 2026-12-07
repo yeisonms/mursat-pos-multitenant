@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { getDefaultRouteForRole } from "@/lib/roleAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Loader2,
   ShieldAlert,
-  IceCreamCone,
+  ScanBarcode,
   Mail,
   Lock,
   Eye,
@@ -33,23 +34,28 @@ export default function AuthPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
-  const { session, isActive, role, profileLoading } = useAuth();
+  const { session, isActive, role, tenantId, isSuperadmin, modules, profileLoading } = useAuth();
   const isMobile = useIsMobile();
 
-  // Show inactive alert if redirected from ProtectedRoute
   useEffect(() => {
     if (searchParams.get("inactive") === "true") {
       setInactiveAlert(true);
     }
   }, [searchParams]);
 
-  // If already logged in and active, redirect
   useEffect(() => {
     if (session && !profileLoading && isActive === true) {
-      const dest = role === "admin" && !isMobile ? "/admin/products" : "/restaurant/tables";
+      if (!tenantId && (isSuperadmin || role === "admin")) {
+        navigate("/admin/tenants", { replace: true });
+        return;
+      }
+      const dest =
+        role === "admin" && !isMobile
+          ? "/admin/products"
+          : getDefaultRouteForRole(role, modules);
       navigate(dest, { replace: true });
     }
-  }, [session, isActive, role, profileLoading, navigate, isMobile]);
+  }, [session, isActive, role, tenantId, isSuperadmin, modules, profileLoading, navigate, isMobile]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,9 +72,8 @@ export default function AuthPage() {
         if (error) throw error;
         toast({
           title: "Cuenta creada",
-          description: "Tu cuenta ha sido creada y está pendiente de aprobación por el Administrador.",
+          description: "Tu cuenta ha sido creada. Si eres el primer administrador, inicia sesión para configurar tu primer negocio.",
         });
-        // Sign out immediately after signup since is_active defaults to false
         await supabase.auth.signOut();
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({
@@ -77,12 +82,11 @@ export default function AuthPage() {
         });
         if (error) throw error;
 
-        // Check is_active before allowing access
         const { data: profile } = await supabase
           .from("profiles")
           .select("is_active, role")
           .eq("id", data.user.id)
-          .single();
+          .maybeSingle();
 
         if (!profile?.is_active) {
           await supabase.auth.signOut();
@@ -90,8 +94,7 @@ export default function AuthPage() {
           return;
         }
 
-        const dest = profile.role === "admin" && !isMobile ? "/admin/products" : "/restaurant/tables";
-        navigate(dest, { replace: true });
+        navigate("/", { replace: true });
       }
     } catch (error: any) {
       toast({
@@ -106,34 +109,33 @@ export default function AuthPage() {
 
   return (
     <main className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-background">
-      {/* Left Editorial Pastel Showcase (Desktop) */}
+      {/* Left Showcase (Desktop) */}
       <section className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-12 xl:p-16 overflow-hidden bg-gradient-to-br from-pastel-pink/80 via-background to-pastel-lavender/65 border-r border-border/50">
-        {/* Soft ambient pastel washes */}
         <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-pastel-blush/60 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-pastel-mint/70 blur-3xl pointer-events-none" />
 
         {/* Brand Identity */}
         <div className="relative z-10 flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-2xl bg-card/95 shadow-premium-soft border border-border/60 flex items-center justify-center text-primary">
-            <IceCreamCone className="h-6 w-6" />
+            <Store className="h-6 w-6" />
           </div>
           <div>
             <span className="block text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground">
-              Heladería y Frutería Artesanal
+              Plataforma SaaS Multi-Negocio
             </span>
             <h1 className="font-headline text-2xl xl:text-3xl font-bold text-primary tracking-tight">
-              Las Delicias de Tueta
+              Mursat POS
             </h1>
           </div>
         </div>
 
-        {/* Curated Editorial Photo & Tagline */}
+        {/* Visual Showcase */}
         <div className="relative z-10 my-8 flex flex-col items-center">
           <div className="w-full max-w-lg rounded-3xl overflow-hidden shadow-premium border border-white/90 bg-white/70 backdrop-blur-sm p-2.5">
             <div className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-pastel-pink/40">
               <img
                 src="/login-heladeria.jpg"
-                alt="Helados artesanales y frutas frescas de Las Delicias de Tueta"
+                alt="Mursat POS Punto de Venta e Inventario"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-foreground/15 via-transparent to-transparent pointer-events-none" />
@@ -142,23 +144,23 @@ export default function AuthPage() {
 
           <div className="mt-8 text-center max-w-md">
             <p className="font-headline text-2xl text-foreground font-semibold leading-snug">
-              Gestión artesanal con dulzura y precisión
+              Un solo sistema para restaurantes, heladerías y comercios retail
             </p>
             <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-              Controla tu punto de venta, mesas, domicilios y pedidos en línea desde un solo lugar diseñado para tu heladería.
+              Opera caja rápida con lector de código de barras, recetas e insumos, mesas, domicilios, finanzas P&amp;G y catálogo en línea con datos aislados por negocio.
             </p>
           </div>
         </div>
 
-        {/* Pastel Module Pills */}
+        {/* Module Pills */}
         <div className="relative z-10 flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-card/95 border border-border/60 text-xs font-semibold text-foreground shadow-premium-soft">
-            <Store className="h-3.5 w-3.5 text-primary" />
-            Mostrador
+            <ScanBarcode className="h-3.5 w-3.5 text-primary" />
+            Retail &amp; Código de Barras
           </span>
           <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pastel-blush/85 border border-border/50 text-xs font-semibold text-pastel-blush-foreground shadow-premium-soft">
             <UtensilsCrossed className="h-3.5 w-3.5 text-primary" />
-            Mesas
+            Mesas &amp; Recetas
           </span>
           <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pastel-mint/90 border border-pastel-mint-foreground/15 text-xs font-semibold text-pastel-mint-foreground shadow-premium-soft">
             <Bike className="h-3.5 w-3.5 text-pastel-mint-foreground" />
@@ -173,24 +175,22 @@ export default function AuthPage() {
 
       {/* Right Authentication Form Panel */}
       <section className="lg:col-span-6 xl:col-span-5 relative flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14 overflow-hidden">
-        {/* Subtle pastel halo on mobile / small screens */}
         <div className="lg:hidden absolute -top-24 -right-24 w-72 h-72 rounded-full bg-pastel-pink/60 blur-3xl pointer-events-none" />
         <div className="lg:hidden absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-pastel-mint/60 blur-3xl pointer-events-none" />
 
         {/* Mobile Brand Header */}
         <div className="lg:hidden relative z-10 flex flex-col items-center text-center mb-6">
           <div className="w-14 h-14 rounded-2xl bg-card shadow-premium-soft border border-border/70 flex items-center justify-center text-primary mb-3">
-            <IceCreamCone className="h-7 w-7" />
+            <Store className="h-7 w-7" />
           </div>
           <span className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground">
-            Heladería y Frutería Artesanal
+            Punto de Venta Cloud
           </span>
           <h1 className="font-headline text-2xl font-bold text-primary tracking-tight mt-0.5">
-            Las Delicias de Tueta
+            Mursat POS
           </h1>
         </div>
 
-        {/* Elevated Boutique Auth Card */}
         <div className="relative z-10 w-full max-w-md bg-card rounded-3xl border border-border/70 shadow-premium p-7 sm:p-10 transition-all duration-300">
           <div className="mb-7">
             <h2 className="font-headline text-3xl font-bold text-foreground tracking-tight">
@@ -198,8 +198,8 @@ export default function AuthPage() {
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {isSignUp
-                ? "Regístrate en Las Delicias de Tueta para comenzar"
-                : "Ingresa tus credenciales para continuar"}
+                ? "Regístrate en Mursat POS para comenzar"
+                : "Ingresa las credenciales de tu negocio para continuar"}
             </p>
           </div>
 
@@ -207,7 +207,7 @@ export default function AuthPage() {
             <Alert variant="destructive" className="mb-6 rounded-2xl border-destructive/30 bg-destructive/5">
               <ShieldAlert className="h-4 w-4" />
               <AlertDescription className="ml-2">
-                Cuenta pendiente de aprobación por el Administrador. Contacta a soporte.
+                Cuenta pendiente de aprobación por el Administrador del negocio. Contacta a soporte.
               </AlertDescription>
             </Alert>
           )}
@@ -222,7 +222,7 @@ export default function AuthPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="admin@tueta.com"
+                  placeholder="admin@minegocio.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required

@@ -1,5 +1,56 @@
+export type TenantBusinessType = "restaurante" | "heladeria" | "retail" | "mixto";
+
+export interface TenantModules {
+  usa_mesas: boolean;
+  usa_comandas_cocina: boolean;
+  usa_domicilios: boolean;
+  usa_recetas_insumos: boolean;
+  usa_codigo_barras: boolean;
+  usa_stock_directo: boolean;
+  usa_pedidos_web: boolean;
+  usa_finanzas_gastos: boolean;
+  usa_conciliacion_transferencias: boolean;
+}
+
+export type TenantModuleKey = keyof TenantModules;
+
+export const DEFAULT_TENANT_MODULES: TenantModules = {
+  usa_mesas: true,
+  usa_comandas_cocina: true,
+  usa_domicilios: true,
+  usa_recetas_insumos: true,
+  usa_codigo_barras: false,
+  usa_stock_directo: true,
+  usa_pedidos_web: true,
+  usa_finanzas_gastos: true,
+  usa_conciliacion_transferencias: false,
+};
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  business_type: TenantBusinessType;
+  logo_url: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  currency_code: string;
+  locale: string;
+  timezone: string;
+  is_active: boolean;
+  plan_code: string;
+  last_order_number: number;
+  active_modules: Partial<TenantModules> | null;
+  settings: Record<string, unknown> | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type ProductInventoryMode = "none" | "recipe" | "direct";
+
 export interface Category {
   id: string;
+  tenant_id?: string;
   name: string;
   sort_order: number;
   is_visible_online: boolean;
@@ -10,8 +61,11 @@ export interface Category {
 
 export interface Product {
   id: string;
+  tenant_id?: string;
   name: string;
   description: string | null;
+  sku?: string | null;
+  barcode?: string | null;
   price: number;
   cost: number | null;
   category_id: string | null;
@@ -21,10 +75,14 @@ export interface Product {
   is_favorite: boolean;
   is_visible_online: boolean;
   track_inventory?: boolean;
+  inventory_mode?: ProductInventoryMode;
+  stock_quantity?: number;
+  min_stock?: number;
 }
 
 export interface Order {
   id: string;
+  tenant_id?: string;
   order_number: number;
   table_id: string | null;
   waiter_id: string | null;
@@ -61,6 +119,7 @@ export interface SelectedModifier {
 
 export interface OrderItem {
   id?: string;
+  tenant_id?: string;
   order_id?: string;
   product_id: string;
   product_name: string;
@@ -72,6 +131,7 @@ export interface OrderItem {
 
 export interface Table {
   id: string;
+  tenant_id?: string;
   name: string;
   area_id: string | null;
   capacity: number;
@@ -87,11 +147,13 @@ export interface Table {
 
 export interface Area {
   id: string;
+  tenant_id?: string;
   name: string;
 }
 
 export interface Printer {
   id: string;
+  tenant_id?: string;
   name: string;
   ip_address: string | null;
   port: number | null;
@@ -99,12 +161,14 @@ export interface Printer {
 
 export interface CategoryPrinter {
   id: string;
+  tenant_id?: string;
   category_id: string;
   printer_id: string;
 }
 
 export interface ModifierGroup {
   id: string;
+  tenant_id?: string;
   name: string;
   public_name: string | null;
   price_logic: 'sum' | 'max' | 'average';
@@ -114,18 +178,21 @@ export interface ModifierGroup {
 
 export interface ModifierOption {
   id: string;
+  tenant_id?: string;
   group_id: string;
   name: string;
   price_extra: number;
 }
 
 export interface ProductModifier {
+  tenant_id?: string;
   product_id: string;
   group_id: string;
 }
 
 export interface Customer {
   id: string;
+  tenant_id?: string;
   name: string;
   phone: string | null;
   notes: string | null;
@@ -133,6 +200,7 @@ export interface Customer {
 
 export interface PaymentMethod {
   id: string;
+  tenant_id?: string;
   name: string;
   is_active: boolean;
   created_at: string;
@@ -140,6 +208,7 @@ export interface PaymentMethod {
 
 export interface TransferReconciliation {
   id: string;
+  tenant_id?: string;
   order_id: string;
   cash_register_id: string | null;
   shift_date: string;
@@ -153,6 +222,7 @@ export interface TransferReconciliation {
 
 export interface CashRegister {
   id: string;
+  tenant_id?: string;
   opened_at: string;
   closed_at: string | null;
   opened_by: string | null;
@@ -166,12 +236,14 @@ export interface CashRegister {
 
 export interface ExpenseCategory {
   id: string;
+  tenant_id?: string;
   name: string;
   created_at: string;
 }
 
 export interface Expense {
   id: string;
+  tenant_id?: string;
   expense_date: string;
   amount: number;
   category_id: string;
@@ -207,6 +279,7 @@ export type SupplyUnit =
 
 export interface SupplyItem {
   id: string;
+  tenant_id?: string;
   sku: string | null;
   name: string;
   category: SupplyCategory;
@@ -228,6 +301,7 @@ export type RecipeOrderTypeScope =
 
 export interface ProductRecipeItem {
   id: string;
+  tenant_id?: string;
   product_id: string;
   supply_item_id: string;
   quantity_per_unit: number;
@@ -240,6 +314,7 @@ export interface ProductRecipeItem {
 
 export interface ModifierOptionRecipeItem {
   id: string;
+  tenant_id?: string;
   modifier_option_id: string;
   supply_item_id: string;
   quantity_per_selection: number;
@@ -258,7 +333,9 @@ export type InventoryMovementType =
 
 export interface InventoryMovement {
   id: string;
-  supply_item_id: string;
+  tenant_id?: string;
+  supply_item_id: string | null;
+  product_id?: string | null;
   movement_type: InventoryMovementType;
   quantity: number;
   previous_stock: number;
@@ -270,5 +347,6 @@ export interface InventoryMovement {
   notes: string | null;
   created_by: string | null;
   created_at: string;
-  supply_items?: Pick<SupplyItem, "id" | "name" | "unit" | "category">;
+  supply_items?: Pick<SupplyItem, "id" | "name" | "unit" | "category"> | null;
+  products?: Pick<Product, "id" | "name" | "sku" | "barcode"> | null;
 }

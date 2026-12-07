@@ -1,6 +1,31 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { Product } from "@/types/database";
+import type { InventoryMovementType, Product } from "@/types/database";
+
+/**
+ * Busca coincidencia exacta por Código de Barras o SKU (insensible a mayúsculas/espacios).
+ * Diseñado para captura instantánea con lector láser USB/Bluetooth en caja.
+ */
+export function findProductByBarcodeOrSku(
+  products: Product[],
+  rawCode: string
+): Product | undefined {
+  const code = String(rawCode ?? "").trim();
+  if (!code) return undefined;
+  const lower = code.toLowerCase();
+
+  return (
+    products.find(
+      (p) => p.is_available !== false && p.barcode && p.barcode.trim() === code
+    ) ||
+    products.find(
+      (p) =>
+        p.is_available !== false &&
+        p.sku &&
+        p.sku.trim().toLowerCase() === lower
+    )
+  );
+}
 
 export function useProducts() {
   return useQuery<Product[]>({
@@ -11,7 +36,7 @@ export function useProducts() {
         .select("*")
         .order("name", { ascending: true });
       if (error) throw error;
-      return data;
+      return data as Product[];
     },
   });
 }
@@ -19,12 +44,49 @@ export function useProducts() {
 export function useCreateProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (product: Omit<Product, "id">) => {
-      const { data, error } = await supabase.from("products").insert(product).select().single();
+    mutationFn: async (
+      product: Omit<Product, "id"> & { initial_stock?: number }
+    ) => {
+      const { initial_stock, ...dbPayload } = product;
+      const { data, error } = await supabase
+        .from("products")
+        .insert({
+          ...dbPayload,
+          sku: dbPayload.sku?.trim() || null,
+          barcode: dbPayload.barcode?.trim() || null,
+          stock_quantity: 0,
+        })
+        .select()
+        .single();
       if (error) throw error;
-      return data;
+
+      const created = data as Product;
+
+      // Si es producto de stock directo con inventario inicial > 0, registrarlo vía Kardex RPC
+      if (
+        created.inventory_mode === "direct" &&
+        initial_stock &&
+        Number(initial_stock) > 0
+      ) {
+        const { error: movErr } = await supabase.rpc(
+          "register_product_stock_movement",
+          {
+            p_product_id: created.id,
+            p_movement_type: "inventario_inicial",
+            p_quantity: Number(initial_stock),
+            p_unit_cost: Number(dbPayload.cost || 0),
+            p_notes: "Inventario inicial al crear producto",
+          }
+        );
+        if (movErr) throw movErr;
+      }
+
+      return created;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+    },
   });
 }
 
@@ -32,9 +94,21 @@ export function useUpdateProduct() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...updates }: Partial<Product> & { id: string }) => {
-      const { data, error } = await supabase.from("products").update(updates).eq("id", id).select().single();
+      const cleanUpdates = { ...updates };
+      if (cleanUpdates.sku !== undefined) {
+        cleanUpdates.sku = cleanUpdates.sku?.trim() || null;
+      }
+      if (cleanUpdates.barcode !== undefined) {
+        cleanUpdates.barcode = cleanUpdates.barcode?.trim() || null;
+      }
+      const { data, error } = await supabase
+        .from("products")
+        .update(cleanUpdates)
+        .eq("id", id)
+        .select()
+        .single();
       if (error) throw error;
-      return data;
+      return data as Product;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
   });
@@ -48,5 +122,46 @@ export function useDeleteProduct() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
+  });
+}
+
+export function useRegisterProductStockMovement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: {
+      product_id: string;
+      movement_type: Extract<
+        InventoryMovementType,
+        | "compra_entrada"
+        | "merma_desperdicio"
+        | "ajuste_positivo"
+        | "ajuste_negativo"
+        | "inventario_inicial"
+      >;
+      quantity: number;
+      unit_cost?: number | null;
+      notes?: string | null;
+    }) => {
+      const { data, error } = await supabase.rpc(
+        "register_product_stock_movement",
+        {
+          p_product_id: params.product_id,
+          p_movement_type: params.movement_type,
+          p_quantity: Number(params.quantity),
+          p_unit_cost:
+            params.unit_cost !== undefined && params.unit_cost !== null
+              ? Number(params.unit_cost)
+              : null,
+          p_notes: params.notes?.trim() || null,
+        }
+      );
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["profitability-movements"] });
+    },
   });
 }

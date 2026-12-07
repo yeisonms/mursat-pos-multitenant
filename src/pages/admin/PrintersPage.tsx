@@ -8,30 +8,38 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Printer, Wifi, Loader2, CheckCircle2, XCircle, Save, Plus, Trash2, MonitorCheck } from "lucide-react";
-import { PRINT_MODE_KEY } from "@/components/PrintListener";
+import { PRINT_MODE_KEY, getPrintModeKey } from "@/components/PrintListener";
+import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 
 type TestStatus = "idle" | "testing" | "success" | "error";
 
 export default function PrintersPage() {
+  const { tenantId } = useAuth();
+  const storageKey = getPrintModeKey(tenantId);
   const { data: printers = [], isLoading } = usePrinters();
   const updatePrinter = useUpdatePrinter();
   const createPrinter = useCreatePrinter();
   const deletePrinter = useDeletePrinter();
 
   const [printMode, setPrintMode] = useState(
-    () => localStorage.getItem(PRINT_MODE_KEY) === "enabled"
+    () =>
+      localStorage.getItem(storageKey) === "enabled" ||
+      (!tenantId && localStorage.getItem(PRINT_MODE_KEY) === "enabled")
   );
   const [isClearingQueue, setIsClearingQueue] = useState(false);
 
   const handlePrintModeToggle = (checked: boolean) => {
     const value = checked ? "enabled" : "disabled";
-    localStorage.setItem(PRINT_MODE_KEY, value);
+    localStorage.setItem(storageKey, value);
+    if (!tenantId) {
+      localStorage.setItem(PRINT_MODE_KEY, value);
+    }
     setPrintMode(checked);
     window.dispatchEvent(new CustomEvent("tueta_print_mode_changed", { detail: value }));
     toast.success(checked ? "✅ Modo Impresión Activado" : "🔕 Modo Impresión Desactivado", {
       description: checked
-        ? "Este equipo recibirá y enviará comandas a cocina."
+        ? "Este equipo recibirá e imprimirá los tickets de este negocio."
         : "Este equipo no procesará trabajos de impresión.",
     });
   };

@@ -1,3 +1,5 @@
+import type { TenantModules } from "@/types/database";
+
 export type AppRole =
   | "admin"
   | "subadmin"
@@ -45,23 +47,40 @@ export function hasAllowedRole(
   return allowedRoles.includes(role);
 }
 
-export function getDefaultRouteForRole(role: string | null | undefined): string {
+export function getDefaultRouteForRole(
+  role: string | null | undefined,
+  modules?: Partial<TenantModules> | null
+): string {
   switch (role) {
     case "admin":
     case "subadmin":
     case "cajero":
       return "/restaurant/counter";
     case "domiciliario":
+      if (modules && modules.usa_domicilios === false) {
+        return "/restaurant/counter";
+      }
       return "/restaurant/delivery";
     case "mesero":
     case "cocina":
     default:
+      if (modules && modules.usa_mesas === false) {
+        return "/restaurant/counter";
+      }
       return "/restaurant/tables";
   }
 }
 
-export function getAdminIndexRouteForRole(role: string | null | undefined): string {
+export function getAdminIndexRouteForRole(
+  role: string | null | undefined,
+  modules?: Partial<TenantModules> | null
+): string {
   if (role === "admin" || role === "subadmin") return "/admin/products";
-  if (role === "cajero") return "/admin/insumos";
-  return getDefaultRouteForRole(role);
+  if (role === "cajero") {
+    if (modules && modules.usa_recetas_insumos === false) {
+      return "/admin/sales";
+    }
+    return "/admin/insumos";
+  }
+  return getDefaultRouteForRole(role, modules);
 }

@@ -1,13 +1,16 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCreateOrder } from "@/hooks/useOrders";
+import { useCreateOrder, useCreateExpressSale } from "@/hooks/useOrders";
+import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useToast } from "@/hooks/use-toast";
 import { OrderStep1 } from "./OrderStep1";
 import { OrderStep2 } from "./OrderStep2";
+import { CheckoutDialog } from "./CheckoutDialog";
 import type { OrderItem, Customer } from "@/types/database";
 
-export interface CartItem extends Omit<OrderItem, "id" | "order_id"> { }
+export interface CartItem extends Omit<OrderItem, "id" | "order_id"> {}
 
 interface CustomerSelection {
   customer: Customer | null;
@@ -20,30 +23,56 @@ interface Props {
 }
 
 export function NewOrderSheet({ open, onOpenChange }: Props) {
-  const { user } = useAuth();
+  const { user, hasModule } = useAuth();
+  const usesKitchen = hasModule("usa_comandas_cocina");
+  const isExpressMode = !usesKitchen;
+
+  const { info: restaurantInfo } = useRestaurantInfo();
+  const tipRate = isExpressMode ? 0 : restaurantInfo?.default_tip_percentage ?? 0;
+
   const { toast } = useToast();
   const createOrder = useCreateOrder();
+  const createExpressSale = useCreateExpressSale();
 
-  const [step, setStep] = useState<1 | 2>(1);
-  const [customerSelection, setCustomerSelection] = useState<CustomerSelection>({ customer: null, displayName: "" });
+  const [step, setStep] = useState<1 | 2>(isExpressMode ? 2 : 1);
+  const [customerSelection, setCustomerSelection] = useState<CustomerSelection>({
+    customer: null,
+    displayName: "",
+  });
   const [notes, setNotes] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [expressCheckoutOpen, setExpressCheckoutOpen] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setStep(isExpressMode ? 2 : 1);
+    }
+  }, [open, isExpressMode]);
 
   const total = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
 
   const resetAll = () => {
-    setStep(1);
+    setStep(isExpressMode ? 2 : 1);
     setCustomerSelection({ customer: null, displayName: "" });
     setNotes("");
     setCart([]);
+    setExpressCheckoutOpen(false);
   };
 
   const handleAddToCart = (item: CartItem) => {
     setCart((prev) => {
-      const existing = prev.findIndex((c) => c.product_id === item.product_id && c.notes === item.notes && JSON.stringify(c.modifiers || []) === JSON.stringify(item.modifiers || []));
+      const existing = prev.findIndex(
+        (c) =>
+          c.product_id === item.product_id &&
+          c.notes === item.notes &&
+          JSON.stringify(c.modifiers || []) === JSON.stringify(item.modifiers || [])
+      );
       if (existing >= 0) {
         const updated = [...prev];
-        updated[existing] = { ...updated[existing], quantity: updated[existing].quantity + item.quantity };
+        updated[existing] = {
+          ...updated[existing],
+          quantity: updated[existing].quantity + item.quantity,
+        };
         return updated;
       }
       return [...prev, item];
@@ -59,6 +88,11 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
   };
 
   const handleCloseOrder = async () => {
+    if (isExpressMode) {
+      setExpressCheckoutOpen(true);
+      return;
+    }
+
     try {
       await createOrder.mutateAsync({
         order: {
@@ -82,47 +116,122 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
           estimated_time: null,
         },
         items: cart,
+        skipKitchenPrint: !usesKitchen,
       });
       toast({ title: "Pedido creado exitosamente" });
       resetAll();
       onOpenChange(false);
     } catch (err: any) {
-      const msg = err?.message || "Error desconocido";
-      console.error("Error al crear pedido:", err);
-      toast({ title: "Error al crear pedido", description: msg, variant: "destructive" });
+      toast({
+        title: "Error al crear pedido",
+        description: err?.message || "Error desconocido",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleConfirmExpressPayment = async (data: {
+    tipAmount: number;
+    paymentMethod: string;
+    grandTotal: number;
+  }) => {
+    try {
+      const closed = await createExpressSale.mutateAsync({
+        waiterId: user?.id || null,
+        clientName: customerSelection.displayName || "Cliente Mostrador",
+        customerId: customerSelection.customer?.id || null,
+        generalNotes: notes || null,
+        items: cart,
+        subtotal: total,
+        tipAmount: data.tipAmount,
+        grandTotal: data.grandTotal,
+        paymentMethod: data.paymentMethod,
+      });
+      toast({
+        title: `Venta #${closed.order_number} cobrada y cerrada`,
+        description: `Total pagado: $${data.grandTotal.toLocaleString("es-CO")} (${data.paymentMethod})`,
+      });
+      resetAll();
+      onOpenChange(false);
+    } catch (err: any) {
+      toast({
+        title: "Error al procesar la venta",
+        description: err?.message || "Error desconocido",
+        variant: "destructive",
+      });
     }
   };
 
   return (
-    <Sheet open={open} onOpenChange={(v) => { if (!v) resetAll(); onOpenChange(v); }}>
-      <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col p-0">
-        <SheetHeader className="px-4 pt-4 pb-2 border-b border-border">
-          <SheetTitle>{step === 1 ? "Nuevo Pedido" : "Seleccionar Productos"}</SheetTitle>
-        </SheetHeader>
-        <div className="flex-1 overflow-auto">
-          {step === 1 ? (
-            <OrderStep1
-              customerSelection={customerSelection}
-              setCustomerSelection={setCustomerSelection}
-              notes={notes}
-              setNotes={setNotes}
-              userId={user?.email ?? "—"}
-              onContinue={() => setStep(2)}
-            />
-          ) : (
-            <OrderStep2
-              cart={cart}
-              total={total}
-              onAddToCart={handleAddToCart}
-              onRemoveFromCart={handleRemoveFromCart}
-              onUpdateCartItem={handleUpdateCartItem}
-              onCloseOrder={handleCloseOrder}
-              isSubmitting={createOrder.isPending}
-              onBack={() => setStep(1)}
-            />
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(v) => {
+          if (!v) resetAll();
+          onOpenChange(v);
+        }}
+      >
+        <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col p-0">
+          <SheetHeader className="px-4 pt-4 pb-2 border-b border-border">
+            <SheetTitle>
+              {isExpressMode
+                ? "Venta Rápida / Caja POS"
+                : step === 1
+                ? "Nuevo Pedido"
+                : "Seleccionar Productos"}
+            </SheetTitle>
+            {isExpressMode && (
+              <div className="pt-1">
+                <Input
+                  placeholder="Nombre del cliente (opcional)..."
+                  value={customerSelection.displayName}
+                  onChange={(e) =>
+                    setCustomerSelection({ customer: null, displayName: e.target.value })
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            )}
+          </SheetHeader>
+          <div className="flex-1 overflow-auto">
+            {step === 1 && !isExpressMode ? (
+              <OrderStep1
+                customerSelection={customerSelection}
+                setCustomerSelection={setCustomerSelection}
+                notes={notes}
+                setNotes={setNotes}
+                userId={user?.email ?? "—"}
+                onContinue={() => setStep(2)}
+              />
+            ) : (
+              <OrderStep2
+                cart={cart}
+                total={total}
+                onAddToCart={handleAddToCart}
+                onRemoveFromCart={handleRemoveFromCart}
+                onUpdateCartItem={handleUpdateCartItem}
+                onCloseOrder={handleCloseOrder}
+                isSubmitting={createOrder.isPending || createExpressSale.isPending}
+                onBack={() => (isExpressMode ? onOpenChange(false) : setStep(1))}
+                hideBackButton={isExpressMode}
+                autoFocusScanner={open}
+                primaryActionLabel={isExpressMode ? "Cobrar y Cerrar Venta" : undefined}
+              />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <CheckoutDialog
+        open={expressCheckoutOpen}
+        onOpenChange={setExpressCheckoutOpen}
+        title="Cobrar y Cerrar Venta"
+        subtitle={customerSelection.displayName || "Venta Directa de Mostrador"}
+        consumedTotal={total}
+        closing={createExpressSale.isPending}
+        tipRate={tipRate}
+        onConfirm={handleConfirmExpressPayment}
+      />
+    </>
   );
 }
