@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 
 export interface OpeningHoursSlot {
@@ -58,24 +59,26 @@ const DEFAULT_OPENING_HOURS: OpeningHours = {
 
 export function useRestaurantInfo() {
   const queryClient = useQueryClient();
+  const { tenantId } = useAuth();
 
   const query = useQuery({
-    queryKey: ["restaurant_info"],
+    queryKey: ["restaurant_info", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async (): Promise<RestaurantInfo> => {
-      // Try to fetch existing record
       const { data, error } = await supabase
         .from("restaurant_info")
         .select("*")
+        .eq("tenant_id", tenantId!)
         .limit(1)
         .maybeSingle();
 
       if (error) throw error;
 
-      // If no record exists, create one
+      // If no record exists for this tenant, create one
       if (!data) {
         const { data: newData, error: insertError } = await supabase
           .from("restaurant_info")
-          .insert({ name: "Mi Negocio", description: "Mi Negocio" } as any)
+          .insert({ tenant_id: tenantId!, name: "Mi Negocio", description: "Mi Negocio" } as any)
           .select()
           .single();
 

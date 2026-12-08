@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -14,15 +15,19 @@ import type { PaymentMethod } from "@/types/database";
 
 export default function PaymentMethodsPage() {
     const queryClient = useQueryClient();
+    const { tenantId } = useAuth();
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [newMethodName, setNewMethodName] = useState("");
 
     const { data: methods = [], isLoading } = useQuery({
-        queryKey: ["admin-payment-methods"],
+        queryKey: ["admin-payment-methods", tenantId ?? "none"],
+        enabled: !!tenantId,
         queryFn: async () => {
+            if (!tenantId) return [];
             const { data, error } = await supabase
                 .from("payment_methods")
                 .select("*")
+                .eq("tenant_id", tenantId)
                 .order("created_at", { ascending: true });
             if (error) throw error;
             return data as PaymentMethod[];

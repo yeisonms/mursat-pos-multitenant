@@ -1,10 +1,19 @@
 import { createClient } from "@supabase/supabase-js";
 
-const DEFAULT_MERCHANT_ID = "7ba727b7-5f0a-402c-ad47-e020a259e0c3";
-
 // Ventana de cruce automático: desde 15 minutos antes de registrar el pedido hasta 2 horas después
 const MATCH_BEFORE_MS = 15 * 60 * 1000;
 const MATCH_AFTER_MS = 120 * 60 * 1000;
+
+/**
+ * Resuelve el Merchant ID de transferYA estrictamente desde el registro del tenant activo.
+ * Nunca cae en un UUID global quemado para evitar cruzar notificaciones bancarias entre negocios.
+ */
+export function resolveTenantMerchantId(
+  tenantMerchantId: string | null | undefined
+): string | null {
+  const clean = String(tenantMerchantId ?? "").trim();
+  return clean.length > 0 ? clean : null;
+}
 
 interface TransferYaDevice {
   id: string;
@@ -113,15 +122,15 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: "Método no permitido" });
   }
 
-  // 1. Validar variables de entorno de Tueta y sesión del usuario autenticado
-  const tuetaUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const tuetaAnonKey =
+  // 1. Validar variables de entorno de Supabase POS y sesión del usuario autenticado
+  const posUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const posAnonKey =
     process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 
-  if (!tuetaUrl || !tuetaAnonKey) {
+  if (!posUrl || !posAnonKey) {
     return res.status(500).json({
       error: "Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en el entorno del servidor.",
-      code: "MISSING_TUETA_CONFIG",
+      code: "MISSING_POS_CONFIG",
     });
   }
 
@@ -132,7 +141,7 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: "No autenticado. Token requerido." });
   }
 
-  const tuetaClient = createClient(tuetaUrl, tuetaAnonKey, {
+  const posClient = createClient(posUrl, posAnonKey, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
   });
@@ -140,28 +149,72 @@ export default async function handler(req: any, res: any) {
   const {
     data: { user },
     error: authError,
-  } = await tuetaClient.auth.getUser(token);
+  } = await posClient.auth.getUser(token);
 
   if (authError || !user) {
     return res.status(401).json({ error: "Sesión inválida o expirada." });
   }
 
-  const { data: callerProfile } = await tuetaClient
+  const { data: callerProfile } = await posClient
     .from("profiles")
-    .select("id, role, full_name")
+    .select("id, role, full_name, tenant_id, is_superadmin")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!callerProfile || !["admin", "subadmin", "cajero"].includes(callerProfile.role || "")) {
+  if (
+    !callerProfile ||
+    (!callerProfile.is_superadmin &&
+      !["admin", "subadmin", "cajero"].includes(callerProfile.role || ""))
+  ) {
     return res.status(403).json({
       error: "No tienes permisos para acceder a la conciliación de transferencias.",
     });
   }
 
-  // 2. Validar credenciales privadas de transferYA (SOLO servidor)
+  const activeTenantId = callerProfile.tenant_id as string | null;
+  if (!activeTenantId) {
+    return res.status(400).json({
+      error: "Debes ingresar a un negocio específico para conciliar sus transferencias.",
+      code: "MISSING_ACTIVE_TENANT",
+    });
+  }
+
+  // Consultar el Merchant ID propio del negocio activo en public.tenants
+  const { data: activeTenant, error: tenantErr } = await posClient
+    .from("tenants")
+    .select("id, name, slug, transferya_merchant_id")
+    .eq("id", activeTenantId)
+    .maybeSingle();
+
+  if (tenantErr) {
+    if (
+      tenantErr.code === "42703" ||
+      String(tenantErr.message || "").includes("transferya_merchant_id")
+    ) {
+      return res.status(503).json({
+        error:
+          "Falta ejecutar el script 05_transferya_per_tenant.sql en el SQL Editor de Supabase para habilitar Merchant ID independiente por negocio.",
+        code: "MISSING_TENANT_MERCHANT_COLUMN",
+      });
+    }
+    return res.status(500).json({ error: tenantErr.message });
+  }
+
+  if (!activeTenant) {
+    return res.status(404).json({ error: "Negocio activo no encontrado." });
+  }
+
+  const merchantId = resolveTenantMerchantId(activeTenant.transferya_merchant_id);
+  if (!merchantId) {
+    return res.status(422).json({
+      error: `El negocio "${activeTenant.name}" aún no tiene configurado su Merchant ID de transferYA. Asígnalo en Configuración General o desde /superadmin → Módulos y Tema.`,
+      code: "MISSING_TENANT_MERCHANT_ID",
+    });
+  }
+
+  // 2. Validar credenciales privadas de la plataforma transferYA (SOLO servidor)
   const transferYaUrl = process.env.TRANSFERYA_SUPABASE_URL;
   const transferYaServiceKey = process.env.TRANSFERYA_SUPABASE_SERVICE_ROLE_KEY;
-  const merchantId = process.env.TRANSFERYA_MERCHANT_ID || DEFAULT_MERCHANT_ID;
 
   if (!transferYaUrl || !transferYaServiceKey) {
     return res.status(503).json({
@@ -189,8 +242,9 @@ export default async function handler(req: any, res: any) {
           return res.status(400).json({ error: "Faltan orderId o shiftDate." });
         }
 
-        const { error } = await tuetaClient.from("transfer_reconciliations").upsert(
+        const { error } = await posClient.from("transfer_reconciliations").upsert(
           {
+            tenant_id: activeTenantId,
             order_id: orderId,
             cash_register_id: cashRegisterId || null,
             shift_date: shiftDate,
@@ -266,8 +320,9 @@ export default async function handler(req: any, res: any) {
           colombia_time: formatColombiaTime(eventMs),
         };
 
-        const { error } = await tuetaClient.from("transfer_reconciliations").upsert(
+        const { error } = await posClient.from("transfer_reconciliations").upsert(
           {
+            tenant_id: activeTenantId,
             order_id: orderId,
             cash_register_id: cashRegisterId || null,
             shift_date: shiftDate,
@@ -297,9 +352,10 @@ export default async function handler(req: any, res: any) {
         if (!orderId) {
           return res.status(400).json({ error: "Falta orderId." });
         }
-        const { error } = await tuetaClient
+        const { error } = await posClient
           .from("transfer_reconciliations")
           .delete()
+          .eq("tenant_id", activeTenantId)
           .eq("order_id", orderId);
         if (error) throw error;
         return res.status(200).json({ ok: true });
@@ -321,6 +377,7 @@ export default async function handler(req: any, res: any) {
 
         if (matches.length > 0) {
           const rows = matches.map((m) => ({
+            tenant_id: activeTenantId,
             order_id: m.orderId,
             cash_register_id: cashRegisterId || null,
             shift_date: shiftDate,
@@ -332,7 +389,7 @@ export default async function handler(req: any, res: any) {
             verified_at: new Date().toISOString(),
           }));
 
-          const { error } = await tuetaClient
+          const { error } = await posClient
             .from("transfer_reconciliations")
             .upsert(rows, { onConflict: "order_id" });
           if (error) throw error;
@@ -347,7 +404,7 @@ export default async function handler(req: any, res: any) {
       if (msg.includes("transfer_reconciliations") || err?.code === "PGRST205" || err?.code === "42P01") {
         return res.status(500).json({
           error:
-            "Falta ejecutar el script setup-transfer-reconciliation.sql en el SQL Editor del Supabase de Tueta.",
+            "Falta ejecutar el script de inicialización de transfer_reconciliations en el SQL Editor de Supabase.",
           code: "MISSING_RECONCILIATION_TABLE",
         });
       }
@@ -439,53 +496,81 @@ export default async function handler(req: any, res: any) {
         .filter((n) => n.event_ms >= shiftStartMs && n.event_ms <= shiftEndMs && n.amount > 0);
     }
 
-    // 4. Consultar pedidos del turno en Tueta (hasta 23:30:00 hora Colombia, sin cancelados)
-    const { data: tuetaOrdersRaw, error: ordersError } = await tuetaClient
+    // 4. Consultar pedidos del turno estrictamente aislados al negocio activo (sin cancelados)
+    const { data: tenantOrdersRaw, error: ordersError } = await posClient
       .from("orders")
       .select("*")
+      .eq("tenant_id", activeTenantId)
       .gte("created_at", shiftStartIso)
       .lte("created_at", shiftEndIso)
       .not("status", "in", '("cancelado","rechazado","pendiente_online")')
       .order("created_at", { ascending: true });
 
     if (ordersError) {
-      throw new Error(`Error consultando pedidos en Tueta: ${ordersError.message}`);
+      throw new Error(`Error consultando pedidos del negocio: ${ordersError.message}`);
     }
 
-    // Filtrar pedidos pagados por transferencia (excluye pedidos cuyo cierre pasó después de medianoche al día siguiente)
+    // Filtrar pedidos cuyo cierre ocurrió dentro del mismo día (excluye pasados de medianoche)
     const shiftMidnightEndMs = Date.parse(`${shiftDate}T23:59:59.999-05:00`);
-    const transferOrders = (tuetaOrdersRaw ?? []).filter((o: any) => {
-      if (!isTransferMethod(o.payment_method)) return false;
+    const candidateOrders = (tenantOrdersRaw ?? []).filter((o: any) => {
       if (o.closed_at && Date.parse(o.closed_at) > shiftMidnightEndMs) return false;
-      return true;
+      const pm = String(o.payment_method || "");
+      return isTransferMethod(pm) || pm.toLowerCase().startsWith("mixto");
     });
 
-    const orderIds = transferOrders.map((o: any) => o.id);
+    const candidateOrderIds = candidateOrders.map((o: any) => o.id);
 
-    // Consultar payments de esos pedidos, perfiles y conciliaciones guardadas
+    // Consultar payments de esos pedidos, perfiles del negocio y conciliaciones guardadas
     const [paymentsRes, profilesRes, reconciliationsRes] = await Promise.all([
-      orderIds.length > 0
-        ? tuetaClient
+      candidateOrderIds.length > 0
+        ? posClient
             .from("payments")
             .select("id, order_id, amount, method, created_at")
-            .in("order_id", orderIds)
+            .eq("tenant_id", activeTenantId)
+            .in("order_id", candidateOrderIds)
             .order("created_at", { ascending: true })
         : Promise.resolve({ data: [], error: null }),
-      tuetaClient.from("profiles").select("id, full_name, role"),
-      orderIds.length > 0
-        ? tuetaClient
+      posClient
+        .from("profiles")
+        .select("id, full_name, role")
+        .eq("tenant_id", activeTenantId),
+      candidateOrderIds.length > 0
+        ? posClient
             .from("transfer_reconciliations")
             .select("*")
-            .in("order_id", orderIds)
+            .eq("tenant_id", activeTenantId)
+            .in("order_id", candidateOrderIds)
         : Promise.resolve({ data: [], error: null }),
     ]);
 
-    const paymentByOrderId = new Map<string, any>();
+    // Agrupar pagos por transferencia por orden (soporta tanto pago único como Pago Mixto)
+    const transferPaymentByOrderId = new Map<string, { amount: number; created_at: string; methods: string[] }>();
     for (const p of paymentsRes.data ?? []) {
-      if (!paymentByOrderId.has(p.order_id)) {
-        paymentByOrderId.set(p.order_id, p);
+      if (!isTransferMethod(p.method)) continue;
+      const existing = transferPaymentByOrderId.get(p.order_id);
+      const amt = Math.round(Number(p.amount || 0));
+      if (existing) {
+        existing.amount += amt;
+        if (p.method && !existing.methods.includes(p.method)) {
+          existing.methods.push(p.method);
+        }
+      } else {
+        transferPaymentByOrderId.set(p.order_id, {
+          amount: amt,
+          created_at: p.created_at,
+          methods: p.method ? [p.method] : [],
+        });
       }
     }
+
+    // Incluir órdenes con pago por transferencia (único o parte de un Pago Mixto)
+    const transferOrders = candidateOrders.filter((o: any) => {
+      const pm = String(o.payment_method || "");
+      if (pm.toLowerCase().startsWith("mixto")) {
+        return transferPaymentByOrderId.has(o.id);
+      }
+      return isTransferMethod(pm);
+    });
 
     const profileMap = new Map<string, { full_name: string; role: string }>();
     for (const pr of profilesRes.data ?? []) {
@@ -509,19 +594,18 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // Preparar estructura normalizada de pedidos de transferencia de Tueta
+    // Preparar estructura normalizada de pedidos de transferencia del negocio activo
     const notifById = new Map<string, NormalizedNotification>(
       validNotifications.map((n) => [n.id, n])
     );
 
     const preparedOrders = transferOrders.map((o: any) => {
-      const payment = paymentByOrderId.get(o.id) || null;
+      const payment = transferPaymentByOrderId.get(o.id) || null;
       const rawOrderTotal = Math.round(Number(o.total_amount || 0));
       const rawTip = Math.round(Number(o.tip_amount || 0));
       const rawPaymentAmount = payment ? Math.round(Number(payment.amount || 0)) : null;
 
       // Regla de negocio: las propinas se pagan en efectivo aparte y NO hacen parte de la transferencia.
-      // En Tueta, payments.amount suele guardar (total_amount + tip_amount), así que descontamos tip_amount si viene sumada.
       const transferAmount =
         rawPaymentAmount !== null
           ? rawTip > 0 && rawPaymentAmount === rawOrderTotal + rawTip
@@ -771,6 +855,8 @@ export default async function handler(req: any, res: any) {
         startIso: shiftStartIso,
         endIso: shiftEndIso,
         cutoffLabel: "23:30 COT",
+        tenantName: activeTenant.name,
+        merchantId,
         devicesCount: devices.length,
         totalProcessedNotifications: validNotifications.length,
       },

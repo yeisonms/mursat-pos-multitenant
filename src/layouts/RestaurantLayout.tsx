@@ -15,7 +15,9 @@ import {
   BookOpen,
   Store,
   Sparkles,
+  KeyRound,
 } from "lucide-react";
+import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -63,6 +65,7 @@ export default function RestaurantLayout() {
   const { signOut, user, role, tenant, isSuperadmin, modules, hasModule } = useAuth();
   const isMobile = useIsMobile();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const brandName = tenant?.name || "Mursat POS";
   const BrandIcon =
@@ -150,14 +153,24 @@ export default function RestaurantLayout() {
                     );
                   })}
                 </nav>
-                <div className="border-t border-border px-5 py-4">
+                <div className="border-t border-border px-5 py-4 space-y-2">
                   <div className="text-sm font-medium truncate">{user?.email ?? ""}</div>
+                  <button
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      setChangePasswordOpen(true);
+                    }}
+                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    Cambiar contraseña
+                  </button>
                   <button
                     onClick={async () => {
                       await signOut();
                       navigate("/auth", { replace: true });
                     }}
-                    className="flex items-center gap-2 text-sm text-muted-foreground mt-2 hover:text-destructive"
+                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-destructive"
                   >
                     <LogOut className="h-4 w-4" />
                     Salir
@@ -177,6 +190,10 @@ export default function RestaurantLayout() {
         <main className="flex-1 overflow-auto">
           <Outlet />
         </main>
+        <ChangePasswordDialog
+          open={changePasswordOpen}
+          onOpenChange={setChangePasswordOpen}
+        />
       </div>
     );
   }
@@ -242,6 +259,15 @@ export default function RestaurantLayout() {
             <DeliveryNotificationsBell variant="dark" />
             <Button
               variant="ghost"
+              size="icon"
+              onClick={() => setChangePasswordOpen(true)}
+              title="Cambiar mi contraseña"
+              className="text-navbar-foreground/85 hover:text-pastel-pink hover:bg-white/10 rounded-full h-8 w-8"
+            >
+              <KeyRound className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
               size="sm"
               onClick={async () => {
                 await signOut();
@@ -258,6 +284,10 @@ export default function RestaurantLayout() {
       <main className="flex-1 overflow-auto">
         <Outlet />
       </main>
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+      />
     </div>
   );
 }

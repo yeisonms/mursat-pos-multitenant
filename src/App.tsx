@@ -11,6 +11,7 @@ import {
   getAdminIndexRouteForRole,
 } from "@/lib/roleAccess";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
+import { hasRecoveryParamsInUrl } from "@/lib/passwordRecovery";
 import { SupabaseSetupScreen } from "@/components/SupabaseSetupScreen";
 
 import SuperadminLayout from "@/layouts/SuperadminLayout";
@@ -38,6 +39,7 @@ import SuppliesPage from "@/pages/admin/SuppliesPage";
 import RecipesPage from "@/pages/admin/RecipesPage";
 import UserGuidePage from "@/pages/admin/UserGuidePage";
 import AuthPage from "@/pages/AuthPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import NotFound from "./pages/NotFound";
 import { CartProvider } from "@/contexts/CartContext";
 import StorePage from "@/pages/store/StorePage";
@@ -47,7 +49,13 @@ import PrintListener from "@/components/PrintListener";
 import { DeliveryNotificationListener } from "@/components/DeliveryNotificationListener";
 
 function RoleRedirect() {
-  const { role, tenantId, isSuperadmin, isSupportMode, modules } = useAuth();
+  const { role, tenantId, isSuperadmin, isSupportMode, modules, isPasswordRecovery } = useAuth();
+  if (
+    isPasswordRecovery ||
+    hasRecoveryParamsInUrl(window.location.search, window.location.hash)
+  ) {
+    return <Navigate to="/reset-password" replace />;
+  }
   if (isSuperadmin && !isSupportMode) {
     return <Navigate to="/superadmin" replace />;
   }
@@ -93,9 +101,10 @@ const App = () => {
                   <Route path="/menu" element={<StorePage />} />
                   <Route path="/menu/checkout" element={<CheckoutPage />} />
 
-                  {/* PORTAL 2 (Login): Corporativo (/auth) y Marca Blanca por cliente (/login/:slug) */}
+                  {/* PORTAL 2 (Login): Corporativo (/auth), Marca Blanca (/login/:slug) y Recuperación */}
                   <Route path="/auth" element={<AuthPage />} />
                   <Route path="/login/:slug" element={<AuthPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                   {/* PORTAL 1: Consola Master de Mursat Solutions (/superadmin) */}
                   <Route

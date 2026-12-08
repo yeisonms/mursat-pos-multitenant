@@ -44,6 +44,7 @@ export interface Tenant {
   monthly_price?: number;
   theme_preset?: "mursat-indigo" | "rose-beauty" | "emerald-fresh" | "amber-bistro" | "slate-minimal";
   owner_notes?: string | null;
+  transferya_merchant_id?: string | null;
   last_order_number: number;
   active_modules: Partial<TenantModules> | null;
   settings: Record<string, unknown> | null;

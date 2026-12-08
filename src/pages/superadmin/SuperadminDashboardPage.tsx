@@ -26,8 +26,11 @@ import {
   Upload,
   Trash2,
   ImageIcon,
+  KeyRound,
 } from "lucide-react";
+import { ResetUserPasswordDialog, type TargetPasswordUser } from "@/components/admin/ResetUserPasswordDialog";
 import { supabase } from "@/integrations/supabase/client";
+import { copyToClipboard } from "@/lib/utils";
 import { useAuth, resolveTenantModules } from "@/contexts/AuthContext";
 import { useProductImageUpload } from "@/hooks/useProductImage";
 import {
@@ -172,6 +175,11 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     label: "Gastos y Rentabilidad (P&G)",
     hint: "Control de egresos, gastos fijos y estado de resultados",
   },
+  {
+    key: "usa_conciliacion_transferencias",
+    label: "Conciliación Automática (transferYA)",
+    hint: "Cruza 1 a 1 pagos Nequi/Daviplata/Banco con el Merchant ID propio del negocio",
+  },
 ];
 
 interface TenantUserRow {
@@ -253,6 +261,7 @@ export default function SuperadminDashboardPage() {
   const [editName, setEditName] = useState<string>("");
   const [editPhone, setEditPhone] = useState<string>("");
   const [editLogoUrl, setEditLogoUrl] = useState<string | null>(null);
+  const [editTransferyaMerchantId, setEditTransferyaMerchantId] = useState<string>("");
   const [editTheme, setEditTheme] = useState<TenantThemePreset>("mursat-indigo");
   const [editModules, setEditModules] = useState<TenantModules>(resolveTenantModules(null));
   const superLogoInputRef = useRef<HTMLInputElement>(null);
@@ -267,6 +276,7 @@ export default function SuperadminDashboardPage() {
     role: "admin",
   });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [resetTargetUser, setResetTargetUser] = useState<TargetPasswordUser | null>(null);
 
   const { data: tenants = [], isLoading } = useQuery<Tenant[]>({
     queryKey: ["superadmin-tenants"],
@@ -326,6 +336,7 @@ export default function SuperadminDashboardPage() {
     setEditName(t.name);
     setEditPhone(t.contact_phone || "");
     setEditLogoUrl(t.logo_url || null);
+    setEditTransferyaMerchantId(t.transferya_merchant_id || "");
     setEditTheme(theme);
     setEditModules(resolveTenantModules(t.active_modules));
   };
@@ -394,12 +405,12 @@ export default function SuperadminDashboardPage() {
   }, [tenants, statusFilter, search]);
 
   const copyText = async (key: string, text: string, label = "Copiado al portapapeles") => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       setCopiedKey(key);
       toast.success(label);
       setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
+    } else {
       toast.error("No se pudo copiar");
     }
   };
@@ -532,10 +543,12 @@ export default function SuperadminDashboardPage() {
     setSavingManage(true);
     try {
       const nextIsActive = editSubStatus !== "suspended";
+      const cleanMerchantId = editTransferyaMerchantId.trim() || null;
       const payloadFull = {
         name: editName.trim() || managedTenant.name,
         contact_phone: editPhone.trim() || null,
         logo_url: editLogoUrl,
+        transferya_merchant_id: cleanMerchantId,
         plan_code: editPlan,
         monthly_price: Number(editPrice) || 0,
         subscription_status: editSubStatus,
@@ -555,8 +568,16 @@ export default function SuperadminDashboardPage() {
         .single();
 
       if (error) {
-        // Respaldo si aún falta correr 03_saas_superadmin_plans_themes.sql
-        if (error.code === "PGRST204" || String(error.message).includes("subscription_status")) {
+        if (error.code === "23505" && String(error.message).includes("transferya_merchant_id")) {
+          throw new Error("Ese Merchant ID de transferYA ya está asignado a otro negocio.");
+        }
+        // Respaldo si falta correr 03 o 05 en Supabase
+        if (
+          error.code === "PGRST204" ||
+          error.code === "42703" ||
+          String(error.message).includes("subscription_status") ||
+          String(error.message).includes("transferya_merchant_id")
+        ) {
           const { data: fallbackUpd, error: fallbackErr } = await supabase
             .from("tenants")
             .update({
@@ -574,7 +595,7 @@ export default function SuperadminDashboardPage() {
           if (fallbackErr) throw fallbackErr;
           setManagedTenant(fallbackUpd as Tenant);
           toast.warning(
-            "Cambios base guardados. Ejecuta 03_saas_superadmin_plans_themes.sql en Supabase para guardar tema, vencimiento y notas."
+            "Cambios base guardados. Ejecuta 05_transferya_per_tenant.sql en Supabase para guardar el Merchant ID de transferYA."
           );
         } else {
           throw error;
@@ -1689,6 +1710,31 @@ export default function SuperadminDashboardPage() {
                     ))}
                   </div>
 
+                  {/* Merchant ID propio de transferYA para este negocio */}
+                  <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5 space-y-2">
+                    <Label className="text-xs font-bold text-violet-950 block">
+                      Merchant ID de transferYA (exclusivo de este negocio)
+                    </Label>
+                    <Input
+                      value={editTransferyaMerchantId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditTransferyaMerchantId(val);
+                        if (val.trim() && !editModules.usa_conciliacion_transferencias) {
+                          setEditModules((prev) => ({
+                            ...prev,
+                            usa_conciliacion_transferencias: true,
+                          }));
+                        }
+                      }}
+                      placeholder="Ej: 7ba727b7-5f0a-402c-ad47-e020a259e0c3 (opcional)"
+                      className="bg-white font-mono text-xs"
+                    />
+                    <p className="text-[11px] text-slate-600">
+                      Cada negocio se conecta únicamente a los dispositivos y notificaciones de su propio Merchant ID en transferYA.
+                    </p>
+                  </div>
+
                   <div className="flex justify-end pt-2">
                     <Button
                       onClick={handleSaveManagedTenant}
@@ -1800,6 +1846,23 @@ export default function SuperadminDashboardPage() {
                               </p>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] gap-1"
+                                onClick={() =>
+                                  setResetTargetUser({
+                                    id: u.id,
+                                    email: u.email,
+                                    full_name: u.full_name,
+                                  })
+                                }
+                                title="Restablecer contraseña de este usuario"
+                              >
+                                <KeyRound className="h-3 w-3" />
+                                Clave
+                              </Button>
                               <Badge variant={u.is_active ? "secondary" : "destructive"}>
                                 {u.is_active ? "Activo" : "Bloqueado"}
                               </Badge>
@@ -1959,6 +2022,15 @@ export default function SuperadminDashboardPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <ResetUserPasswordDialog
+        open={Boolean(resetTargetUser)}
+        onOpenChange={(open) => {
+          if (!open) setResetTargetUser(null);
+        }}
+        targetUser={resetTargetUser}
+        tenantSlug={managedTenant?.slug}
+      />
     </div>
   );
 }

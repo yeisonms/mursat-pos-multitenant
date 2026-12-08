@@ -1,14 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Category } from "@/types/database";
 
 export function useCategories() {
+  const { tenantId } = useAuth();
   return useQuery<Category[]>({
-    queryKey: ["categories"],
+    queryKey: ["categories", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("categories")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("sort_order", { ascending: true });
       if (error) throw error;
       return data;

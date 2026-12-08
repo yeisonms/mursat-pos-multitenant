@@ -16,6 +16,7 @@ import {
   renderCode128BSvg,
   buildBarcodeLabelsHtml,
 } from "@/lib/barcodeLabels";
+import { resolveTenantMerchantId } from "../../api/reconcile-transfers";
 import {
   getFixedExpenseStorageKey,
   loadFixedExpenseTemplates,
@@ -552,5 +553,15 @@ describe("Multi-Tenant & Retail POS capabilities", () => {
     expect(html.match(/class="label"/g)).toHaveLength(3);
     expect(html).toContain("DIVANAS".toLowerCase().length > 0 ? "Divanas" : "");
     expect(html).toContain(ean);
+  });
+
+  it("resolves transferYA merchant ID strictly per tenant without global hardcoded fallback", () => {
+    expect(resolveTenantMerchantId("  7ba727b7-5f0a-402c-ad47-e020a259e0c3  ")).toBe(
+      "7ba727b7-5f0a-402c-ad47-e020a259e0c3"
+    );
+    expect(resolveTenantMerchantId("")).toBeNull();
+    expect(resolveTenantMerchantId("   ")).toBeNull();
+    expect(resolveTenantMerchantId(null)).toBeNull();
+    expect(resolveTenantMerchantId(undefined)).toBeNull();
   });
 });

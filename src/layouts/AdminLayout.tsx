@@ -16,7 +16,9 @@ import {
   BookOpen,
   Building2,
   Sparkles,
+  KeyRound,
 } from "lucide-react";
+import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -162,6 +164,7 @@ export default function AdminLayout() {
   const { user, signOut, role, tenant, tenantId, isSuperadmin, hasModule } = useAuth();
   const isMobile = useIsMobile();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const currentPath = location.pathname;
 
   const brandName = tenant?.name || "Mursat POS";
@@ -208,6 +211,7 @@ export default function AdminLayout() {
       { title: "Productos", url: "/admin/products", emoji: "🏷️", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
       { title: "Insumos", url: "/admin/insumos", emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_recetas_insumos" },
       { title: "Ventas", url: "/admin/sales", emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
+      { title: "Configuración", url: "/admin/settings", emoji: "⚙️", allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY },
       { title: "Guía de Uso", url: "/admin/guia", emoji: "📖" },
     ];
 
@@ -294,11 +298,21 @@ export default function AdminLayout() {
                     );
                   })}
                 </nav>
-                <div className="border-t border-border px-5 py-4">
+                <div className="border-t border-border px-5 py-4 space-y-2">
                   <div className="text-sm font-medium truncate">{user?.email ?? ""}</div>
                   <button
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      setChangePasswordOpen(true);
+                    }}
+                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    Cambiar contraseña
+                  </button>
+                  <button
                     onClick={handleLogout}
-                    className="flex items-center gap-2 text-sm text-muted-foreground mt-2 hover:text-destructive"
+                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-destructive"
                   >
                     <LogOut className="h-4 w-4" />
                     Salir
@@ -313,6 +327,10 @@ export default function AdminLayout() {
         <main className="flex-1 overflow-auto">
           <Outlet />
         </main>
+        <ChangePasswordDialog
+          open={changePasswordOpen}
+          onOpenChange={setChangePasswordOpen}
+        />
       </div>
     );
   }
@@ -377,6 +395,15 @@ export default function AdminLayout() {
             <DeliveryNotificationsBell variant="light" />
             <Button
               variant="ghost"
+              size="icon"
+              onClick={() => setChangePasswordOpen(true)}
+              title="Cambiar mi contraseña"
+              className="text-muted-foreground hover:text-primary hover:bg-secondary/80 rounded-xl h-10 w-10"
+            >
+              <KeyRound className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
               size="sm"
               onClick={handleLogout}
               className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl h-10 px-4"
@@ -418,6 +445,10 @@ export default function AdminLayout() {
       <main className="flex-1 overflow-auto p-6">
         <Outlet />
       </main>
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+      />
     </div>
   );
 }

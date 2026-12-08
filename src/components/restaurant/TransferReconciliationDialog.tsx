@@ -168,7 +168,7 @@ export function TransferReconciliationDialog({
   cashRegisterId,
 }: Props) {
   const qc = useQueryClient();
-  const { tenant } = useAuth();
+  const { tenant, tenantId } = useAuth();
   const [shiftDate, setShiftDate] = useState<string>(
     defaultShiftDate || getTodayColombiaDate()
   );
@@ -196,12 +196,12 @@ export function TransferReconciliationDialog({
     error,
     refetch,
   } = useQuery<ReconcileApiResponse>({
-    queryKey: ["transfer-reconciliation", shiftDate],
+    queryKey: ["transfer-reconciliation", tenantId ?? "none", shiftDate],
     queryFn: () =>
       callReconcileApi<ReconcileApiResponse>(
         `/api/reconcile-transfers?date=${encodeURIComponent(shiftDate)}`
       ),
-    enabled: open && !!shiftDate,
+    enabled: open && !!shiftDate && !!tenantId,
     staleTime: 0,
   });
 
@@ -212,7 +212,7 @@ export function TransferReconciliationDialog({
         body,
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["transfer-reconciliation", shiftDate] });
+      qc.invalidateQueries({ queryKey: ["transfer-reconciliation", tenantId ?? "none", shiftDate] });
       setManualActionOrder(null);
       setManualNotes("");
       setSelectedNotificationId("");
@@ -426,9 +426,11 @@ export function TransferReconciliationDialog({
                   <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 font-mono space-y-0.5">
                     <div>TRANSFERYA_SUPABASE_URL=https://...supabase.co</div>
                     <div>TRANSFERYA_SUPABASE_SERVICE_ROLE_KEY=eyJ...</div>
-                    <div>
-                      TRANSFERYA_MERCHANT_ID=7ba727b7-5f0a-402c-ad47-e020a259e0c3
-                    </div>
+                  </div>
+                )}
+                {(error as any)?.code === "MISSING_TENANT_MERCHANT_ID" && (
+                  <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 text-red-900">
+                    Ve a <strong>Configuración → General</strong> (o desde <strong>/superadmin → Módulos y Tema</strong>) y pega el <strong>Merchant ID</strong> propio de <strong>{tenant?.name || "este negocio"}</strong>.
                   </div>
                 )}
               </div>

@@ -71,7 +71,7 @@ const typeLabels: Record<string, string> = { mesa: "Mesas", domicilio: "Domicili
 export default function SalesTab() {
   const isMobile = useIsMobile();
   const qc = useQueryClient();
-  const { tenant, role, isSuperadmin } = useAuth();
+  const { tenant, tenantId, role, isSuperadmin } = useAuth();
   const canVoidSales = isSuperadmin || role === "admin" || role === "subadmin";
   const { info: restaurantInfo } = useRestaurantInfo();
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
@@ -96,11 +96,14 @@ export default function SalesTab() {
   const { from, to } = buildDateRange(periodType, dailyDay, dailyMonth, dailyYear, customFrom, customTo);
 
   const { data: orders = [], isLoading } = useQuery({
-    queryKey: ["sales-orders", from.toISOString(), to.toISOString()],
+    queryKey: ["sales-orders", tenantId ?? "none", from.toISOString(), to.toISOString()],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("orders")
         .select("*")
+        .eq("tenant_id", tenantId)
         .gte("created_at", from.toISOString())
         .lte("created_at", to.toISOString())
         .order("created_at", { ascending: false });
@@ -112,27 +115,44 @@ export default function SalesTab() {
   });
 
   const { data: profiles = [] } = useQuery({
-    queryKey: ["all-profiles"],
+    queryKey: ["all-profiles", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("profiles").select("id, full_name");
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("tenant_id", tenantId);
       if (error) throw error;
       return data as { id: string; full_name: string }[];
     },
   });
 
   const { data: tables = [] } = useQuery({
-    queryKey: ["all-tables-sales"],
+    queryKey: ["all-tables-sales", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("tables").select("id, name");
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("tables")
+        .select("id, name")
+        .eq("tenant_id", tenantId);
       if (error) throw error;
       return data as { id: string; name: string }[];
     },
   });
 
   const { data: paymentMethods = [] } = useQuery({
-    queryKey: ["all-payment-methods-sales"],
+    queryKey: ["all-payment-methods-sales", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("payment_methods").select("id, name").eq("is_active", true).order("created_at", { ascending: true });
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("payment_methods")
+        .select("id, name")
+        .eq("tenant_id", tenantId)
+        .eq("is_active", true)
+        .order("created_at", { ascending: true });
       if (error) throw error;
       return data as { id: string; name: string }[];
     },

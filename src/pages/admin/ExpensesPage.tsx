@@ -88,7 +88,7 @@ export default function ExpensesPage() {
   const [searchTerm, setSearchTerm] = useState("");
 
   const { data: expenses = [], isLoading: loadingExpenses } = useQuery<Expense[]>({
-    queryKey: ["expenses", dateFilter, categoryFilter],
+    queryKey: ["expenses", tenantId ?? "default", dateFilter, categoryFilter],
     queryFn: async () => {
       let q = supabase
         .from("expenses")
@@ -99,6 +99,10 @@ export default function ExpensesPage() {
         `)
         .order("expense_date", { ascending: false })
         .order("created_at", { ascending: false });
+
+      if (tenantId) {
+        q = q.eq("tenant_id", tenantId);
+      }
 
       if (categoryFilter !== "all") {
         q = q.eq("category_id", categoryFilter);
@@ -115,12 +119,16 @@ export default function ExpensesPage() {
   });
 
   const { data: categories = [], isLoading: loadingCategories } = useQuery<ExpenseCategory[]>({
-    queryKey: ["expense-categories"],
+    queryKey: ["expense-categories", tenantId ?? "default"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("expense_categories")
         .select("*")
         .order("name");
+      if (tenantId) {
+        q = q.eq("tenant_id", tenantId);
+      }
+      const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as ExpenseCategory[];
     },

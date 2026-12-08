@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
 import { useCart } from "@/contexts/CartContext";
-import type { Product, SelectedModifier, ModifierOption } from "@/types/database";
+import type { Product, SelectedModifier, ModifierGroup, ModifierOption } from "@/types/database";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,12 +16,20 @@ function formatPrice(n: number) {
 
 interface Props {
   product: Product;
+  prefetchedModifierGroups?: (ModifierGroup & { options: ModifierOption[] })[];
   onClose: () => void;
 }
 
-export default function ProductDetailModal({ product, onClose }: Props) {
+export default function ProductDetailModal({
+  product,
+  prefetchedModifierGroups,
+  onClose,
+}: Props) {
   const { addItem } = useCart();
-  const { data: modifierGroups = [] } = useProductModifierGroups(product.id);
+  const { data: fetchedGroups = [] } = useProductModifierGroups(
+    prefetchedModifierGroups ? null : product.id
+  );
+  const modifierGroups = prefetchedModifierGroups ?? fetchedGroups;
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState("");
   // selections: groupId -> optionId[]

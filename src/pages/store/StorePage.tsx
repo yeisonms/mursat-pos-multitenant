@@ -85,6 +85,7 @@ export default function StorePage() {
 
   const publicTenant = publicStore?.tenant ?? null;
   const info = publicStore?.info ?? null;
+  const rpcCatalog = publicStore?.catalog ?? null;
   const targetTenantId = publicTenant?.id ?? null;
 
   useEffect(() => {
@@ -93,9 +94,9 @@ export default function StorePage() {
     }
   }, [publicTenant?.name, info?.description]);
 
-  const { data: categories = [], isLoading: catLoading } = useQuery<Category[]>({
+  const { data: fallbackCategories = [], isLoading: catLoading } = useQuery<Category[]>({
     queryKey: ["store-categories", targetTenantId || "legacy"],
-    enabled: !slug || !!targetTenantId,
+    enabled: !rpcCatalog && (!slug || !!targetTenantId),
     queryFn: async () => {
       let q = supabase
         .from("categories")
@@ -111,9 +112,9 @@ export default function StorePage() {
     },
   });
 
-  const { data: products = [], isLoading: prodLoading } = useQuery<Product[]>({
+  const { data: fallbackProducts = [], isLoading: prodLoading } = useQuery<Product[]>({
     queryKey: ["store-products", targetTenantId || "legacy"],
-    enabled: !slug || !!targetTenantId,
+    enabled: !rpcCatalog && (!slug || !!targetTenantId),
     queryFn: async () => {
       let q = supabase
         .from("products")
@@ -128,6 +129,23 @@ export default function StorePage() {
       return data as Product[];
     },
   });
+
+  const categories = rpcCatalog ? rpcCatalog.categories : fallbackCategories;
+  const products = rpcCatalog ? rpcCatalog.products : fallbackProducts;
+
+  const selectedProductModifiers = selectedProduct && rpcCatalog
+    ? rpcCatalog.productModifiers
+        .filter((pm) => pm.product_id === selectedProduct.id)
+        .map((pm) => {
+          const group = rpcCatalog.modifierGroups.find((g) => g.id === pm.group_id);
+          if (!group) return null;
+          return {
+            ...group,
+            options: rpcCatalog.modifierOptions.filter((o) => o.group_id === group.id),
+          };
+        })
+        .filter((g): g is NonNullable<typeof g> => g !== null)
+    : undefined;
 
   // Si entran a /menu sin slug pero hay un usuario autenticado con tenant.slug, redirigir a su tienda /t/:slug
   if (!slug && authTenant?.slug) {
@@ -190,7 +208,7 @@ export default function StorePage() {
   }, [productsByCategory]);
 
   const isOpen = isOpenNow(info?.opening_hours ?? null);
-  const loading = storeLoading || catLoading || prodLoading;
+  const loading = storeLoading || (!rpcCatalog && (catLoading || prodLoading));
   const displayBrandName =
     publicTenant?.name || info?.restaurant_name || info?.description || "Catálogo en Línea";
   const displayLogo = info?.logo_url || publicTenant?.logo_url || null;
@@ -457,6 +475,7 @@ export default function StorePage() {
       {selectedProduct && (
         <ProductDetailModal
           product={selectedProduct}
+          prefetchedModifierGroups={selectedProductModifiers}
           onClose={() => setSelectedProduct(null)}
         />
       )}

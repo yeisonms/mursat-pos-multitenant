@@ -1,14 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Customer, Order } from "@/types/database";
 
 export function useCustomers() {
+  const { tenantId } = useAuth();
   return useQuery<Customer[]>({
-    queryKey: ["customers", "all"],
+    queryKey: ["customers", "all", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("customers")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
       return (data ?? []) as Customer[];
@@ -17,32 +22,36 @@ export function useCustomers() {
 }
 
 export function useSearchCustomers(search: string) {
+  const { tenantId } = useAuth();
   return useQuery({
-    queryKey: ["customers", "search", search],
+    queryKey: ["customers", "search", tenantId ?? "none", search],
     queryFn: async () => {
-      if (!search || search.length < 1) return [];
+      if (!search || search.length < 1 || !tenantId) return [];
       const { data, error } = await supabase
         .from("customers")
         .select("*")
+        .eq("tenant_id", tenantId)
         .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
         .limit(10);
       if (error) throw error;
       return data as Customer[];
     },
-    enabled: search.length >= 1,
+    enabled: search.length >= 1 && !!tenantId,
   });
 }
 
 export function useCustomerOrders(customer: Customer | null) {
+  const { tenantId } = useAuth();
   return useQuery<Order[]>({
-    queryKey: ["customers", "orders", customer?.id ?? "none"],
-    enabled: !!customer?.id,
+    queryKey: ["customers", "orders", tenantId ?? "none", customer?.id ?? "none"],
+    enabled: !!customer?.id && !!tenantId,
     queryFn: async () => {
-      if (!customer) return [];
+      if (!customer || !tenantId) return [];
       const cleanName = customer.name.trim();
       let query = supabase
         .from("orders")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("created_at", { ascending: false })
         .limit(100);
 

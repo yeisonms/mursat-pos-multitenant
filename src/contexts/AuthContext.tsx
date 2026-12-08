@@ -41,6 +41,8 @@ export interface AuthContextType {
   modules: TenantModules;
   hasModule: (key: TenantModuleKey) => boolean;
   profileLoading: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   refreshProfile: () => Promise<void>;
   syncProfileForUser: (userId: string) => Promise<void>;
   exitSupportMode: () => Promise<void>;
@@ -60,6 +62,8 @@ const AuthContext = createContext<AuthContextType>({
   modules: DEFAULT_TENANT_MODULES,
   hasModule: (key) => DEFAULT_TENANT_MODULES[key],
   profileLoading: true,
+  isPasswordRecovery: false,
+  clearPasswordRecovery: () => {},
   refreshProfile: async () => {},
   syncProfileForUser: async () => {},
   exitSupportMode: async () => {},
@@ -78,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [isSuperadmin, setIsSuperadmin] = useState<boolean>(false);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const isProfileLoaded = useRef(false);
   const previousTenantRef = useRef<string | null>(null);
   const previousUserRef = useRef<string | null>(null);
@@ -147,7 +152,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+      } else if (event === "SIGNED_OUT") {
+        setIsPasswordRecovery(false);
+      }
       setSession(nextSession);
       setLoading(false);
       if (nextSession?.user) {
@@ -209,7 +219,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session?.user?.id, queryClient, checkProfile]);
 
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
+
   const signOut = useCallback(async () => {
+    setIsPasswordRecovery(false);
     queryClient.clear();
     applyTenantTheme("mursat-indigo");
     await supabase.auth.signOut();
@@ -242,6 +257,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         modules,
         hasModule,
         profileLoading,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         refreshProfile,
         syncProfileForUser,
         exitSupportMode,

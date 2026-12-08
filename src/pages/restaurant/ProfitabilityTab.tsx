@@ -103,13 +103,16 @@ export default function ProfitabilityTab() {
   const { data: orders = [], isLoading: loadingOrders } = useQuery<
     ProfitabilityOrderInput[]
   >({
-    queryKey: ["profitability-orders", monthStr],
+    queryKey: ["profitability-orders", tenantId ?? "none", monthStr],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("orders")
         .select(
           "id, total_amount, delivery_fee, tip_amount, status, inventory_deducted, created_at, closed_at"
         )
+        .eq("tenant_id", tenantId)
         .eq("status", "cerrado")
         .gte("created_at", fromDate.toISOString())
         .lte("created_at", toDate.toISOString());
@@ -123,11 +126,14 @@ export default function ProfitabilityTab() {
   const { data: movements = [], isLoading: loadingMovements } = useQuery<
     ProfitabilityMovementInput[]
   >({
-    queryKey: ["profitability-movements", monthStr],
+    queryKey: ["profitability-movements", tenantId ?? "none", monthStr],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("inventory_movements")
         .select("id, movement_type, total_cost, created_at, reference_order_item_id")
+        .eq("tenant_id", tenantId)
         .gte("created_at", fromDate.toISOString())
         .lte("created_at", toDate.toISOString());
       if (error) throw error;
@@ -161,8 +167,10 @@ export default function ProfitabilityTab() {
   const { data: expenses = [], isLoading: loadingExpenses } = useQuery<
     ProfitabilityExpenseInput[]
   >({
-    queryKey: ["profitability-expenses", monthStr],
+    queryKey: ["profitability-expenses", tenantId ?? "none", monthStr],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const fromStr = format(fromDate, "yyyy-MM-dd");
       const toStr = format(toDate, "yyyy-MM-dd");
       const { data, error } = await supabase
@@ -170,6 +178,7 @@ export default function ProfitabilityTab() {
         .select(
           "id, amount, category_id, expense_date, provider, payment_method, notes, expense_categories(name)"
         )
+        .eq("tenant_id", tenantId)
         .gte("expense_date", fromStr)
         .lte("expense_date", toStr)
         .order("expense_date", { ascending: false });
@@ -181,11 +190,14 @@ export default function ProfitabilityTab() {
 
   // 4. Categorías de gastos existentes (para el modal de plantillas)
   const { data: expenseCategories = [] } = useQuery<{ id: string; name: string }[]>({
-    queryKey: ["expense-categories"],
+    queryKey: ["expense-categories", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("expense_categories")
         .select("id, name")
+        .eq("tenant_id", tenantId)
         .order("name");
       if (error) throw error;
       return data ?? [];

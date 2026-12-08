@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -61,6 +62,7 @@ export function ExpenseFormDialog({
   editingExpense = null,
 }: ExpenseFormDialogProps) {
   const queryClient = useQueryClient();
+  const { tenantId } = useAuth();
   const isEditing = Boolean(editingExpense);
 
   const [amount, setAmount] = useState("");
@@ -73,12 +75,14 @@ export function ExpenseFormDialog({
   const [registerId, setRegisterId] = useState("null");
 
   const { data: categories = [] } = useQuery({
-    queryKey: ["expense-categories"],
+    queryKey: ["expense-categories", tenantId ?? "default"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("expense_categories")
         .select("*")
         .order("name");
+      if (tenantId) q = q.eq("tenant_id", tenantId);
+      const { data, error } = await q;
       if (error) throw error;
       return data;
     },
@@ -86,12 +90,14 @@ export function ExpenseFormDialog({
   });
 
   const { data: paymentMethods = [] } = useQuery({
-    queryKey: ["payment-methods"],
+    queryKey: ["payment-methods", tenantId ?? "default"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("payment_methods")
         .select("*")
         .eq("is_active", true);
+      if (tenantId) q = q.eq("tenant_id", tenantId);
+      const { data, error } = await q;
       if (error) throw error;
       return data;
     },
@@ -99,13 +105,15 @@ export function ExpenseFormDialog({
   });
 
   const { data: registers = [] } = useQuery({
-    queryKey: ["open-cash-registers"],
+    queryKey: ["open-cash-registers", tenantId ?? "default"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("cash_registers")
         .select("*")
         .eq("status", "open")
         .order("opened_at", { ascending: false });
+      if (tenantId) q = q.eq("tenant_id", tenantId);
+      const { data, error } = await q;
       if (error) throw error;
       return data;
     },

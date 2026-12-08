@@ -129,7 +129,7 @@ export function OrderStep2({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const isMobile = useIsMobile();
-  const { hasModule } = useAuth();
+  const { tenantId, hasModule } = useAuth();
   const usesBarcode = hasModule("usa_codigo_barras");
   const usesKitchen = hasModule("usa_comandas_cocina");
 
@@ -149,19 +149,20 @@ export function OrderStep2({
 
   // Fetch products by category
   const { data: categoryProducts = [] } = useQuery<Product[]>({
-    queryKey: ["products-by-category", activeCategoryId],
+    queryKey: ["products-by-category", tenantId ?? "none", activeCategoryId],
     queryFn: async () => {
-      if (!activeCategoryId) return [];
+      if (!activeCategoryId || !tenantId) return [];
       const { data, error } = await supabase
         .from("products")
         .select("*")
+        .eq("tenant_id", tenantId)
         .eq("category_id", activeCategoryId)
         .eq("is_available", true)
         .order("name");
       if (error) throw error;
       return data as Product[];
     },
-    enabled: !!activeCategoryId,
+    enabled: !!activeCategoryId && !!tenantId,
   });
 
   const displayProducts = search.trim().length >= 2 ? searchResults : [];
@@ -198,10 +199,11 @@ export function OrderStep2({
     try {
       let matched = findProductByBarcodeOrSku(allProducts, rawCode);
 
-      if (!matched) {
+      if (!matched && tenantId) {
         const { data } = await supabase
           .from("products")
           .select("*")
+          .eq("tenant_id", tenantId)
           .eq("is_available", true)
           .or(`barcode.eq.${rawCode},sku.ilike.${rawCode}`)
           .limit(1)

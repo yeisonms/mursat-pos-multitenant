@@ -1,14 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { ModifierGroup, ModifierOption } from "@/types/database";
 
 export function useModifierGroups() {
+  const { tenantId } = useAuth();
   return useQuery<ModifierGroup[]>({
-    queryKey: ["modifier_groups"],
+    queryKey: ["modifier_groups", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("modifier_groups")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
       return data;
@@ -61,12 +66,16 @@ export interface ModifierOptionWithGroup extends ModifierOption {
 }
 
 export function useAllModifierOptions() {
+  const { tenantId } = useAuth();
   return useQuery<ModifierOptionWithGroup[]>({
-    queryKey: ["modifier_options", "all"],
+    queryKey: ["modifier_options", "all", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("modifier_options")
         .select("*, modifier_groups:group_id(id, name, public_name)")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
       return (data ?? []) as ModifierOptionWithGroup[];

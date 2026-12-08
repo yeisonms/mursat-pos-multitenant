@@ -1,14 +1,16 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { useTeam, useCurrentUserRole, useUpdateTeamMember, useCreateTeamMember, TeamMember } from "@/hooks/useTeam";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Users, ShieldAlert, Plus, Pencil, CheckCircle2, XCircle, Mail, Phone, CalendarDays } from "lucide-react";
+import { Loader2, Users, ShieldAlert, Plus, Pencil, CheckCircle2, XCircle, Mail, Phone, CalendarDays, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { UserFormDialog } from "@/components/admin/UserFormDialog";
+import { ResetUserPasswordDialog } from "@/components/admin/ResetUserPasswordDialog";
 
 const roleMeta: Record<string, { label: string; className: string }> = {
   admin: { label: "Admin", className: "bg-destructive text-destructive-foreground" },
@@ -34,6 +36,7 @@ function formatDate(dateStr: string | null) {
 
 export default function TeamPage() {
   const navigate = useNavigate();
+  const { tenant } = useAuth();
   const { data: role, isLoading: roleLoading } = useCurrentUserRole();
   const { data: members, isLoading } = useTeam();
   const updateMember = useUpdateTeamMember();
@@ -44,6 +47,7 @@ export default function TeamPage() {
   // Dialog state
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!roleLoading && role !== "admin" && role !== "subadmin") {
@@ -250,6 +254,18 @@ export default function TeamPage() {
                     </span>
                     <span className="text-sm text-gray-900">{formatDate(selectedUser.created_at)}</span>
                   </div>
+
+                  <div className="pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setResetDialogOpen(true)}
+                      className="w-full gap-2"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      Recuperar / Cambiar Contraseña
+                    </Button>
+                  </div>
                 </div>
               </div>
             </Card>
@@ -268,6 +284,21 @@ export default function TeamPage() {
         initialData={selectedUser}
         onSave={handleSaveUser}
         isLoading={createMember.isPending || updateMember.isPending}
+      />
+
+      <ResetUserPasswordDialog
+        open={resetDialogOpen}
+        onOpenChange={setResetDialogOpen}
+        targetUser={
+          selectedUser
+            ? {
+                id: selectedUser.id,
+                email: selectedUser.email,
+                full_name: selectedUser.full_name,
+              }
+            : null
+        }
+        tenantSlug={tenant?.slug}
       />
     </div>
   );

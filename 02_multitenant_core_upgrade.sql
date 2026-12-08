@@ -87,11 +87,14 @@ $$;
 DROP POLICY IF EXISTS "users_read_own_tenant" ON public.tenants;
 CREATE POLICY "users_read_own_tenant"
   ON public.tenants FOR SELECT TO authenticated
-  USING (id = public.get_my_tenant_id() OR public.is_superadmin());
+  USING (
+    id = public.get_my_tenant_id()
+    OR (public.is_superadmin() AND public.get_my_tenant_id() IS NULL)
+  );
 
 DROP POLICY IF EXISTS "public_read_active_web_tenants" ON public.tenants;
 CREATE POLICY "public_read_active_web_tenants"
-  ON public.tenants FOR SELECT TO anon, authenticated
+  ON public.tenants FOR SELECT TO anon
   USING (
     is_active = true
     AND COALESCE((active_modules ->> 'usa_pedidos_web')::BOOLEAN, false) = true
@@ -1302,7 +1305,11 @@ END $$;
 -- 9.2 Perfiles de usuario (aislados al mismo tenant)
 CREATE POLICY "tenant_read_profiles"
   ON public.profiles FOR SELECT TO authenticated
-  USING (tenant_id = public.get_my_tenant_id() OR id = auth.uid() OR public.is_superadmin());
+  USING (
+    tenant_id = public.get_my_tenant_id()
+    OR id = auth.uid()
+    OR (public.is_superadmin() AND public.get_my_tenant_id() IS NULL)
+  );
 
 CREATE POLICY "tenant_update_own_profile"
   ON public.profiles FOR UPDATE TO authenticated
@@ -1360,17 +1367,23 @@ BEGIN
   LOOP
     EXECUTE format(
       'CREATE POLICY %I ON public.%I FOR ALL TO authenticated
-       USING (tenant_id = public.get_my_tenant_id() OR public.is_superadmin())
-       WITH CHECK (tenant_id = public.get_my_tenant_id() OR public.is_superadmin())',
+       USING (
+         tenant_id = public.get_my_tenant_id()
+         OR (public.is_superadmin() AND public.get_my_tenant_id() IS NULL)
+       )
+       WITH CHECK (
+         tenant_id = public.get_my_tenant_id()
+         OR (public.is_superadmin() AND public.get_my_tenant_id() IS NULL)
+       )',
       'tenant_isolation_' || v_table,
       v_table
     );
   END LOOP;
 END $$;
 
--- 9.4 Lectura pública controlada (Tienda Online /t/:slug para anon y authenticated)
+-- 9.4 Lectura pública controlada (Tienda Online /t/:slug exclusivamente para rol anon)
 CREATE POLICY "public_read_storefront_info"
-  ON public.restaurant_info FOR SELECT TO anon, authenticated
+  ON public.restaurant_info FOR SELECT TO anon
   USING (
     EXISTS (
       SELECT 1 FROM public.tenants t
@@ -1381,7 +1394,7 @@ CREATE POLICY "public_read_storefront_info"
   );
 
 CREATE POLICY "public_read_storefront_categories"
-  ON public.categories FOR SELECT TO anon, authenticated
+  ON public.categories FOR SELECT TO anon
   USING (
     show_in_store = true
     AND EXISTS (
@@ -1393,7 +1406,7 @@ CREATE POLICY "public_read_storefront_categories"
   );
 
 CREATE POLICY "public_read_storefront_products"
-  ON public.products FOR SELECT TO anon, authenticated
+  ON public.products FOR SELECT TO anon
   USING (
     is_available = true
     AND is_visible_online = true
@@ -1406,7 +1419,7 @@ CREATE POLICY "public_read_storefront_products"
   );
 
 CREATE POLICY "public_read_storefront_modifier_groups"
-  ON public.modifier_groups FOR SELECT TO anon, authenticated
+  ON public.modifier_groups FOR SELECT TO anon
   USING (
     EXISTS (
       SELECT 1 FROM public.tenants t
@@ -1417,7 +1430,7 @@ CREATE POLICY "public_read_storefront_modifier_groups"
   );
 
 CREATE POLICY "public_read_storefront_modifier_options"
-  ON public.modifier_options FOR SELECT TO anon, authenticated
+  ON public.modifier_options FOR SELECT TO anon
   USING (
     EXISTS (
       SELECT 1 FROM public.tenants t
@@ -1428,7 +1441,7 @@ CREATE POLICY "public_read_storefront_modifier_options"
   );
 
 CREATE POLICY "public_read_storefront_product_modifiers"
-  ON public.product_modifiers FOR SELECT TO anon, authenticated
+  ON public.product_modifiers FOR SELECT TO anon
   USING (
     EXISTS (
       SELECT 1 FROM public.tenants t
@@ -1439,7 +1452,7 @@ CREATE POLICY "public_read_storefront_product_modifiers"
   );
 
 CREATE POLICY "public_read_storefront_payment_methods"
-  ON public.payment_methods FOR SELECT TO anon, authenticated
+  ON public.payment_methods FOR SELECT TO anon
   USING (
     is_active = true
     AND EXISTS (

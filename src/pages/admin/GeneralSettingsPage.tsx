@@ -15,8 +15,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette } from "lucide-react";
+import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette, Smartphone, KeyRound } from "lucide-react";
 import { toast } from "sonner";
+import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import type { TenantModuleKey, TenantModules } from "@/types/database";
 
 const MODULE_DESCRIPTIONS: {
@@ -66,6 +67,11 @@ const MODULE_DESCRIPTIONS: {
     title: "Gastos Operativos y Estado de Resultados (P&G)",
     description: "Control de egresos, plantillas de gastos fijos y cálculo de utilidad neta.",
   },
+  {
+    key: "usa_conciliacion_transferencias",
+    title: "Conciliación de Transferencias (transferYA)",
+    description: "Cruce automático 1 a 1 de pagos por Nequi/Daviplata/Banco usando el Merchant ID propio del negocio.",
+  },
 ];
 
 export default function GeneralSettingsPage() {
@@ -77,6 +83,9 @@ export default function GeneralSettingsPage() {
 
   const [savingTheme, setSavingTheme] = useState(false);
   const [removingLogo, setRemovingLogo] = useState(false);
+  const [transferyaMerchantId, setTransferyaMerchantId] = useState("");
+  const [savingMerchantId, setSavingMerchantId] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const [form, setForm] = useState({
     restaurant_name: "",
@@ -95,6 +104,10 @@ export default function GeneralSettingsPage() {
   useEffect(() => {
     setModuleDraft(modules);
   }, [modules]);
+
+  useEffect(() => {
+    setTransferyaMerchantId(tenant?.transferya_merchant_id ?? "");
+  }, [tenant?.transferya_merchant_id]);
 
   useEffect(() => {
     if (info) {
@@ -221,6 +234,47 @@ export default function GeneralSettingsPage() {
       toast.error(err?.message || "No se pudo guardar el tema visual");
     } finally {
       setSavingTheme(false);
+    }
+  };
+
+  const handleSaveMerchantId = async () => {
+    if (!tenant) return;
+    setSavingMerchantId(true);
+    try {
+      const cleanId = transferyaMerchantId.trim() || null;
+      const updatePayload: Record<string, unknown> = {
+        transferya_merchant_id: cleanId,
+        updated_at: new Date().toISOString(),
+      };
+      if (cleanId && !modules.usa_conciliacion_transferencias) {
+        updatePayload.active_modules = {
+          ...(tenant.active_modules ?? {}),
+          usa_conciliacion_transferencias: true,
+        };
+      }
+      const { error } = await supabase
+        .from("tenants")
+        .update(updatePayload)
+        .eq("id", tenant.id);
+      if (error) {
+        if (error.code === "23505") {
+          throw new Error("Ese Merchant ID ya está asignado a otro negocio.");
+        }
+        if (error.code === "42703" || String(error.message).includes("transferya_merchant_id")) {
+          throw new Error("Falta ejecutar 05_transferya_per_tenant.sql en Supabase.");
+        }
+        throw error;
+      }
+      await refreshProfile();
+      toast.success(
+        cleanId
+          ? "Merchant ID de transferYA guardado para este negocio"
+          : "Merchant ID de transferYA desvinculado"
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo guardar el Merchant ID");
+    } finally {
+      setSavingMerchantId(false);
     }
   };
 
@@ -420,6 +474,88 @@ export default function GeneralSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Integración transferYA (Merchant ID independiente por negocio) */}
+      {tenant && (
+        <Card className="border-violet-200/80">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Smartphone className="h-5 w-5 text-violet-600" />
+                Integración transferYA (Conciliación de Transferencias)
+              </CardTitle>
+              <Badge
+                variant={tenant.transferya_merchant_id ? "default" : "secondary"}
+                className="text-xs"
+              >
+                {tenant.transferya_merchant_id ? "Conectado" : "Sin vincular"}
+              </Badge>
+            </div>
+            <CardDescription>
+              Vincula el <strong>Merchant ID</strong> propio de <strong>{tenant.name}</strong> en transferYA para cruzar únicamente las notificaciones bancarias de este negocio en <em>Ventas → Arqueos</em>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="transferya_merchant_id">Merchant ID de transferYA (UUID)</Label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  id="transferya_merchant_id"
+                  value={transferyaMerchantId}
+                  onChange={(e) => setTransferyaMerchantId(e.target.value)}
+                  placeholder="Ej: 7ba727b7-5f0a-402c-ad47-e020a259e0c3"
+                  className="font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  onClick={handleSaveMerchantId}
+                  disabled={savingMerchantId}
+                  className="gap-2 shrink-0"
+                >
+                  {savingMerchantId ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Guardar Merchant ID
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Aislamiento garantizado: cada comercio solo consulta dispositivos y pagos de su propio Merchant ID.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Seguridad y Contraseña */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <KeyRound className="h-5 w-5 text-primary" />
+            Seguridad de Acceso
+          </CardTitle>
+          <CardDescription>
+            Cambia tu contraseña actual o restablece claves de cajeros/vendedores desde Configuración → Equipo.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setChangePasswordOpen(true)}
+            className="gap-2"
+          >
+            <KeyRound className="h-4 w-4" />
+            Cambiar Mi Contraseña
+          </Button>
+        </CardContent>
+      </Card>
+
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+      />
 
       {/* Datos del Ticket / Factura */}
       <Card>

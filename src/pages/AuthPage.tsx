@@ -1,10 +1,15 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { getDefaultRouteForRole } from "@/lib/roleAccess";
 import { applyTenantTheme, TENANT_THEME_PRESETS, type TenantThemePreset } from "@/lib/themes";
+import {
+  buildPasswordResetRedirectUrl,
+  hasRecoveryParamsInUrl,
+  mapAuthRecoveryError,
+} from "@/lib/passwordRecovery";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +31,8 @@ import {
   BarChart3,
   CheckCircle2,
   ExternalLink,
+  ArrowLeft,
+  KeyRound,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TenantBusinessType } from "@/types/database";
@@ -48,10 +55,13 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [recoverySentTo, setRecoverySentTo] = useState<string | null>(null);
   const [inactiveAlert, setInactiveAlert] = useState(false);
   const [wrongTenantAlert, setWrongTenantAlert] = useState<string | null>(null);
 
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
   const {
@@ -64,6 +74,7 @@ export default function AuthPage() {
     isSupportMode,
     modules,
     profileLoading,
+    isPasswordRecovery,
     syncProfileForUser,
     signOut,
   } = useAuth();
@@ -109,14 +120,25 @@ export default function AuthPage() {
     if (searchParams.get("inactive") === "true") {
       setInactiveAlert(true);
     }
+    if (searchParams.get("forgot") === "1") {
+      setIsForgotPassword(true);
+    }
   }, [searchParams]);
+
+  // Si Supabase redirigió con un enlace de recuperación de contraseña hacia /auth o /login/:slug
+  useEffect(() => {
+    if (isPasswordRecovery || hasRecoveryParamsInUrl(location.search, location.hash)) {
+      const target = slug ? `/reset-password?slug=${encodeURIComponent(slug)}` : "/reset-password";
+      navigate(`${target}${location.hash || ""}`, { replace: true });
+    }
+  }, [isPasswordRecovery, location.search, location.hash, slug, navigate]);
 
   // Redirección inteligente una vez autenticado:
   // - En /login/:slug SOLO redirige automáticamente si la sesión activa pertenece a ESE mismo negocio.
   //   Si en el navegador hay una sesión de Superadmin o de otro comercio, se queda en el formulario
   //   para permitir iniciar sesión con un usuario de esta tienda sin rebotar a /superadmin.
   useEffect(() => {
-    if (!session || profileLoading || isActive !== true) return;
+    if (!session || profileLoading || isActive !== true || isPasswordRecovery) return;
 
     if (slug) {
       if (loadingBrand || !brandInfo) return;
@@ -152,12 +174,49 @@ export default function AuthPage() {
     isSupportMode,
     modules,
     profileLoading,
+    isPasswordRecovery,
     slug,
     loadingBrand,
     brandInfo,
     navigate,
     isMobile,
   ]);
+
+  const handleResetRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      toast({
+        title: "Correo requerido",
+        description: "Ingresa el correo electrónico de tu cuenta para recuperar la clave.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setLoading(true);
+    setRecoverySentTo(null);
+    try {
+      const redirectTo = buildPasswordResetRedirectUrl(window.location.origin, slug);
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo,
+      });
+      if (error) throw error;
+      setRecoverySentTo(cleanEmail);
+      toast({
+        title: "Solicitud enviada",
+        description: `Si existe una cuenta con ${cleanEmail}, recibirá un enlace de recuperación.`,
+      });
+    } catch (error: any) {
+      toast({
+        title: "No se pudo enviar el correo",
+        description: mapAuthRecoveryError(error?.message),
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -353,67 +412,147 @@ export default function AuthPage() {
             </Alert>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-xs font-bold text-slate-700">
-                Correo de Usuario
-              </Label>
-              <div className="relative">
-                <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder={`usuario@${brandInfo.slug}.com`}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="h-11 pl-10 rounded-xl"
-                />
+          {isForgotPassword ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 flex items-start gap-2.5">
+                <KeyRound className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
+                <span>
+                  Ingresa tu correo y te enviaremos un enlace seguro para crear una nueva contraseña.
+                </span>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-xs font-bold text-slate-700">
-                Contraseña
-              </Label>
-              <div className="relative">
-                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={6}
-                  className="h-11 pl-10 pr-10 rounded-xl"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full h-11 rounded-xl font-semibold gap-2 text-white shadow-md"
-              style={{ backgroundColor: swatchHex }}
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  <span>Ingresar a {brandInfo.name}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
+              {recoverySentTo && (
+                <Alert className="rounded-2xl border-emerald-200 bg-emerald-50 text-emerald-950">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <AlertDescription className="ml-2 text-xs leading-relaxed">
+                    Si el correo <strong>{recoverySentTo}</strong> está registrado, enviamos el enlace de recuperación. Revisa tu bandeja de entrada o carpeta de <strong>Spam</strong>. Si necesitas ayuda inmediata, solicita a tu administrador restablecer tu clave desde <em>Equipo</em>.
+                  </AlertDescription>
+                </Alert>
               )}
-            </Button>
-          </form>
+
+              <form onSubmit={handleResetRequest} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="recovery-email" className="text-xs font-bold text-slate-700">
+                    Correo de Usuario
+                  </Label>
+                  <div className="relative">
+                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      id="recovery-email"
+                      type="email"
+                      placeholder={`usuario@${brandInfo.slug}.com`}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      className="h-11 pl-10 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-11 rounded-xl font-semibold gap-2 text-white shadow-md"
+                  style={{ backgroundColor: swatchHex }}
+                >
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <span>Enviar Enlace de Recuperación</span>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setIsForgotPassword(false);
+                    setRecoverySentTo(null);
+                  }}
+                  className="w-full text-xs text-slate-600 gap-1.5"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Volver a Iniciar Sesión
+                </Button>
+              </form>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="email" className="text-xs font-bold text-slate-700">
+                  Correo de Usuario
+                </Label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder={`usuario@${brandInfo.slug}.com`}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="h-11 pl-10 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password" className="text-xs font-bold text-slate-700">
+                    Contraseña
+                  </Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsForgotPassword(true);
+                      setRecoverySentTo(null);
+                      setWrongTenantAlert(null);
+                    }}
+                    className="text-xs font-semibold hover:underline"
+                    style={{ color: swatchHex }}
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    className="h-11 pl-10 pr-10 rounded-xl"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={loading}
+                className="w-full h-11 rounded-xl font-semibold gap-2 text-white shadow-md"
+                style={{ backgroundColor: swatchHex }}
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>Ingresar a {brandInfo.name}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </form>
+          )}
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
             <span>Tecnología Mursat POS</span>
@@ -529,10 +668,16 @@ export default function AuthPage() {
         <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">
           <div className="mb-7">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-              {isSignUp ? "Crear cuenta inicial" : "Iniciar Sesión"}
+              {isForgotPassword
+                ? "Recuperar Contraseña"
+                : isSignUp
+                ? "Crear cuenta inicial"
+                : "Iniciar Sesión"}
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              {isSignUp
+              {isForgotPassword
+                ? "Te enviaremos un enlace a tu correo para asignar una nueva contraseña."
+                : isSignUp
                 ? "Registro en plataforma Mursat POS"
                 : "Accede a tu consola de administración o al punto de venta de tu negocio."}
             </p>
@@ -547,81 +692,156 @@ export default function AuthPage() {
             </Alert>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="email" className="text-xs font-bold text-slate-700">
-                Correo Electrónico
-              </Label>
-              <div className="relative">
-                <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="usuario@empresa.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="h-12 pl-10 rounded-xl"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-xs font-bold text-slate-700">
-                Contraseña
-              </Label>
-              <div className="relative">
-                <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={6}
-                  className="h-12 pl-10 pr-11 rounded-xl"
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full h-12 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 gap-2"
-            >
-              {loading ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <>
-                  <span>{isSignUp ? "Registrarse" : "Continuar"}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
+          {isForgotPassword ? (
+            <div className="space-y-5">
+              {recoverySentTo && (
+                <Alert className="rounded-2xl border-emerald-200 bg-emerald-50 text-emerald-950">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <AlertDescription className="ml-2 text-xs leading-relaxed">
+                    Si el correo <strong>{recoverySentTo}</strong> existe, recibirás un enlace de recuperación. Revisa tu bandeja de entrada o <strong>Spam</strong>.
+                  </AlertDescription>
+                </Alert>
               )}
-            </Button>
-          </form>
 
-          <div className="mt-7 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
-            <span>{isSignUp ? "¿Ya tienes cuenta?" : "¿Configuración inicial?"}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp(!isSignUp);
-                setInactiveAlert(false);
-              }}
-              className="text-indigo-600 font-bold hover:underline ml-1.5"
-            >
-              {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
-            </button>
-          </div>
+              <form onSubmit={handleResetRequest} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="recovery-email-corp" className="text-xs font-bold text-slate-700">
+                    Correo Electrónico
+                  </Label>
+                  <div className="relative">
+                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      id="recovery-email-corp"
+                      type="email"
+                      placeholder="usuario@empresa.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      className="h-12 pl-10 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-12 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 gap-2"
+                >
+                  {loading ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <span>Enviar Enlace de Recuperación</span>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setIsForgotPassword(false);
+                    setRecoverySentTo(null);
+                  }}
+                  className="w-full text-xs text-slate-600 gap-1.5"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Volver a Iniciar Sesión
+                </Button>
+              </form>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="space-y-2">
+                <Label htmlFor="email" className="text-xs font-bold text-slate-700">
+                  Correo Electrónico
+                </Label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="usuario@empresa.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="h-12 pl-10 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password" className="text-xs font-bold text-slate-700">
+                    Contraseña
+                  </Label>
+                  {!isSignUp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotPassword(true);
+                        setRecoverySentTo(null);
+                        setInactiveAlert(false);
+                      }}
+                      className="text-xs font-semibold text-indigo-600 hover:underline"
+                    >
+                      ¿Olvidaste tu contraseña?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    className="h-12 pl-10 pr-11 rounded-xl"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={loading}
+                className="w-full h-12 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 gap-2"
+              >
+                {loading ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <>
+                    <span>{isSignUp ? "Registrarse" : "Continuar"}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </form>
+          )}
+
+          {!isForgotPassword && (
+            <div className="mt-7 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+              <span>{isSignUp ? "¿Ya tienes cuenta?" : "¿Configuración inicial?"}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp(!isSignUp);
+                  setInactiveAlert(false);
+                }}
+                className="text-indigo-600 font-bold hover:underline ml-1.5"
+              >
+                {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </main>

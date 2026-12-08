@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { InventoryMovement, InventoryMovementType, Product } from "@/types/database";
 
 /**
@@ -46,12 +47,16 @@ export function findProductByBarcodeOrSku(
 }
 
 export function useProducts() {
+  const { tenantId } = useAuth();
   return useQuery<Product[]>({
-    queryKey: ["products"],
+    queryKey: ["products", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("products")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
       return data as Product[];
@@ -190,12 +195,16 @@ export function useProductKardexMovements(
   productId?: string | null,
   limit = 200
 ) {
+  const { tenantId } = useAuth();
   return useQuery<InventoryMovement[]>({
-    queryKey: ["product_kardex_movements", productId ?? "all", limit],
+    queryKey: ["product_kardex_movements", tenantId ?? "none", productId ?? "all", limit],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       let query = supabase
         .from("inventory_movements")
         .select("*, products:product_id(id, name, sku, barcode)")
+        .eq("tenant_id", tenantId)
         .not("product_id", "is", null)
         .order("created_at", { ascending: false })
         .limit(limit);

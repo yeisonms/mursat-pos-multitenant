@@ -1,15 +1,20 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Order, OrderItem } from "@/types/database";
 import { printComanda } from "@/lib/printService";
 
 export function useOrders(statuses: string[]) {
+  const { tenantId } = useAuth();
   return useQuery<Order[]>({
-    queryKey: ["orders", statuses],
+    queryKey: ["orders", tenantId ?? "none", statuses],
+    enabled: !!tenantId && statuses.length > 0,
     queryFn: async () => {
+      if (!tenantId || statuses.length === 0) return [];
       const { data, error } = await supabase
         .from("orders")
         .select("*")
+        .eq("tenant_id", tenantId)
         .in("status", statuses)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -293,12 +298,16 @@ export function useCreateExpressSale() {
 }
 
 export function useFavoriteProducts() {
+  const { tenantId } = useAuth();
   return useQuery({
-    queryKey: ["products", "favorites"],
+    queryKey: ["products", "favorites", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("products")
         .select("*")
+        .eq("tenant_id", tenantId)
         .eq("is_favorite", true)
         .eq("is_available", true)
         .order("name");
@@ -309,20 +318,22 @@ export function useFavoriteProducts() {
 }
 
 export function useSearchProducts(search: string) {
+  const { tenantId } = useAuth();
   return useQuery({
-    queryKey: ["products", "search", search],
+    queryKey: ["products", "search", tenantId ?? "none", search],
     queryFn: async () => {
       const safe = search.trim().replace(/[%_,]/g, "");
-      if (!safe) return [];
+      if (!safe || !tenantId) return [];
       const { data, error } = await supabase
         .from("products")
         .select("*")
+        .eq("tenant_id", tenantId)
         .eq("is_available", true)
         .or(`name.ilike.%${safe}%,barcode.ilike.%${safe}%,sku.ilike.%${safe}%`)
         .limit(30);
       if (error) throw error;
       return data;
     },
-    enabled: search.trim().length >= 2,
+    enabled: search.trim().length >= 2 && !!tenantId,
   });
 }

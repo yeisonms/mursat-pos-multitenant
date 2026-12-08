@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { Copy, Download, CheckCircle2, ExternalLink } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { copyToClipboard } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,12 +18,10 @@ export function MenuQrTab({ info }: { info: any }) {
     : `${window.location.origin}/menu`;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(menuUrl);
+    const ok = await copyToClipboard(menuUrl);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Failed to copy text", err);
     }
   };
 

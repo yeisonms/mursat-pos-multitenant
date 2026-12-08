@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { calculateCashChange, type PaymentSplitEntry } from "@/lib/printableSummary";
 import { Loader2, Printer, Banknote, Percent, Split } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -149,14 +150,19 @@ export function CheckoutDialog({
   hideTipSection = false,
   onConfirm,
 }: CheckoutDialogProps) {
+  const { tenantId } = useAuth();
   const { data: methods = [], isLoading: isLoadingMethods } = useQuery({
-    queryKey: ["active-payment-methods"],
+    queryKey: ["active-payment-methods", tenantId ?? "none"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("payment_methods")
         .select("*")
         .eq("is_active", true)
         .order("created_at", { ascending: true });
+      if (tenantId) {
+        query = query.eq("tenant_id", tenantId);
+      }
+      const { data, error } = await query;
       if (error) throw error;
       return data as { id: string; name: string }[];
     },

@@ -77,16 +77,21 @@ export default function ArqueosTab() {
   const [openTime, setOpenTime] = useState(format(now, "HH:mm:ss"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showReconcileDialog, setShowReconcileDialog] = useState(false);
-  const { user, tenant } = useAuth();
+  const { user, tenant, tenantId, hasModule } = useAuth();
+  const canUseTransferReconcile =
+    hasModule("usa_conciliacion_transferencias") || Boolean(tenant?.transferya_merchant_id);
   const { info: restaurantInfo } = useRestaurantInfo();
   const queryClient = useQueryClient();
 
   const { data: registers = [], isLoading } = useQuery<CashRegisterRecord[]>({
-    queryKey: ["cash-registers", dateFrom.toISOString(), dateTo.toISOString()],
+    queryKey: ["cash-registers", tenantId ?? "none", dateFrom.toISOString(), dateTo.toISOString()],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("cash_registers")
         .select("*")
+        .eq("tenant_id", tenantId)
         .gte("opened_at", dateFrom.toISOString())
         .lte("opened_at", dateTo.toISOString())
         .order("opened_at", { ascending: false });
@@ -129,9 +134,14 @@ export default function ArqueosTab() {
   });
 
   const { data: profiles = [] } = useQuery({
-    queryKey: ["all-profiles"],
+    queryKey: ["all-profiles", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("profiles").select("id, full_name");
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("tenant_id", tenantId);
       if (error) throw error;
       return data as { id: string; full_name: string }[];
     },
@@ -333,15 +343,17 @@ export default function ArqueosTab() {
         <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-card">
           <h1 className="text-sm font-bold tracking-tight uppercase text-foreground">Arqueos</h1>
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-violet-300 text-violet-800 hover:bg-violet-50 text-xs h-8 gap-1.5 font-semibold"
-              onClick={() => setShowReconcileDialog(true)}
-            >
-              <Smartphone className="h-3.5 w-3.5 text-violet-600" />
-              Conciliar Transferencias
-            </Button>
+            {canUseTransferReconcile && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-violet-300 text-violet-800 hover:bg-violet-50 text-xs h-8 gap-1.5 font-semibold"
+                onClick={() => setShowReconcileDialog(true)}
+              >
+                <Smartphone className="h-3.5 w-3.5 text-violet-600" />
+                Conciliar Transferencias
+              </Button>
+            )}
             <Button
               size="sm"
               className="rounded-xl text-xs h-8"

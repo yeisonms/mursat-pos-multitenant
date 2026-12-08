@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type {
   SupplyItem,
   SupplyCategory,
@@ -147,12 +148,16 @@ export function calculateWeightedAverageCost(
 // ============================================================================
 
 export function useSupplyItems(onlyActive = false) {
+  const { tenantId } = useAuth();
   return useQuery<SupplyItem[]>({
-    queryKey: ["supply_items", { onlyActive }],
+    queryKey: ["supply_items", tenantId ?? "none", { onlyActive }],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       let query = supabase
         .from("supply_items")
         .select("*")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (onlyActive) {
         query = query.eq("is_active", true);
@@ -165,14 +170,17 @@ export function useSupplyItems(onlyActive = false) {
 }
 
 export function useLowStockSupplies(enabled = true) {
+  const { tenantId } = useAuth();
   return useQuery<SupplyItem[]>({
-    queryKey: ["supply_items", "low-stock"],
-    enabled,
+    queryKey: ["supply_items", "low-stock", tenantId ?? "none"],
+    enabled: enabled && !!tenantId,
     refetchInterval: 15000,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("supply_items")
         .select("*")
+        .eq("tenant_id", tenantId)
         .eq("is_active", true)
         .order("name", { ascending: true });
       if (error) throw error;
@@ -407,12 +415,16 @@ export function useRegisterInventoryMovement() {
 }
 
 export function useInventoryMovements(supplyItemId?: string | null, limit = 150) {
+  const { tenantId } = useAuth();
   return useQuery<InventoryMovement[]>({
-    queryKey: ["inventory_movements", supplyItemId ?? "all", limit],
+    queryKey: ["inventory_movements", tenantId ?? "none", supplyItemId ?? "all", limit],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       let query = supabase
         .from("inventory_movements")
         .select("*, supply_items:supply_item_id(id, name, unit, category)")
+        .eq("tenant_id", tenantId)
         .order("created_at", { ascending: false })
         .limit(limit);
 
@@ -432,12 +444,16 @@ export function useInventoryMovements(supplyItemId?: string | null, limit = 150)
 // ============================================================================
 
 export function useAllProductRecipes() {
+  const { tenantId } = useAuth();
   return useQuery<ProductRecipeItem[]>({
-    queryKey: ["product_recipes", "all"],
+    queryKey: ["product_recipes", "all", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("product_recipes")
         .select("*, supply_items:supply_item_id(id, name, unit, unit_cost, is_active)")
+        .eq("tenant_id", tenantId)
         .order("created_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as ProductRecipeItem[];

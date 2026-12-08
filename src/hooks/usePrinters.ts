@@ -1,14 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import type { Printer } from "@/types/database";
 
 export function usePrinters() {
+  const { tenantId } = useAuth();
   return useQuery<Printer[]>({
-    queryKey: ["printers"],
+    queryKey: ["printers", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("printers")
         .select("id, name, ip_address, port")
+        .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
       return data;

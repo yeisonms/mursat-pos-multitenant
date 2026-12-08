@@ -53,7 +53,10 @@ export function DeliveryNotificationListener() {
 
     const ensureProfilesLoaded = async () => {
       if (Object.keys(profilesCacheRef.current).length > 0) return;
-      const { data } = await supabase.from("profiles").select("id, full_name, role");
+      const { data } = await supabase
+        .from("profiles")
+        .select("id, full_name, role")
+        .eq("tenant_id", tenantId);
       if (data) {
         const map: Record<string, { full_name: string; role: string }> = {};
         for (const p of data) {
@@ -78,6 +81,7 @@ export function DeliveryNotificationListener() {
           const { data } = await supabase
             .from("supply_items")
             .select("*")
+            .eq("tenant_id", tenantId)
             .eq("is_active", true);
 
           if (data) {
@@ -135,6 +139,7 @@ export function DeliveryNotificationListener() {
           const { data: prodData, error: prodErr } = await supabase
             .from("products")
             .select("id, name, stock_quantity, min_stock, inventory_mode, track_inventory, is_available")
+            .eq("tenant_id", tenantId)
             .eq("is_available", true)
             .eq("inventory_mode", "direct");
 
