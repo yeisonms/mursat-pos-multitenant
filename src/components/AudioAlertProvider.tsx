@@ -10,12 +10,13 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
     const location = useLocation();
     const { user, tenantId } = useAuth();
 
-    // Disable audio & order polling on public storefronts, login pages, superadmin, or when no active tenant
+    // Disable audio & order polling on public storefronts, login pages, password reset, superadmin, or when no active tenant
     const isNonPosRoute =
         location.pathname.startsWith("/menu") ||
         location.pathname.startsWith("/t/") ||
         location.pathname.startsWith("/login/") ||
         location.pathname.startsWith("/auth") ||
+        location.pathname.startsWith("/reset-password") ||
         location.pathname.startsWith("/superadmin");
     const shouldSkipAudio = isNonPosRoute || !user || !tenantId;
 
@@ -68,17 +69,15 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
         }
     };
 
-    if (shouldSkipAudio) {
-        return <>{children}</>;
-    }
-
     return (
         <>
             {children}
-            {/* Native browser audio element directly tied to the React DOM */}
-            <audio ref={audioRef} src="/bell.mp3" loop preload="auto" />
+            {!shouldSkipAudio && (
+                /* Native browser audio element directly tied to the React DOM */
+                <audio ref={audioRef} src="/bell.mp3" loop preload="auto" />
+            )}
 
-            {isBlocked && (
+            {!shouldSkipAudio && isBlocked && (
                 <div className="fixed bottom-4 right-4 z-[9999] bg-destructive text-destructive-foreground px-4 py-3 rounded-lg shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5">
                     <div className="text-sm font-medium">🔔 Alertas en silencio por el navegador</div>
                     <button

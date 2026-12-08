@@ -43,6 +43,11 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
+vi.mock("@/hooks/useOrders", () => ({
+  useOrders: () => ({ data: [] }),
+}));
+
+import { AudioAlertProvider } from "@/components/AudioAlertProvider";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 
 describe("passwordRecovery helpers", () => {
@@ -51,6 +56,7 @@ describe("passwordRecovery helpers", () => {
     mockAuthState = {
       session: { user: { id: "user-1", email: "cliente@heladeriapolar.com" } },
       user: { id: "user-1", email: "cliente@heladeriapolar.com" },
+      tenantId: "tenant-polar",
       loading: false,
       clearPasswordRecovery: mockClearPasswordRecovery,
       signOut: mockSignOut,
@@ -99,27 +105,27 @@ describe("passwordRecovery helpers", () => {
     mockUpdateUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    const { rerender } = render(
+    const renderTree = () => (
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={["/reset-password?slug=heladeria-polar"]}>
-          <ResetPasswordPage />
+          <AudioAlertProvider>
+            <div data-testid="sibling-placeholder" />
+            <ResetPasswordPage />
+          </AudioAlertProvider>
         </MemoryRouter>
       </QueryClientProvider>
     );
+
+    const { rerender } = render(renderTree());
 
     mockSignOut.mockImplementation(async () => {
       mockAuthState = {
         ...mockAuthState,
         session: null,
         user: null,
+        tenantId: null,
       };
-      rerender(
-        <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={["/reset-password?slug=heladeria-polar"]}>
-            <ResetPasswordPage />
-          </MemoryRouter>
-        </QueryClientProvider>
-      );
+      rerender(renderTree());
     });
 
     const newPwd = await screen.findByLabelText("Nueva Contraseña");
