@@ -57,6 +57,7 @@ export default function AuthPage() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [recoverySentTo, setRecoverySentTo] = useState<string | null>(null);
+  const [passwordUpdatedBanner, setPasswordUpdatedBanner] = useState(false);
   const [inactiveAlert, setInactiveAlert] = useState(false);
   const [wrongTenantAlert, setWrongTenantAlert] = useState<string | null>(null);
 
@@ -122,6 +123,15 @@ export default function AuthPage() {
     }
     if (searchParams.get("forgot") === "1") {
       setIsForgotPassword(true);
+    }
+    if (searchParams.get("passwordUpdated") === "1") {
+      setPasswordUpdatedBanner(true);
+      setIsForgotPassword(false);
+      try {
+        sessionStorage.removeItem("mursat_pwd_reset_done_at");
+      } catch {
+        // ignore
+      }
     }
   }, [searchParams]);
 
@@ -400,6 +410,15 @@ export default function AuthPage() {
                 </Button>
               </div>
             </div>
+          )}
+
+          {passwordUpdatedBanner && !isForgotPassword && (
+            <Alert className="rounded-2xl border-emerald-200 bg-emerald-50 text-emerald-950">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <AlertDescription className="ml-2 text-xs leading-relaxed">
+                <strong>¡Contraseña actualizada correctamente!</strong> Ya puedes iniciar sesión con tu nueva contraseña.
+              </AlertDescription>
+            </Alert>
           )}
 
           {(inactiveAlert || wrongTenantAlert) && (
@@ -682,6 +701,15 @@ export default function AuthPage() {
                 : "Accede a tu consola de administración o al punto de venta de tu negocio."}
             </p>
           </div>
+
+          {passwordUpdatedBanner && !isForgotPassword && (
+            <Alert className="mb-6 rounded-2xl border-emerald-200 bg-emerald-50 text-emerald-950">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <AlertDescription className="ml-2 text-xs leading-relaxed">
+                <strong>¡Contraseña actualizada correctamente!</strong> Ya puedes iniciar sesión con tu nueva contraseña.
+              </AlertDescription>
+            </Alert>
+          )}
 
           {inactiveAlert && (
             <Alert variant="destructive" className="mb-6 rounded-2xl">

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   buildPasswordResetRedirectUrl,
@@ -53,6 +53,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 describe("passwordRecovery helpers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     mockAuthState = {
       session: { user: { id: "user-1", email: "cliente@heladeriapolar.com" } },
       user: { id: "user-1", email: "cliente@heladeriapolar.com" },
@@ -101,16 +102,24 @@ describe("passwordRecovery helpers", () => {
     );
   });
 
-  it("keeps confirmation screen visible even if signOut clears session immediately", async () => {
+  it("redirects cleanly to branded login with confirmation and never flashes invalid-link error", async () => {
     mockUpdateUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function LoginLandingProbe() {
+      const loc = useLocation();
+      return <div data-testid="login-landing">{`${loc.pathname}${loc.search}`}</div>;
+    }
 
     const renderTree = () => (
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={["/reset-password?slug=heladeria-polar"]}>
           <AudioAlertProvider>
             <div data-testid="sibling-placeholder" />
-            <ResetPasswordPage />
+            <Routes>
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/login/:slug" element={<LoginLandingProbe />} />
+            </Routes>
           </AudioAlertProvider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -136,7 +145,9 @@ describe("passwordRecovery helpers", () => {
 
     await waitFor(() => {
       expect(mockUpdateUser).toHaveBeenCalledWith({ password: "NuevaClave2026" });
-      expect(screen.getByText("¡Contraseña actualizada!")).toBeInTheDocument();
+      expect(screen.getByTestId("login-landing")).toHaveTextContent(
+        "/login/heladeria-polar?passwordUpdated=1"
+      );
     });
     expect(
       screen.queryByText(/El enlace de recuperación no es válido/i)

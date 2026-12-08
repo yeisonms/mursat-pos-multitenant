@@ -34,6 +34,21 @@ interface PublicBrandInfo {
   theme_preset?: TenantThemePreset;
 }
 
+const RESET_DONE_STORAGE_KEY = "mursat_pwd_reset_done_at";
+
+function wasPasswordJustReset(): boolean {
+  try {
+    const raw = sessionStorage.getItem(RESET_DONE_STORAGE_KEY);
+    if (!raw) return false;
+    const elapsed = Date.now() - Number(raw);
+    if (elapsed >= 0 && elapsed < 60_000) return true;
+    sessionStorage.removeItem(RESET_DONE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -50,7 +65,7 @@ export default function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [verifyingToken, setVerifyingToken] = useState(true);
   const [tokenError, setTokenError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(() => wasPasswordJustReset());
   const tokenHandledRef = useRef(false);
 
   const { data: brandInfo } = useQuery<PublicBrandInfo | null>({
@@ -85,6 +100,11 @@ export default function ResetPasswordPage() {
   }, [slug, brandInfo]);
 
   useEffect(() => {
+    if (done) {
+      tokenHandledRef.current = true;
+      setVerifyingToken(false);
+      return;
+    }
     if (tokenHandledRef.current) return;
 
     const urlError = parseRecoveryErrorFromUrl(location.search, location.hash);
@@ -157,12 +177,18 @@ export default function ResetPasswordPage() {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
 
-      // Marcar como completado ANTES de cerrar sesión para evitar que el cambio
-      // a session = null muestre el aviso de enlace inválido en lugar de la confirmación.
+      // Marcar como completado (en memoria y sessionStorage) ANTES de cerrar sesión
+      // y redirigir directo al login con aviso verde de confirmación.
+      try {
+        sessionStorage.setItem(RESET_DONE_STORAGE_KEY, String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
       setDone(true);
       clearPasswordRecovery();
       toast.success("Contraseña actualizada correctamente");
       await signOut().catch(() => {});
+      navigate(`${loginPath}?passwordUpdated=1`, { replace: true });
     } catch (err: any) {
       toast.error(mapAuthRecoveryError(err?.message));
     } finally {
@@ -221,7 +247,14 @@ export default function ResetPasswordPage() {
               </p>
             </div>
             <Button
-              onClick={() => navigate(loginPath, { replace: true })}
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem(RESET_DONE_STORAGE_KEY);
+                } catch {
+                  // ignore
+                }
+                navigate(loginPath, { replace: true });
+              }}
               className="w-full h-11 rounded-xl font-semibold text-white"
               style={{ backgroundColor: swatchHex }}
             >
