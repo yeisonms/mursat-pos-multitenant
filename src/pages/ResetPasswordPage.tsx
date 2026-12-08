@@ -157,10 +157,12 @@ export default function ResetPasswordPage() {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
 
-      clearPasswordRecovery();
-      await signOut();
+      // Marcar como completado ANTES de cerrar sesión para evitar que el cambio
+      // a session = null muestre el aviso de enlace inválido en lugar de la confirmación.
       setDone(true);
+      clearPasswordRecovery();
       toast.success("Contraseña actualizada correctamente");
+      await signOut().catch(() => {});
     } catch (err: any) {
       toast.error(mapAuthRecoveryError(err?.message));
     } finally {

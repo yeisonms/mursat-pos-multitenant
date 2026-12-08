@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { ResetUserPasswordDialog, type TargetPasswordUser } from "@/components/admin/ResetUserPasswordDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { copyToClipboard } from "@/lib/utils";
+import { copyToClipboard, isValidEmail, extractEdgeFunctionError } from "@/lib/utils";
 import { useAuth, resolveTenantModules } from "@/contexts/AuthContext";
 import { useProductImageUpload } from "@/hooks/useProductImage";
 import {
@@ -468,32 +468,39 @@ export default function SuperadminDashboardPage() {
           data: { session: activeSession },
         } = await supabase.auth.getSession();
         const emailClean = createForm.admin_email.trim().toLowerCase();
-        const { data: fnData, error: fnErr } = await supabase.functions.invoke("create-user", {
-          body: {
-            tenant_id: newTenantId,
-            email: emailClean,
-            password: createForm.admin_password,
-            full_name: createForm.admin_name.trim() || `Admin ${cleanName}`,
-            role: "admin",
-            is_active: true,
-          },
-          headers: activeSession?.access_token
-            ? { Authorization: `Bearer ${activeSession.access_token}` }
-            : undefined,
-        });
-
-        if (fnErr || fnData?.error) {
+        if (!isValidEmail(emailClean)) {
           toast.warning(
-            `Negocio creado, pero hubo un error creando el usuario: ${
-              fnData?.error || fnErr?.message
-            }`
+            `Negocio creado, pero el correo "${emailClean}" no es válido (revisa puntos y @). Crea el usuario luego en Gestionar → Usuarios.`
           );
         } else {
-          createdCreds = { email: emailClean, password: createForm.admin_password };
-          setRecentCredentials((prev) => ({
-            ...prev,
-            [newTenantId!]: createdCreds!,
-          }));
+          const { data: fnData, error: fnErr } = await supabase.functions.invoke("create-user", {
+            body: {
+              tenant_id: newTenantId,
+              email: emailClean,
+              password: createForm.admin_password,
+              full_name: createForm.admin_name.trim() || `Admin ${cleanName}`,
+              role: "admin",
+              is_active: true,
+            },
+            headers: activeSession?.access_token
+              ? { Authorization: `Bearer ${activeSession.access_token}` }
+              : undefined,
+          });
+
+          if (fnErr || fnData?.error) {
+            const realMsg = await extractEdgeFunctionError(
+              fnErr,
+              fnData,
+              "No se pudo crear el usuario"
+            );
+            toast.warning(`Negocio creado, pero hubo un error creando el usuario: ${realMsg}`);
+          } else {
+            createdCreds = { email: emailClean, password: createForm.admin_password };
+            setRecentCredentials((prev) => ({
+              ...prev,
+              [newTenantId!]: createdCreds!,
+            }));
+          }
         }
       }
 
@@ -617,8 +624,12 @@ export default function SuperadminDashboardPage() {
   const handleCreateUserForManagedTenant = async () => {
     if (!managedTenant) return;
     const email = newUserForm.email.trim().toLowerCase();
-    if (!email.includes("@") || newUserForm.password.length < 6) {
-      toast.error("Ingresa un correo válido y una contraseña de mínimo 6 caracteres.");
+    if (!isValidEmail(email)) {
+      toast.error("El correo no tiene un formato válido (verifica que no tenga comas ni espacios, ej. usuario@gmail.com).");
+      return;
+    }
+    if (newUserForm.password.length < 6) {
+      toast.error("La contraseña debe tener mínimo 6 caracteres.");
       return;
     }
 
@@ -643,7 +654,12 @@ export default function SuperadminDashboardPage() {
       });
 
       if (fnErr || fnData?.error) {
-        throw new Error(fnData?.error || fnErr?.message || "No se pudo crear el usuario");
+        const realMsg = await extractEdgeFunctionError(
+          fnErr,
+          fnData,
+          "No se pudo crear el usuario"
+        );
+        throw new Error(realMsg);
       }
 
       setRecentCredentials((prev) => ({

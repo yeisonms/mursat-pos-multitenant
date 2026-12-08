@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { isValidEmail, extractEdgeFunctionError } from "@/lib/utils";
 
 export interface TeamMember {
   id: string;
@@ -60,16 +61,23 @@ export function useCreateTeamMember() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: { email: string; password?: string; full_name: string; role: string; is_active: boolean }) => {
+      const cleanEmail = payload.email.trim().toLowerCase();
+      if (!isValidEmail(cleanEmail)) {
+        throw new Error("El correo electrónico no tiene un formato válido (sin comas ni espacios).");
+      }
       const { data: { session } } = await supabase.auth.getSession();
 
       const { data, error } = await supabase.functions.invoke("create-user", {
-        body: payload,
+        body: { ...payload, email: cleanEmail },
         headers: {
           Authorization: `Bearer ${session?.access_token}`,
         },
       });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (error || data?.error) {
+        throw new Error(
+          await extractEdgeFunctionError(error, data, "No se pudo crear el usuario")
+        );
+      }
       return data;
     },
     onSuccess: () => {

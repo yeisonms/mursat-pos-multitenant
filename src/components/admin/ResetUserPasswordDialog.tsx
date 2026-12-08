@@ -4,7 +4,7 @@ import {
   buildPasswordResetRedirectUrl,
   mapAuthRecoveryError,
 } from "@/lib/passwordRecovery";
-import { copyToClipboard } from "@/lib/utils";
+import { copyToClipboard, extractEdgeFunctionError } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -118,8 +118,8 @@ export function ResetUserPasswordDialog({
       }
     );
 
-    if (error) {
-      const msg = String(error.message || "");
+    if (error || data?.error) {
+      const msg = String((error as { message?: string } | null)?.message || "");
       if (
         msg.includes("Failed to send a request") ||
         msg.includes("404") ||
@@ -127,10 +127,12 @@ export function ResetUserPasswordDialog({
       ) {
         setEdgeMissing(true);
       }
-      throw new Error(data?.error || msg || "No se pudo ejecutar la función");
-    }
-    if (data?.error) {
-      throw new Error(String(data.error));
+      const realMsg = await extractEdgeFunctionError(
+        error,
+        data,
+        "No se pudo ejecutar la función"
+      );
+      throw new Error(realMsg);
     }
     return data;
   };

@@ -73,3 +73,41 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     container.removeChild(textarea);
   }
 }
+
+const STRICT_EMAIL_REGEX = /^[^\s@,;"'<>()]+@[^\s@,;"'<>()]+\.[^\s@,;"'<>()]{2,}$/;
+
+export function isValidEmail(email: string): boolean {
+  return STRICT_EMAIL_REGEX.test(email.trim());
+}
+
+/**
+ * Extrae el mensaje real de error desde una Edge Function de Supabase cuando responde 4xx/5xx
+ * (en @supabase/supabase-js v2, `data` viene null y el JSON queda dentro de `error.context`).
+ */
+export async function extractEdgeFunctionError(
+  error: unknown,
+  data?: Record<string, unknown> | null,
+  fallback = "Ocurrió un error al comunicarse con el servidor"
+): Promise<string> {
+  if (data && typeof data.error === "string" && data.error.trim()) {
+    return data.error;
+  }
+
+  const errObj = error as { message?: string; context?: Response } | null | undefined;
+  if (errObj?.context && typeof errObj.context.clone === "function") {
+    try {
+      const json = await errObj.context.clone().json();
+      if (json && typeof json.error === "string" && json.error.trim()) {
+        return json.error;
+      }
+      if (json && typeof json.message === "string" && json.message.trim()) {
+        return json.message;
+      }
+    } catch {
+      // Continuar con texto o mensaje estándar
+    }
+  }
+
+  return errObj?.message || fallback;
+}
+

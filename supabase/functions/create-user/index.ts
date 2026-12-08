@@ -121,8 +121,8 @@ Deno.serve(async (req: Request) => {
     const is_active =
       typeof payload.is_active === "boolean" ? payload.is_active : true;
 
-    if (!email || !email.includes("@")) {
-      return jsonResponse({ error: "Correo electrónico inválido." }, 400);
+    if (!email || !/^[^\s@,;"'<>()]+@[^\s@,;"'<>()]+\.[^\s@,;"'<>()]{2,}$/.test(email)) {
+      return jsonResponse({ error: "Correo electrónico inválido (verifica que no tenga comas ni espacios)." }, 400);
     }
     if (password.length < 6) {
       return jsonResponse(

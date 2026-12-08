@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { generateUUID, copyToClipboard } from "@/lib/utils";
+import {
+  generateUUID,
+  copyToClipboard,
+  isValidEmail,
+  extractEdgeFunctionError,
+} from "@/lib/utils";
 
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,5 +38,23 @@ describe("generateUUID", () => {
     const ok = await copyToClipboard("http://192.168.1.8:8080/login/heladeria-polar");
     expect(ok).toBe(true);
     expect(execSpy).toHaveBeenCalledWith("copy");
+  });
+
+  it("rejects malformed emails with commas or missing domain dots", () => {
+    expect(isValidEmail("yeisonmurcia,sc@gmail.com")).toBe(false);
+    expect(isValidEmail("yeison@gmail")).toBe(false);
+    expect(isValidEmail("yeisonmurcia.sc@gmail.com")).toBe(true);
+  });
+
+  it("extracts JSON error messages from non-2xx Edge Function responses", async () => {
+    const fakeResponse = new Response(
+      JSON.stringify({ error: "Correo electrónico inválido" }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+    const msg = await extractEdgeFunctionError(
+      { message: "Edge Function returned a non-2xx status code", context: fakeResponse },
+      null
+    );
+    expect(msg).toBe("Correo electrónico inválido");
   });
 });
