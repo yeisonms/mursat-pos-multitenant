@@ -21,8 +21,11 @@ describe("Arquitectura de marca respaldada (Mundo A producto / Mundo B comercio)
   });
 
   it("deriva todos los textos de marca desde la configuración central", () => {
-    expect(BRAND_ENDORSED_NAME).toBe(`${BRAND.productName} by ${BRAND.companyShortName}`);
-    expect(BRAND_STORE_CREDIT).toContain(BRAND.companyShortName);
+    expect(BRAND.productName).toBe("Muvendi");
+    expect(BRAND.assets.logoMark).toBe("/brand-mark.png");
+    expect(BRAND.assets.logoFull).toBe("/brand-logo-full.png");
+    expect(BRAND_ENDORSED_NAME).toBe(`${BRAND.productName} · ${BRAND.tagline}`);
+    expect(BRAND_STORE_CREDIT).toBe(`Tecnología ${BRAND.productName}`);
     expect(BRAND_FILE_SLUG).toMatch(/^[a-z0-9_]+$/);
     expect(BRAND_INITIALS.length).toBeGreaterThan(0);
     expect(buildPanelDocumentTitle("Aura Cosméticos")).toBe(`Aura Cosméticos — ${BRAND.productName}`);

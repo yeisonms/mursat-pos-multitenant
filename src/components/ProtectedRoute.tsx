@@ -90,7 +90,7 @@ export default function ProtectedRoute({
             <p className="text-sm text-muted-foreground leading-relaxed">
               El acceso operativo para <strong className="text-foreground">{tenant.name}</strong> se
               encuentra pausado o con suscripción vencida. Contacta a soporte de{" "}
-              <strong>{BRAND.companyName}</strong>.
+              <strong>{BRAND.productName}</strong>.
             </p>
           </div>
           <Button

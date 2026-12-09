@@ -762,7 +762,7 @@ export default function SuperadminDashboardPage() {
       `🛍️ *Tu Catálogo Público / Pedidos en Línea:*`,
       storeUrl,
       ``,
-      `Cualquier duda estamos atentos desde soporte de *${BRAND.companyName}*.`,
+      `Cualquier duda estamos atentos desde soporte de *${BRAND.productName}*.`,
     ].join("\n");
   };
 
@@ -1392,7 +1392,7 @@ export default function SuperadminDashboardPage() {
                   Credenciales del Dueño / Administrador de la Tienda
                 </p>
                 <p className="text-[11px] text-slate-600">
-                  Con este correo y contraseña el cliente entrará exclusivamente a su negocio (nunca verá tu consola de {BRAND.companyName}).
+                  Con este correo y contraseña el cliente entrará exclusivamente a su negocio (nunca verá tu consola de {BRAND.productName}).
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1589,7 +1589,7 @@ export default function SuperadminDashboardPage() {
                   </div>
 
                   <div>
-                    <Label>Notas Internas de {BRAND.companyName}</Label>
+                    <Label>Notas Internas de {BRAND.productName}</Label>
                     <Textarea
                       rows={3}
                       placeholder="Ej: Pagó mes de diciembre por transferencia, incluye 1 impresora térmica..."

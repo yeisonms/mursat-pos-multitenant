@@ -1,85 +1,74 @@
 /**
  * ============================================================================
- *  CONFIGURACIÓN CENTRAL DE MARCA (Arquitectura de Marca Respaldada)
+ *  CONFIGURACIÓN CENTRAL DE MARCA — MUVENDI
  * ============================================================================
  *
- *  [Nombre del Producto SaaS]  by  [Casa Matriz]
- *       ej. "Kaja POS"         by  "MurSat Solutions"
- *
- *  ➜ Para cambiar el nombre comercial del POS SOLO edita este archivo
- *    y reemplaza los íconos de /public/brand (ver BRANDING.md).
- *
- *  IMPORTANTE: este archivo NO debe importar nada (ni alias "@/"), porque
- *  también lo consumen `vite.config.ts` (manifest PWA + index.html) y
- *  la función serverless `api/store-manifest.ts`.
- *
  *  Mundos de marca:
- *   • Mundo A — Panel interno (POS, admin, login corporativo, PWA instalada):
- *       se usa la marca del PRODUCTO (BRAND.productName).
- *       Dentro del panel la cabecera muestra el negocio activo (tenant.logo_url / tenant.name).
+ *   • Mundo A — Panel interno (POS, admin, login, consola SaaS, PWA instalada):
+ *       identidad 100% Muvendi ("Vende fácil. Controla todo").
+ *       Dentro del panel de cada tienda, la cabecera muestra el logo y nombre
+ *       del negocio activo (tenant.logo_url / tenant.name).
  *   • Mundo B — Tienda online pública (/t/:slug):
- *       100% marca del comercio. Solo un discreto "Tecnología por {companyShortName}".
+ *       100% marca del comercio (nombre, logo, color y manifest dinámico).
+ *       Solo un discreto "Tecnología Muvendi" en el pie de página.
+ *
+ *  IMPORTANTE: sin alias "@/" para compatibilidad con vite.config.ts y Vercel API.
  * ============================================================================
  */
 
 export const BRAND = {
-  /** Nombre comercial del producto SaaS (lo que ve el comerciante y el ícono instalado). */
+  /** Nombre comercial oficial de la plataforma. */
   productName: "Muvendi",
   /** Nombre corto para el ícono del escritorio / celular (máx. ~12 caracteres). */
   productShortName: "Muvendi",
-  /** Frase corta de beneficio comercial. */
+  /** Eslogan oficial de marca. */
   tagline: "Vende fácil. Controla todo",
   /** Descripción larga (SEO, manifest PWA). */
   description:
     "Muvendi — Vende fácil. Controla todo. Plataforma POS Multi-Negocio de ventas, inventario, clientes, créditos y tienda en línea.",
 
-  /** Casa matriz / firma de ingeniería que respalda y factura. */
-  companyName: "MurSat Solutions",
-  /** Nombre corto de la casa matriz para el sello "by ...". */
-  companyShortName: "MurSat",
-  /** Sitio web corporativo (opcional). */
-  companyWebsite: "https://mursatsolutions.com",
+  /** Entidad / nombre de marca visible en consola, soporte y correos. */
+  companyName: "Muvendi",
+  /** Nombre corto para sellos y banners. */
+  companyShortName: "Muvendi",
+  /** Sitio web oficial (opcional). */
+  companyWebsite: "",
 
   /** Contacto de soporte (opcional, usado en mensajes y pantallas de bloqueo). */
   supportEmail: "",
   supportWhatsapp: "",
 
-  /** Colores de la marca del producto (PWA, barra del navegador, consola master). */
+  /** Colores principales de Muvendi (PWA, barra del navegador, consola SaaS). */
   themeColor: "#0066FF",
   backgroundColor: "#F8FAFC",
 
-  /**
-   * Archivos de identidad visual (en /public). Reemplázalos por los de la nueva marca
-   * manteniendo los mismos nombres y tamaños (ver BRANDING.md).
-   */
+  /** Archivos de identidad visual oficial generados en /public. */
   assets: {
     favicon: "/favicon.ico",
     icon192: "/pwa-192x192.png",
     icon512: "/pwa-512x512.png",
-    /** Ícono "maskable" con margen de seguridad (Android recorta en círculo). Opcional. */
     maskable512: "/pwa-512x512.png",
     appleTouchIcon: "/pwa-192x192.png",
-    /**
-     * Logotipo/isotipo para usar dentro de la interfaz (login, consola, pie de página).
-     * Si queda vacío, la interfaz muestra un isotipo con la inicial del producto.
-     */
+    /** Isotipo "M" con fondo transparente. */
     logoMark: "/brand-mark.png",
+    /** Logotipo horizontal completo ("Muvendi · Vende fácil. Controla todo"). */
+    logoFull: "/brand-logo-full.png",
   },
 } as const;
 
-/** "Kaja POS by MurSat" */
-export const BRAND_ENDORSED_NAME = `${BRAND.productName} by ${BRAND.companyShortName}`;
+/** "Muvendi · Vende fácil. Controla todo" */
+export const BRAND_ENDORSED_NAME = `${BRAND.productName} · ${BRAND.tagline}`;
 
 /** Sello para el pie de la tienda pública (Mundo B). */
-export const BRAND_STORE_CREDIT = `Tecnología por ${BRAND.companyShortName}`;
+export const BRAND_STORE_CREDIT = `Tecnología ${BRAND.productName}`;
 
 /** Sello para el pie del panel interno y login (Mundo A). */
-export const BRAND_POWERED_BY = `Desarrollado por ${BRAND.companyName}`;
+export const BRAND_POWERED_BY = `${BRAND.productName} — ${BRAND.tagline}`;
 
-/** Nombre de la consola master del superadmin. */
-export const BRAND_CONSOLE_NAME = `${BRAND.companyName} — Consola ${BRAND.productName}`;
+/** Título de la consola master del superadmin. */
+export const BRAND_CONSOLE_NAME = `${BRAND.productName} — Consola SaaS Multi-Negocio`;
 
-/** Inicial(es) del producto para el isotipo de respaldo cuando no hay logoMark. */
+/** Inicial(es) de respaldo si no carga el isotipo. */
 export const BRAND_INITIALS = BRAND.productName
   .split(/\s+/)
   .filter(Boolean)
@@ -95,7 +84,7 @@ export const BRAND_FILE_SLUG = BRAND.productName
   .replace(/[^a-z0-9]+/g, "_")
   .replace(/^_+|_+$/g, "");
 
-/** Título de pestaña del panel: "Aura Cosméticos — Kaja POS". */
+/** Título de pestaña del panel: "Aura Cosméticos — Muvendi". */
 export function buildPanelDocumentTitle(tenantName?: string | null): string {
   return tenantName?.trim() ? `${tenantName.trim()} — ${BRAND.productName}` : BRAND.productName;
 }

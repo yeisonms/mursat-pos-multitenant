@@ -26,7 +26,7 @@ export function SupportModeBanner() {
       <div className="flex items-center gap-2 min-w-0">
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-600 text-[10px] font-bold uppercase tracking-wider shrink-0">
           <ShieldAlert className="h-3 w-3" />
-          Modo Soporte {BRAND.companyShortName}
+          Modo Soporte {BRAND.productName}
         </span>
         <span className="text-slate-300 truncate">
           Estás operando dentro del cliente:{" "}
@@ -46,7 +46,7 @@ export function SupportModeBanner() {
         ) : (
           <ArrowLeft className="h-3.5 w-3.5" />
         )}
-        Volver a Consola Master
+        Volver a Consola {BRAND.productName}
       </button>
     </div>
   );

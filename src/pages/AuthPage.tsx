@@ -62,10 +62,13 @@ export default function AuthPage() {
   const [passwordUpdatedBanner, setPasswordUpdatedBanner] = useState(false);
   const [inactiveAlert, setInactiveAlert] = useState(false);
   const [wrongTenantAlert, setWrongTenantAlert] = useState<string | null>(null);
+  const [storeSlugInput, setStoreSlugInput] = useState("");
+  const [showStoreSlugBox, setShowStoreSlugBox] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const allowInitialSetup = searchParams.get("setup") === "1";
   const { toast } = useToast();
   const {
     session,
@@ -381,7 +384,7 @@ export default function AuthPage() {
             <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950 space-y-2">
               <p className="leading-relaxed">
                 Sesión activa en este navegador: <strong>{user?.email}</strong>
-                {isSuperadmin ? " (Consola Master)" : " (otro comercio)"}. Si inicias sesión aquí con un usuario de{" "}
+                {isSuperadmin ? ` (Consola ${BRAND.productName})` : " (otro comercio)"}. Si inicias sesión aquí con un usuario de{" "}
                 <strong>{brandInfo.name}</strong>, se reemplazará la sesión de este navegador.{" "}
                 <span className="text-amber-800">
                   Tip: usa una ventana de incógnito para probar ambos perfiles en paralelo.
@@ -396,7 +399,7 @@ export default function AuthPage() {
                     onClick={() => navigate("/superadmin")}
                     className="h-7 text-[11px] bg-white"
                   >
-                    Ir a Consola Master
+                    Ir a Consola {BRAND.productName}
                   </Button>
                 )}
                 <Button
@@ -592,18 +595,18 @@ export default function AuthPage() {
   }
 
   // ===========================================================================
-  // MODO B: PORTAL CORPORATIVO MURSAT SOLUTIONS (/auth) — Cero rastro de Tueta
+  // MODO B: PORTAL CORPORATIVO MUVENDI (/auth)
   // ===========================================================================
   return (
     <main className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-slate-50">
-      {/* Panel Corporativo Oscuro Mursat Solutions */}
+      {/* Panel Corporativo Oscuro Muvendi */}
       <section className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-12 xl:p-16 overflow-hidden bg-slate-950 text-white">
-        <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/25 blur-3xl pointer-events-none" />
+        <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-blue-600/25 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
 
-        {/* Marca del Producto SaaS (respaldada por la casa matriz) — src/config/brand.ts */}
+        {/* Logotipo oficial Muvendi ("Vende fácil. Controla todo") */}
         <div className="relative z-10">
-          <BrandMark size={48} tone="light" />
+          <BrandMark variant="full" size={44} tone="light" />
         </div>
 
         {/* Tarjetas Arquitectónicas SaaS (sin fotos de heladería) */}
@@ -659,7 +662,7 @@ export default function AuthPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500">
-          © {new Date().getFullYear()} {BRAND.companyName} · {BRAND.productName}
+          © {new Date().getFullYear()} {BRAND.productName} · {BRAND.tagline}
         </div>
       </section>
 
@@ -667,7 +670,7 @@ export default function AuthPage() {
       <section className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14">
         {/* Header Móvil */}
         <div className="lg:hidden flex flex-col items-center text-center mb-6">
-          <BrandMark size={48} />
+          <BrandMark variant="full" size={44} />
         </div>
 
         <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">
@@ -842,18 +845,66 @@ export default function AuthPage() {
           )}
 
           {!isForgotPassword && (
-            <div className="mt-7 pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
-              <span>{isSignUp ? "¿Ya tienes cuenta?" : "¿Configuración inicial?"}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSignUp(!isSignUp);
-                  setInactiveAlert(false);
-                }}
-                className="text-indigo-600 font-bold hover:underline ml-1.5"
-              >
-                {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
-              </button>
+            <div className="mt-7 pt-5 border-t border-slate-100 space-y-3">
+              {allowInitialSetup ? (
+                <div className="text-center text-xs text-slate-500">
+                  <span>{isSignUp ? "¿Ya tienes cuenta?" : "¿Configuración inicial?"}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSignUp(!isSignUp);
+                      setInactiveAlert(false);
+                    }}
+                    className="text-blue-600 font-bold hover:underline ml-1.5"
+                  >
+                    {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
+                  </button>
+                </div>
+              ) : !showStoreSlugBox ? (
+                <div className="text-center text-xs text-slate-500">
+                  <span>¿Tienes enlace exclusivo de tienda?</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowStoreSlugBox(true)}
+                    className="text-blue-600 font-bold hover:underline ml-1.5"
+                  >
+                    Ir al portal de mi negocio
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label htmlFor="store-slug-jump" className="text-[11px] font-semibold text-slate-600">
+                    Identificador de tu negocio (slug)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="store-slug-jump"
+                      placeholder="ej: aura-cosmeticos"
+                      value={storeSlugInput}
+                      onChange={(e) => setStoreSlugInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const clean = storeSlugInput.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+                          if (clean) navigate(`/login/${clean}`);
+                        }
+                      }}
+                      className="h-9 text-xs rounded-xl"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        const clean = storeSlugInput.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+                        if (clean) navigate(`/login/${clean}`);
+                      }}
+                      className="h-9 px-3 text-xs rounded-xl shrink-0"
+                    >
+                      Entrar
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
