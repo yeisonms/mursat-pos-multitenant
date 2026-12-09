@@ -24,14 +24,14 @@
 
 export const BRAND = {
   /** Nombre comercial del producto SaaS (lo que ve el comerciante y el ícono instalado). */
-  productName: "Mursat POS",
+  productName: "Muvendi",
   /** Nombre corto para el ícono del escritorio / celular (máx. ~12 caracteres). */
-  productShortName: "Mursat POS",
+  productShortName: "Muvendi",
   /** Frase corta de beneficio comercial. */
-  tagline: "Punto de venta e inventario para tu negocio",
+  tagline: "Vende fácil. Controla todo",
   /** Descripción larga (SEO, manifest PWA). */
   description:
-    "Plataforma POS Multi-Negocio — Ventas, inventario, recetas, código de barras, finanzas y tienda en línea.",
+    "Muvendi — Vende fácil. Controla todo. Plataforma POS Multi-Negocio de ventas, inventario, clientes, créditos y tienda en línea.",
 
   /** Casa matriz / firma de ingeniería que respalda y factura. */
   companyName: "MurSat Solutions",
@@ -45,7 +45,7 @@ export const BRAND = {
   supportWhatsapp: "",
 
   /** Colores de la marca del producto (PWA, barra del navegador, consola master). */
-  themeColor: "#4F46E5",
+  themeColor: "#0066FF",
   backgroundColor: "#F8FAFC",
 
   /**
@@ -63,7 +63,7 @@ export const BRAND = {
      * Logotipo/isotipo para usar dentro de la interfaz (login, consola, pie de página).
      * Si queda vacío, la interfaz muestra un isotipo con la inicial del producto.
      */
-    logoMark: "",
+    logoMark: "/brand-mark.png",
   },
 } as const;
 

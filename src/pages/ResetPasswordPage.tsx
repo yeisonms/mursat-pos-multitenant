@@ -213,6 +213,12 @@ export default function ResetPasswordPage() {
               alt={brandInfo.name}
               className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-1 shadow-sm"
             />
+          ) : !slug && BRAND.assets.logoMark ? (
+            <img
+              src={BRAND.assets.logoMark}
+              alt={BRAND.productName}
+              className="w-16 h-16 rounded-2xl object-contain border border-slate-200 bg-white p-2 shadow-sm"
+            />
           ) : (
             <div
               className="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-md"

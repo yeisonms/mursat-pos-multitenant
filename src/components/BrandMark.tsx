@@ -29,14 +29,23 @@ export function BrandMark({
   return (
     <div className={cn("flex items-center gap-2.5 min-w-0", className)}>
       {logo ? (
-        <img
-          src={logo}
-          alt={BRAND.productName}
-          width={size}
-          height={size}
-          className="rounded-xl object-contain shrink-0"
+        <div
+          className={cn(
+            "rounded-xl flex items-center justify-center shrink-0 overflow-hidden",
+            tone === "light"
+              ? "bg-white p-1.5 shadow-md"
+              : "bg-white border border-slate-200/80 p-1.5 shadow-sm"
+          )}
           style={{ width: size, height: size }}
-        />
+        >
+          <img
+            src={logo}
+            alt={BRAND.productName}
+            width={size}
+            height={size}
+            className="w-full h-full object-contain"
+          />
+        </div>
       ) : (
         <div
           aria-hidden
