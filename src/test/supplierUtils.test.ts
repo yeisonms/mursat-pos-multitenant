@@ -1,12 +1,17 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildPurchaseMovementNotes,
   buildSupplierWhatsAppUrl,
   classifyInvoiceUrgency,
   computeDueDate,
+  computePurchaseInvoiceTotal,
+  computePurchaseLineTotal,
   computeSupplierPayablesSummary,
   filterSuppliersByQuery,
   formatSupplierDeleteError,
+  isMissingSupplierItemsTableError,
   isMissingSuppliersTableError,
+  previewWeightedAverageCost,
 } from "@/lib/supplierUtils";
 import type {
   Category,
@@ -370,6 +375,45 @@ describe("supplierUtils — WhatsApp marca blanca y errores amigables", () => {
       isMissingSuppliersTableError({
         code: "PGRST205",
         message: "Could not find the table 'public.suppliers' in the schema cache",
+      })
+    ).toBe(true);
+  });
+});
+
+describe("supplierUtils — Fase 2: compras ítem por ítem y Costo Promedio Ponderado (CPP)", () => {
+  it("calcula subtotales de línea y total de factura correctamente", () => {
+    expect(computePurchaseLineTotal(24, 38000)).toBe(912000);
+    expect(computePurchaseLineTotal(1.5, 10000)).toBe(15000);
+
+    const total = computePurchaseInvoiceTotal([
+      { quantity: 10, unit_cost: 30000 },
+      { quantity: 5, unit_cost: 12500 },
+      { quantity: 1, unit_cost: 20000 },
+    ]);
+    expect(total).toBe(382500);
+  });
+
+  it("calcula el Costo Promedio Ponderado (CPP) con stock previo positivo y con stock en cero", () => {
+    // 10 und a $30.000 + 20 und a $45.000 = $1.200.000 / 30 = $40.000
+    expect(previewWeightedAverageCost(10, 30000, 20, 45000)).toBe(40000);
+    // Stock previo 0 o negativo adopta directamente el nuevo costo de compra
+    expect(previewWeightedAverageCost(0, 30000, 12, 38500)).toBe(38500);
+    expect(previewWeightedAverageCost(-2, 30000, 10, 41000)).toBe(41000);
+  });
+
+  it("construye notas trazables para Kardex y detecta falta de migración 09", () => {
+    expect(
+      buildPurchaseMovementNotes({
+        supplierName: "Distribuidora Aromas",
+        invoiceNumber: "FE-901",
+        extraNotes: "Lote mayo",
+      })
+    ).toBe("Compra Factura #FE-901 · Proveedor: Distribuidora Aromas · Lote mayo");
+
+    expect(
+      isMissingSupplierItemsTableError({
+        code: "PGRST205",
+        message: "Could not find the table 'public.supplier_invoice_items' in the schema cache",
       })
     ).toBe(true);
   });

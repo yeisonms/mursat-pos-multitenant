@@ -266,6 +266,25 @@ export interface SupplierCatalogItem {
 
 export type SupplierInvoiceStatus = "pendiente" | "parcial" | "pagada";
 
+export type SupplierInvoiceItemType = "product" | "supply" | "custom";
+
+export interface SupplierInvoiceItem {
+  id: string;
+  tenant_id?: string;
+  invoice_id: string;
+  supplier_id: string;
+  item_type: SupplierInvoiceItemType;
+  product_id: string | null;
+  supply_item_id: string | null;
+  description: string;
+  quantity: number;
+  unit_cost: number;
+  line_total: number;
+  applied_to_inventory: boolean;
+  inventory_movement_id: string | null;
+  created_at?: string;
+}
+
 export interface SupplierInvoice {
   id: string;
   tenant_id?: string;
@@ -349,6 +368,7 @@ export interface Expense {
   expense_date: string;
   amount: number;
   category_id: string;
+  supplier_id?: string | null;
   provider: string | null;
   payment_method: string | null;
   receipt_type: string | null;

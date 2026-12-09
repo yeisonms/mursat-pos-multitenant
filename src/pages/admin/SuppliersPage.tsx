@@ -36,6 +36,7 @@ import {
   useDeleteSupplierInvoice,
   useDeleteSupplierPayment,
   useSupplierCatalog,
+  useSupplierInvoiceItems,
   useSupplierInvoices,
   useSupplierPayments,
   useSuppliers,
@@ -74,7 +75,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { Supplier, SupplierInvoice, SupplierPayment } from "@/types/database";
+import type {
+  Supplier,
+  SupplierInvoice,
+  SupplierInvoiceItem,
+  SupplierPayment,
+} from "@/types/database";
 import { toast } from "sonner";
 
 type CatalogLinkMode = "category" | "product" | "supply" | "custom";
@@ -118,6 +124,7 @@ export default function SuppliersPage() {
   const suppliersQuery = useSuppliers();
   const catalogQuery = useSupplierCatalog();
   const invoicesQuery = useSupplierInvoices();
+  const invoiceItemsQuery = useSupplierInvoiceItems();
   const paymentsQuery = useSupplierPayments();
   const categoriesQuery = useCategories();
   const productsQuery = useProducts();
@@ -133,6 +140,7 @@ export default function SuppliersPage() {
   const missingTable = suppliersQuery.data?.missingTable ?? false;
   const catalogItems = catalogQuery.data ?? [];
   const invoices = invoicesQuery.data ?? [];
+  const invoiceItems = invoiceItemsQuery.data?.rows ?? [];
   const payments = paymentsQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
   const products = productsQuery.data ?? [];
@@ -198,6 +206,16 @@ export default function SuppliersPage() {
     }
     return map;
   }, [payments]);
+
+  const itemsByInvoice = useMemo(() => {
+    const map = new Map<string, SupplierInvoiceItem[]>();
+    for (const item of invoiceItems) {
+      const list = map.get(item.invoice_id) ?? [];
+      list.push(item);
+      map.set(item.invoice_id, list);
+    }
+    return map;
+  }, [invoiceItems]);
 
   // Chips rápidos de rubros/líneas agregados entre etiquetas y categorías vinculadas
   const quickFilterChips = useMemo(() => {
@@ -1394,6 +1412,7 @@ export default function SuppliersPage() {
             <div className="space-y-2.5">
               {filteredInvoices.map(({ invoice, supplier, urgencyInfo }) => {
                 const invPayments = paymentsByInvoice.get(invoice.id) ?? [];
+                const invItems = itemsByInvoice.get(invoice.id) ?? [];
                 const isExpanded = expandedInvoiceId === invoice.id;
                 const pctPaid =
                   invoice.total_amount > 0
@@ -1479,7 +1498,9 @@ export default function SuppliersPage() {
                             setExpandedInvoiceId(isExpanded ? null : invoice.id)
                           }
                         >
-                          Pagos ({invPayments.length})
+                          {invItems.length > 0
+                            ? `Detalle (${invItems.length}) · Pagos (${invPayments.length})`
+                            : `Pagos (${invPayments.length})`}
                           {isExpanded ? (
                             <ChevronUp className="h-3.5 w-3.5 ml-1" />
                           ) : (
@@ -1535,62 +1556,110 @@ export default function SuppliersPage() {
                       </div>
                     </div>
 
-                    {/* Historial de pagos desplegable */}
+                    {/* Detalle de ítems e historial de pagos desplegable */}
                     {isExpanded && (
-                      <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
-                        <p className="text-xs font-semibold text-muted-foreground">
-                          Historial de pagos / abonos
-                        </p>
-                        {invPayments.length === 0 ? (
-                          <p className="text-xs text-muted-foreground italic">
-                            Aún no se han registrado abonos para esta factura.
-                          </p>
-                        ) : (
-                          <div className="divide-y">
-                            {invPayments.map((pay) => (
-                              <div
-                                key={pay.id}
-                                className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                      {formatMoney(pay.amount)}
-                                    </span>
-                                    <span>· {formatDateShort(pay.payment_date)}</span>
-                                    <Badge variant="outline" className="text-[10px]">
-                                      {pay.payment_method}
-                                    </Badge>
-                                    <Badge
-                                      variant="secondary"
-                                      className="text-[10px]"
-                                    >
-                                      {pay.origin === "caja"
-                                        ? "Efectivo de Caja"
-                                        : "Banco / Independiente"}
-                                    </Badge>
-                                  </div>
-                                  {pay.notes && (
-                                    <p className="text-muted-foreground mt-0.5 truncate">
-                                      {pay.notes}
-                                    </p>
-                                  )}
-                                </div>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive shrink-0"
-                                  onClick={() =>
-                                    setPaymentToDelete({ payment: pay, invoice })
-                                  }
+                      <div className="space-y-3">
+                        {invItems.length > 0 && (
+                          <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+                            <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                              <Package className="h-3.5 w-3.5 text-primary" />
+                              Ítems comprados en esta factura ({invItems.length})
+                            </p>
+                            <div className="divide-y">
+                              {invItems.map((it) => (
+                                <div
+                                  key={it.id}
+                                  className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5 mr-1" />
-                                  Revertir
-                                </Button>
-                              </div>
-                            ))}
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <Badge variant="outline" className="text-[10px]">
+                                        {it.item_type === "product"
+                                          ? "Producto"
+                                          : it.item_type === "supply"
+                                          ? "Insumo"
+                                          : "Concepto"}
+                                      </Badge>
+                                      <span className="font-medium truncate">
+                                        {it.description}
+                                      </span>
+                                      {it.applied_to_inventory && (
+                                        <Badge
+                                          variant="secondary"
+                                          className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        >
+                                          Stock + CPP aplicado
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    <p className="text-muted-foreground mt-0.5">
+                                      {it.quantity} × {formatMoney(it.unit_cost)}
+                                    </p>
+                                  </div>
+                                  <span className="font-semibold shrink-0">
+                                    {formatMoney(it.line_total)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         )}
+
+                        <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+                          <p className="text-xs font-semibold text-muted-foreground">
+                            Historial de pagos / abonos
+                          </p>
+                          {invPayments.length === 0 ? (
+                            <p className="text-xs text-muted-foreground italic">
+                              Aún no se han registrado abonos para esta factura.
+                            </p>
+                          ) : (
+                            <div className="divide-y">
+                              {invPayments.map((pay) => (
+                                <div
+                                  key={pay.id}
+                                  className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                        {formatMoney(pay.amount)}
+                                      </span>
+                                      <span>· {formatDateShort(pay.payment_date)}</span>
+                                      <Badge variant="outline" className="text-[10px]">
+                                        {pay.payment_method}
+                                      </Badge>
+                                      <Badge
+                                        variant="secondary"
+                                        className="text-[10px]"
+                                      >
+                                        {pay.origin === "caja"
+                                          ? "Efectivo de Caja"
+                                          : "Banco / Independiente"}
+                                      </Badge>
+                                    </div>
+                                    {pay.notes && (
+                                      <p className="text-muted-foreground mt-0.5 truncate">
+                                        {pay.notes}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive shrink-0"
+                                    onClick={() =>
+                                      setPaymentToDelete({ payment: pay, invoice })
+                                    }
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                    Revertir
+                                  </Button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1616,6 +1685,10 @@ export default function SuppliersPage() {
         onOpenChange={setInvoiceDialogOpen}
         suppliers={suppliers}
         defaultSupplierId={invoiceDefaultSupplierId}
+        products={products}
+        supplies={supplies}
+        catalogItems={catalogItems}
+        showSuppliesOption={showSuppliesOption}
       />
 
       <SupplierPaymentDialog

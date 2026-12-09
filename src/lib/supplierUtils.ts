@@ -59,9 +59,82 @@ export function isMissingSuppliersTableError(err: unknown): boolean {
     ((msg.includes("suppliers") ||
       msg.includes("supplier_catalog") ||
       msg.includes("supplier_invoices") ||
+      msg.includes("supplier_invoice_items") ||
       msg.includes("supplier_payments")) &&
       (msg.includes("does not exist") || msg.includes("could not find")))
   );
+}
+
+export function isMissingSupplierItemsTableError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null;
+  const msg = String(e?.message || "").toLowerCase();
+  return (
+    (e?.code === "42P01" || e?.code === "PGRST205" || msg.includes("does not exist") || msg.includes("could not find")) &&
+    msg.includes("supplier_invoice_items")
+  );
+}
+
+export interface PurchaseLineDraft {
+  key: string;
+  item_type: "product" | "supply" | "custom";
+  product_id: string | null;
+  supply_item_id: string | null;
+  description: string;
+  quantity: number;
+  unit_cost: number;
+}
+
+export function computePurchaseLineTotal(quantity: number, unitCost: number): number {
+  const qty = Math.max(0, Number(quantity || 0));
+  const cost = Math.max(0, Number(unitCost || 0));
+  return Math.round(qty * cost * 100) / 100;
+}
+
+export function computePurchaseInvoiceTotal(
+  lines: Array<Pick<PurchaseLineDraft, "quantity" | "unit_cost">>
+): number {
+  const sum = lines.reduce(
+    (acc, line) => acc + computePurchaseLineTotal(line.quantity, line.unit_cost),
+    0
+  );
+  return Math.round(sum * 100) / 100;
+}
+
+/**
+ * Vista previa exacta del Costo Promedio Ponderado (CPP) tras ingresar una compra:
+ * ((stockActual * costoActual) + (cantidad * costoCompra)) / (stockActual + cantidad).
+ * Si el stock actual es <= 0, adopta directamente el costo de compra.
+ */
+export function previewWeightedAverageCost(
+  currentStock: number,
+  currentUnitCost: number,
+  addedQuantity: number,
+  purchaseUnitCost: number
+): number {
+  const prevStock = Number(currentStock || 0);
+  const prevCost = Math.max(0, Number(currentUnitCost || 0));
+  const qty = Math.max(0, Number(addedQuantity || 0));
+  const buyCost = Math.max(0, Number(purchaseUnitCost || 0));
+
+  if (qty <= 0) return prevCost;
+  if (prevStock <= 0) return Math.round(buyCost * 10000) / 10000;
+
+  return Math.round(((prevStock * prevCost + qty * buyCost) / (prevStock + qty)) * 10000) / 10000;
+}
+
+export function buildPurchaseMovementNotes(params: {
+  supplierName?: string | null;
+  invoiceNumber?: string | null;
+  extraNotes?: string | null;
+}): string {
+  const parts = [
+    params.invoiceNumber?.trim()
+      ? `Compra Factura #${params.invoiceNumber.trim()}`
+      : "Compra a proveedor",
+    params.supplierName?.trim() ? `Proveedor: ${params.supplierName.trim()}` : null,
+    params.extraNotes?.trim() || null,
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 export function formatSupplierDeleteError(err: unknown): {

@@ -19,12 +19,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { Loader2 } from "lucide-react";
+import { Building2, Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import type { Expense } from "@/types/database";
+import { cn } from "@/lib/utils";
+import { isMissingSuppliersTableError, normalizeSearchText } from "@/lib/supplierUtils";
+import type { Expense, Supplier } from "@/types/database";
 
 interface ExpenseFormDialogProps {
   open: boolean;
@@ -62,17 +65,50 @@ export function ExpenseFormDialog({
   editingExpense = null,
 }: ExpenseFormDialogProps) {
   const queryClient = useQueryClient();
-  const { tenantId } = useAuth();
+  const { tenantId, hasModule } = useAuth();
+  const canUseSuppliers = Boolean(hasModule?.("usa_proveedores"));
   const isEditing = Boolean(editingExpense);
 
   const [amount, setAmount] = useState("");
   const [expenseDate, setExpenseDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [categoryId, setCategoryId] = useState("");
   const [provider, setProvider] = useState("");
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [supplierPickerOpen, setSupplierPickerOpen] = useState(false);
+  const [supplierFilter, setSupplierFilter] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Efectivo");
   const [receiptType, setReceiptType] = useState("");
   const [notes, setNotes] = useState("");
   const [registerId, setRegisterId] = useState("null");
+
+  const { data: directorySuppliers = [] } = useQuery<Supplier[]>({
+    queryKey: ["suppliers", "expense-picker", tenantId ?? "default"],
+    enabled: open && canUseSuppliers,
+    queryFn: async () => {
+      let q = supabase
+        .from("suppliers" as any)
+        .select("id, name, phone, specialty_tags, is_active")
+        .order("name", { ascending: true });
+      if (tenantId) q = q.eq("tenant_id", tenantId);
+      const { data, error } = await q;
+      if (error) {
+        if (isMissingSuppliersTableError(error)) return [];
+        throw error;
+      }
+      return ((data ?? []) as unknown as Supplier[]).filter((s) => s.is_active !== false);
+    },
+  });
+
+  const filteredDirectorySuppliers = useMemo(() => {
+    const q = normalizeSearchText(supplierFilter);
+    if (!q) return directorySuppliers;
+    return directorySuppliers.filter((s) => {
+      const hay = normalizeSearchText(
+        `${s.name} ${s.phone || ""} ${(s.specialty_tags ?? []).join(" ")}`
+      );
+      return hay.includes(q);
+    });
+  }, [directorySuppliers, supplierFilter]);
 
   const { data: categories = [] } = useQuery({
     queryKey: ["expense-categories", tenantId ?? "default"],
@@ -155,6 +191,8 @@ export function ExpenseFormDialog({
     setExpenseDate(format(new Date(), "yyyy-MM-dd"));
     setCategoryId("");
     setProvider("");
+    setSelectedSupplierId(null);
+    setSupplierFilter("");
     setPaymentMethod(defaultStandalone ? "Transferencia" : "Efectivo");
     setReceiptType("");
     setNotes("");
@@ -172,6 +210,8 @@ export function ExpenseFormDialog({
       );
       setCategoryId(editingExpense.category_id || "");
       setProvider(editingExpense.provider || "");
+      setSelectedSupplierId(editingExpense.supplier_id ?? null);
+      setSupplierFilter("");
       setPaymentMethod(editingExpense.payment_method || "Efectivo");
       setReceiptType(editingExpense.receipt_type || "");
       setNotes(editingExpense.notes || "");
@@ -183,6 +223,8 @@ export function ExpenseFormDialog({
     setExpenseDate(format(new Date(), "yyyy-MM-dd"));
     setCategoryId("");
     setProvider("");
+    setSelectedSupplierId(null);
+    setSupplierFilter("");
     setPaymentMethod(defaultStandalone ? "Transferencia" : "Efectivo");
     setReceiptType("");
     setNotes("");
@@ -211,7 +253,7 @@ export function ExpenseFormDialog({
       }
 
       const nextRegisterId = registerId === "null" ? null : registerId;
-      const payload = {
+      const basePayload = {
         amount: parsedAmount,
         expense_date: expenseDate,
         category_id: categoryId,
@@ -221,18 +263,41 @@ export function ExpenseFormDialog({
         notes: notes.trim() || null,
         cash_register_id: nextRegisterId,
       };
+      const payloadWithSupplier =
+        selectedSupplierId !== null
+          ? { ...basePayload, supplier_id: selectedSupplierId }
+          : basePayload;
+
+      const isMissingSupplierCol = (err: any) => {
+        const msg = String(err?.message || "").toLowerCase();
+        return (
+          (err?.code === "42703" || err?.code === "PGRST204" || msg.includes("column")) &&
+          msg.includes("supplier_id")
+        );
+      };
 
       if (editingExpense) {
-        const { error } = await supabase
+        let { error } = await supabase
           .from("expenses")
-          .update(payload)
+          .update(payloadWithSupplier as any)
           .eq("id", editingExpense.id);
+        if (error && isMissingSupplierCol(error)) {
+          ({ error } = await supabase
+            .from("expenses")
+            .update(basePayload)
+            .eq("id", editingExpense.id));
+        }
         if (error) throw error;
 
         // Sincronizar total_withdrawn en las cajas afectadas (anterior y/o nueva)
         await syncCashRegisterWithdrawn([editingExpense.cash_register_id, nextRegisterId]);
       } else {
-        const { error } = await supabase.from("expenses").insert(payload);
+        let { error } = await supabase
+          .from("expenses")
+          .insert(payloadWithSupplier as any);
+        if (error && isMissingSupplierCol(error)) {
+          ({ error } = await supabase.from("expenses").insert(basePayload));
+        }
         if (error) throw error;
       }
     },
@@ -321,11 +386,67 @@ export function ExpenseFormDialog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Proveedor</Label>
+              <div className="flex items-center justify-between gap-1">
+                <Label>Proveedor</Label>
+                {canUseSuppliers && directorySuppliers.length > 0 && (
+                  <Popover open={supplierPickerOpen} onOpenChange={setSupplierPickerOpen}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                      >
+                        <Building2 className="h-3 w-3" />
+                        Elegir del directorio
+                        <ChevronsUpDown className="h-3 w-3" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-64 p-2" align="end">
+                      <Input
+                        value={supplierFilter}
+                        onChange={(e) => setSupplierFilter(e.target.value)}
+                        placeholder="Buscar proveedor..."
+                        className="h-8 text-xs mb-2"
+                      />
+                      <div className="max-h-48 overflow-y-auto space-y-0.5">
+                        {filteredDirectorySuppliers.length === 0 ? (
+                          <p className="text-xs text-muted-foreground text-center py-3">
+                            Sin coincidencias
+                          </p>
+                        ) : (
+                          filteredDirectorySuppliers.map((sup) => (
+                            <button
+                              key={sup.id}
+                              type="button"
+                              onClick={() => {
+                                setProvider(sup.name);
+                                setSelectedSupplierId(sup.id);
+                                setSupplierPickerOpen(false);
+                                setSupplierFilter("");
+                              }}
+                              className={cn(
+                                "w-full flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted",
+                                selectedSupplierId === sup.id && "bg-primary/10 text-primary font-medium"
+                              )}
+                            >
+                              <span className="truncate">{sup.name}</span>
+                              {selectedSupplierId === sup.id && (
+                                <Check className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
               <Input
                 type="text"
                 value={provider}
-                onChange={(e) => setProvider(e.target.value)}
+                onChange={(e) => {
+                  setProvider(e.target.value);
+                  setSelectedSupplierId(null);
+                }}
                 placeholder="Nombre del proveedor"
                 className="rounded-xl"
               />
