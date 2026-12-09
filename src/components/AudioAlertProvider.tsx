@@ -15,6 +15,7 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
 
     // Disable audio & order polling on public storefronts, login pages, password reset, superadmin, or when no active tenant
     const isNonPosRoute =
+        location.pathname.startsWith("/home") ||
         location.pathname.startsWith("/menu") ||
         location.pathname.startsWith("/t/") ||
         location.pathname.startsWith("/login/") ||

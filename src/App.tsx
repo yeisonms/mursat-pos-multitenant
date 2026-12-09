@@ -41,6 +41,7 @@ import RecipesPage from "@/pages/admin/RecipesPage";
 import UserGuidePage from "@/pages/admin/UserGuidePage";
 import AuthPage from "@/pages/AuthPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
+import LandingPage from "@/pages/LandingPage";
 import NotFound from "./pages/NotFound";
 import { CartProvider } from "@/contexts/CartContext";
 import StorePage from "@/pages/store/StorePage";
@@ -48,6 +49,31 @@ import CheckoutPage from "@/pages/store/CheckoutPage";
 import { AudioAlertProvider } from "@/components/AudioAlertProvider";
 import PrintListener from "@/components/PrintListener";
 import { DeliveryNotificationListener } from "@/components/DeliveryNotificationListener";
+
+function RootEntry() {
+  const { session, loading, isPasswordRecovery } = useAuth();
+  if (
+    isPasswordRecovery ||
+    hasRecoveryParamsInUrl(window.location.search, window.location.hash)
+  ) {
+    return <Navigate to={`/reset-password${window.location.hash || ""}`} replace />;
+  }
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <div className="h-8 w-8 rounded-full border-2 border-[#0066FF] border-t-transparent animate-spin" />
+      </div>
+    );
+  }
+  if (!session) {
+    return <LandingPage />;
+  }
+  return (
+    <ProtectedRoute allowWithoutTenant>
+      <RoleRedirect />
+    </ProtectedRoute>
+  );
+}
 
 function RoleRedirect() {
   const { role, tenantId, isSuperadmin, isSupportMode, modules, isPasswordRecovery } = useAuth();
@@ -96,6 +122,9 @@ const App = () => {
                 <PrintListener />
                 <DeliveryNotificationListener />
                 <Routes>
+                  {/* PORTAL 0: Landing Comercial Pública de Muvendi (/home y / sin sesión) */}
+                  <Route path="/home" element={<LandingPage />} />
+
                   {/* PORTAL 3: Tienda Online Pública Multi-Tenant por negocio (/t/:slug) */}
                   <Route path="/t/:slug" element={<StorePage />} />
                   <Route path="/t/:slug/checkout" element={<CheckoutPage />} />
@@ -119,14 +148,7 @@ const App = () => {
                     <Route index element={<SuperadminDashboardPage />} />
                   </Route>
 
-                  <Route
-                    path="/"
-                    element={
-                      <ProtectedRoute allowWithoutTenant>
-                        <RoleRedirect />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/" element={<RootEntry />} />
 
                   {/* PORTAL 2 (Operación de Tienda): aislado estrictamente al negocio activo */}
                   <Route
