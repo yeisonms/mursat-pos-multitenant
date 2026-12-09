@@ -606,7 +606,7 @@ export default function AuthPage() {
 
         {/* Logotipo oficial Muvendi ("Vende fácil. Controla todo") */}
         <div className="relative z-10">
-          <BrandMark variant="full" size={44} tone="light" />
+          <BrandMark variant="full" size={84} tone="light" />
         </div>
 
         {/* Tarjetas Arquitectónicas SaaS (sin fotos de heladería) */}
@@ -670,7 +670,7 @@ export default function AuthPage() {
       <section className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14">
         {/* Header Móvil */}
         <div className="lg:hidden flex flex-col items-center text-center mb-6">
-          <BrandMark variant="full" size={44} />
+          <BrandMark variant="full" size={64} />
         </div>
 
         <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">

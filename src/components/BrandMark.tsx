@@ -34,7 +34,10 @@ export function BrandMark({
       <div
         className={cn(
           "inline-flex items-center shrink-0",
-          tone === "light" && "bg-white rounded-2xl px-5 py-3 shadow-lg",
+          tone === "light" &&
+            (size >= 64
+              ? "bg-white rounded-2xl px-7 py-4 shadow-xl"
+              : "bg-white rounded-2xl px-5 py-3 shadow-lg"),
           className
         )}
       >

@@ -302,13 +302,13 @@ export default function LandingPage() {
             <img
               src={BRAND.assets.logoFull}
               alt={`${BRAND.productName} — ${BRAND.tagline}`}
-              className="h-9 sm:h-11 w-auto object-contain hidden sm:block"
+              className="h-11 sm:h-14 w-auto object-contain hidden sm:block"
             />
             <div className="flex items-center gap-2 sm:hidden">
               <img
                 src={BRAND.assets.logoMark}
                 alt={BRAND.productName}
-                className="h-9 w-9 object-contain"
+                className="h-10 w-10 object-contain"
               />
               <span className="font-extrabold text-xl tracking-tight text-[#0A1D4E]">
                 {BRAND.productName}
@@ -961,7 +961,7 @@ export default function LandingPage() {
       {/* ─── 8. FINAL CTA + FOOTER ─── */}
       <section className="px-4 sm:px-6 lg:px-8 pb-16">
         <div className="max-w-7xl mx-auto rounded-3xl bg-gradient-to-r from-[#0A1D4E] via-[#0E2B6E] to-[#0052CC] text-white p-8 sm:p-14 text-center space-y-6 shadow-2xl shadow-blue-900/20">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white p-2 shadow-lg mx-auto">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white p-2.5 shadow-lg mx-auto">
             <img
               src={BRAND.assets.logoMark}
               alt={BRAND.productName}
@@ -1002,7 +1002,7 @@ export default function LandingPage() {
             <img
               src={BRAND.assets.logoFull}
               alt={BRAND.productName}
-              className="h-9 w-auto object-contain"
+              className="h-12 w-auto object-contain"
             />
           </div>
           <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-semibold text-slate-600">
