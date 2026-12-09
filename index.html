@@ -4,24 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#4F46E5" />
-    <link rel="apple-touch-icon" href="/pwa-192x192.png" />
+    <!-- Marca centralizada en src/config/brand.ts (los %BRAND_*% se reemplazan al compilar) -->
+    <meta name="theme-color" content="%BRAND_THEME_COLOR%" />
+    <link rel="icon" href="%BRAND_FAVICON%" />
+    <link rel="apple-touch-icon" href="%BRAND_APPLE_TOUCH_ICON%" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="%BRAND_PRODUCT_NAME%" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>Mursat POS — Plataforma Punto de Venta Multi-Negocio</title>
-    <meta name="description" content="Mursat POS — Plataforma SaaS de punto de venta, inventario, recetas, código de barras, finanzas y tienda en línea." />
-    <meta name="author" content="Mursat Solutions" />
+    <title>%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%</title>
+    <meta name="description" content="%BRAND_DESCRIPTION%" />
+    <meta name="author" content="%BRAND_COMPANY_NAME%" />
 
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Mursat POS — Punto de Venta &amp; Inventario" />
-    <meta property="og:description" content="Sistema POS Multi-Negocio para restaurantes, heladerías y comercios retail." />
+    <meta property="og:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+    <meta property="og:description" content="%BRAND_DESCRIPTION%" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Mursat POS — Punto de Venta &amp; Inventario" />
-    <meta name="twitter:description" content="Sistema POS Multi-Negocio para restaurantes, heladerías y comercios retail." />
+    <meta name="twitter:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+    <meta name="twitter:description" content="%BRAND_DESCRIPTION%" />
   </head>
 
   <body>

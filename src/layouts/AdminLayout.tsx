@@ -28,6 +28,8 @@ import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBel
 import { SupportModeBanner } from "@/components/SupportModeBanner";
 import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
 import type { TenantModuleKey } from "@/types/database";
+import { BRAND, buildPanelDocumentTitle } from "@/config/brand";
+import { BrandFooterCredit } from "@/components/BrandMark";
 
 interface NavSection {
   title: string;
@@ -180,7 +182,7 @@ export default function AdminLayout() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const currentPath = location.pathname;
 
-  const brandName = tenant?.name || "Mursat POS";
+  const brandName = tenant?.name || BRAND.productName;
   const BrandIcon =
     tenant?.business_type === "heladeria"
       ? IceCreamCone
@@ -191,7 +193,7 @@ export default function AdminLayout() {
       : UtensilsCrossed;
 
   useEffect(() => {
-    document.title = tenant?.name ? `${tenant.name} — Mursat POS` : "Mursat POS";
+    document.title = buildPanelDocumentTitle(tenant?.name);
   }, [tenant?.name]);
 
   const canSeeSuperadmin = isSuperadmin || (role === "admin" && !tenantId);
@@ -332,6 +334,7 @@ export default function AdminLayout() {
                     <LogOut className="h-4 w-4" />
                     Salir
                   </button>
+                  <BrandFooterCredit className="pt-2" />
                 </div>
               </SheetContent>
             </Sheet>

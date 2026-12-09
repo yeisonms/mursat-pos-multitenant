@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Printer } from "lucide-react";
 import OrderForm from "@/components/OrderForm";
 import TicketPreview from "@/components/TicketPreview";
+import { BRAND } from "@/config/brand";
 
 interface OrderItem {
   name: string;
@@ -17,7 +18,7 @@ interface OrderData {
 }
 
 const defaultOrder: OrderData = {
-  restaurant: "Mursat POS Demo",
+  restaurant: `${BRAND.productName} Demo`,
   table: "1",
   items: [
     { name: "Producto Ejemplo A", qty: 2, price: 12000 },

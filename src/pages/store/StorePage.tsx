@@ -30,6 +30,8 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import ProductDetailModal from "@/components/store/ProductDetailModal";
 import CartPanel from "@/components/store/CartPanel";
+import { applyStoreBranding } from "@/lib/storeBranding";
+import { BRAND_STORE_CREDIT } from "@/config/brand";
 
 function isOpenNow(hours: OpeningHours | null): boolean {
   if (!hours) return false;
@@ -93,6 +95,21 @@ export default function StorePage() {
       document.title = `${publicTenant?.name || info?.description} — Tienda en Línea`;
     }
   }, [publicTenant?.name, info?.description]);
+
+  // Mundo B: la tienda pública se instala con el nombre, logo y color del COMERCIO.
+  const brandingSlug = publicTenant?.slug || slug || null;
+  const brandingName = publicTenant?.name || info?.restaurant_name || null;
+  const brandingLogo = info?.logo_url || publicTenant?.logo_url || null;
+  const brandingTheme = publicTenant?.theme_preset || null;
+  useEffect(() => {
+    if (!brandingSlug || !brandingName) return;
+    return applyStoreBranding({
+      slug: brandingSlug,
+      name: brandingName,
+      logoUrl: brandingLogo,
+      themePreset: brandingTheme,
+    });
+  }, [brandingSlug, brandingName, brandingLogo, brandingTheme]);
 
   const { data: fallbackCategories = [], isLoading: catLoading } = useQuery<Category[]>({
     queryKey: ["store-categories", targetTenantId || "legacy"],
@@ -467,7 +484,7 @@ export default function StorePage() {
             © {new Date().getFullYear()} {displayBrandName}. Todos los derechos reservados.
           </p>
           <p>
-            Impulsado por <span className="text-white/80 font-medium">Mursat POS</span>
+            {BRAND_STORE_CREDIT}
           </p>
         </div>
       </footer>

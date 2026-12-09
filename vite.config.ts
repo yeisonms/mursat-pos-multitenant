@@ -3,6 +3,37 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { VitePWA } from "vite-plugin-pwa";
+import { BRAND } from "./src/config/brand";
+
+/**
+ * Reemplaza los marcadores `%BRAND_*%` de index.html con la configuración central
+ * de marca (`src/config/brand.ts`), para que el nombre del producto viva en un solo lugar.
+ */
+function brandHtmlPlugin(): Plugin {
+  const escapeHtml = (v: string) =>
+    v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const tokens: Record<string, string> = {
+    "%BRAND_PRODUCT_NAME%": BRAND.productName,
+    "%BRAND_TAGLINE%": BRAND.tagline,
+    "%BRAND_DESCRIPTION%": BRAND.description,
+    "%BRAND_COMPANY_NAME%": BRAND.companyName,
+    "%BRAND_THEME_COLOR%": BRAND.themeColor,
+    "%BRAND_FAVICON%": BRAND.assets.favicon,
+    "%BRAND_APPLE_TOUCH_ICON%": BRAND.assets.appleTouchIcon,
+  };
+  return {
+    name: "brand-html",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        return Object.entries(tokens).reduce(
+          (acc, [token, value]) => acc.split(token).join(escapeHtml(value)),
+          html
+        );
+      },
+    },
+  };
+}
 
 /**
  * Middleware exclusivo de desarrollo local (`npm run dev`) para simular
@@ -20,7 +51,12 @@ function localVercelApiPlugin(mode: string): Plugin {
       }
 
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith("/api/reconcile-transfers")) {
+        const apiRoute = req.url?.startsWith("/api/reconcile-transfers")
+          ? "/api/reconcile-transfers.ts"
+          : req.url?.startsWith("/api/store-manifest")
+          ? "/api/store-manifest.ts"
+          : null;
+        if (!apiRoute) {
           return next();
         }
 
@@ -61,14 +97,14 @@ function localVercelApiPlugin(mode: string): Plugin {
             },
           });
 
-          const mod = await server.ssrLoadModule("/api/reconcile-transfers.ts");
+          const mod = await server.ssrLoadModule(apiRoute);
           await mod.default(vercelReq, vercelRes);
         } catch (err: any) {
           res.statusCode = 500;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.end(
             JSON.stringify({
-              error: err?.message || "Error ejecutando /api/reconcile-transfers en local",
+              error: err?.message || `Error ejecutando ${apiRoute} en local`,
             })
           );
         }
@@ -88,6 +124,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    brandHtmlPlugin(),
     mode === "development" && componentTagger(),
     mode === "development" && localVercelApiPlugin(mode),
     VitePWA({
@@ -95,26 +132,36 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         navigateFallbackDenylist: [/^\/~oauth/, /^\/api\//, /^\/reset-password/],
       },
+      // Mundo A: PWA del panel interno con la marca del PRODUCTO (src/config/brand.ts).
+      // La tienda pública /t/:slug sobreescribe el manifest en tiempo de ejecución
+      // con /api/store-manifest?slug=... (marca del comercio).
       manifest: {
-        name: "Mursat POS",
-        short_name: "Mursat POS",
-        description: "Plataforma POS Multi-Negocio — Ventas, inventario, recetas, código de barras, finanzas y tienda en línea.",
-        theme_color: "#4F46E5",
-        background_color: "#F8FAFC",
+        id: "/",
+        name: BRAND.productName,
+        short_name: BRAND.productShortName,
+        description: BRAND.description,
+        theme_color: BRAND.themeColor,
+        background_color: BRAND.backgroundColor,
         display: "standalone",
-        orientation: "portrait",
+        orientation: "any",
         scope: "/",
         start_url: "/",
         icons: [
           {
-            src: "/pwa-192x192.png",
+            src: BRAND.assets.icon192,
             sizes: "192x192",
             type: "image/png",
           },
           {
-            src: "/pwa-512x512.png",
+            src: BRAND.assets.icon512,
             sizes: "512x512",
             type: "image/png",
+          },
+          {
+            src: BRAND.assets.maskable512,
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
           },
         ],
       },

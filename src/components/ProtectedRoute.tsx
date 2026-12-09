@@ -8,6 +8,7 @@ import {
   ROLE_LABELS,
 } from "@/lib/roleAccess";
 import type { TenantModuleKey } from "@/types/database";
+import { BRAND } from "@/config/brand";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -89,7 +90,7 @@ export default function ProtectedRoute({
             <p className="text-sm text-muted-foreground leading-relaxed">
               El acceso operativo para <strong className="text-foreground">{tenant.name}</strong> se
               encuentra pausado o con suscripción vencida. Contacta a soporte de{" "}
-              <strong>Mursat Solutions</strong>.
+              <strong>{BRAND.companyName}</strong>.
             </p>
           </div>
           <Button

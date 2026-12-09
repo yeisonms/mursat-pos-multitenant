@@ -1,6 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Settings2, Database, KeyRound, UserCheck } from "lucide-react";
+import { BRAND } from "@/config/brand";
 
 /**
  * Pantalla de bienvenida mostrada cuando faltan las variables VITE_SUPABASE_URL
@@ -18,7 +19,7 @@ export function SupabaseSetupScreen() {
             <div>
               <CardTitle className="text-xl">Configuración inicial requerida</CardTitle>
               <CardDescription>
-                Mursat POS Multi-Tenant — Conecta tu proyecto de Supabase para empezar
+                {BRAND.productName} — Conecta tu proyecto de Supabase para empezar
               </CardDescription>
             </div>
           </div>

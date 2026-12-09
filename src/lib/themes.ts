@@ -1,3 +1,6 @@
+// Import relativo (sin alias "@/") porque este archivo también lo usa api/store-manifest.ts
+import { BRAND } from "../config/brand";
+
 export type TenantThemePreset =
   | "mursat-indigo"
   | "rose-beauty"
@@ -20,7 +23,7 @@ export interface ThemePresetDefinition {
 export const TENANT_THEME_PRESETS: Record<TenantThemePreset, ThemePresetDefinition> = {
   "mursat-indigo": {
     id: "mursat-indigo",
-    name: "Mursat Índigo",
+    name: "Índigo Tecnológico",
     subtitle: "Tecnológico y moderno (por defecto)",
     swatchHex: "#4F46E5",
     vars: {
@@ -152,7 +155,7 @@ export const SAAS_PLANS: Record<PlanCode, SaasPlanDefinition> = {
       "Todos los módulos activos sin límite",
       "Impresión térmica multi-estación en tiempo real",
       "Importación / exportación masiva Excel",
-      "Soporte prioritario Mursat Solutions",
+      `Soporte prioritario ${BRAND.companyName}`,
     ],
   },
 };

@@ -26,6 +26,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BRAND, BRAND_ENDORSED_NAME } from "@/config/brand";
 import {
   Accordion,
   AccordionContent,
@@ -84,7 +85,7 @@ export default function UserGuidePage() {
   const usesWebStore = hasModule("usa_pedidos_web");
   const isRetailMode = !usesRecipes && usesDirectStock;
 
-  const businessName = tenant?.name || "Mursat POS";
+  const businessName = tenant?.name || BRAND.productName;
   const storeUrl = tenant?.slug ? `/t/${tenant.slug}` : "/t/tu-negocio";
 
   const roleOptions = useMemo(() => {
@@ -869,7 +870,7 @@ export default function UserGuidePage() {
         <Settings className="h-3.5 w-3.5" />
         <span>
           Guía integrada de <strong>{businessName}</strong> · Plataforma{" "}
-          <strong>Mursat POS</strong>.
+          <strong>{BRAND_ENDORSED_NAME}</strong>.
         </span>
       </div>
     </div>

@@ -77,6 +77,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { BRAND } from "@/config/brand";
 import type {
   Tenant,
   TenantBusinessType,
@@ -742,7 +743,7 @@ export default function SuperadminDashboardPage() {
       : `🔑 Contraseña: (la asignada por soporte)`;
 
     return [
-      `¡Hola! 👋 Tu sistema *${t.name}* ya está activo en *Mursat POS*.`,
+      `¡Hola! 👋 Tu sistema *${t.name}* ya está activo en *${BRAND.productName}*.`,
       ``,
       `🖥️ *Enlace de Ingreso (Administración y Caja):*`,
       loginUrl,
@@ -753,7 +754,7 @@ export default function SuperadminDashboardPage() {
       `🛍️ *Tu Catálogo Público / Pedidos en Línea:*`,
       storeUrl,
       ``,
-      `Cualquier duda estamos atentos desde soporte de *Mursat Solutions*.`,
+      `Cualquier duda estamos atentos desde soporte de *${BRAND.companyName}*.`,
     ].join("\n");
   };
 
@@ -1383,7 +1384,7 @@ export default function SuperadminDashboardPage() {
                   Credenciales del Dueño / Administrador de la Tienda
                 </p>
                 <p className="text-[11px] text-slate-600">
-                  Con este correo y contraseña el cliente entrará exclusivamente a su negocio (nunca verá tu consola de Mursat Solutions).
+                  Con este correo y contraseña el cliente entrará exclusivamente a su negocio (nunca verá tu consola de {BRAND.companyName}).
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1580,7 +1581,7 @@ export default function SuperadminDashboardPage() {
                   </div>
 
                   <div>
-                    <Label>Notas Internas de Mursat Solutions</Label>
+                    <Label>Notas Internas de {BRAND.companyName}</Label>
                     <Textarea
                       rows={3}
                       placeholder="Ej: Pagó mes de diciembre por transferencia, incluye 1 impresora térmica..."

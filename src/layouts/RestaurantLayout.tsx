@@ -32,6 +32,8 @@ import {
   getAdminIndexRouteForRole,
 } from "@/lib/roleAccess";
 import type { TenantModuleKey } from "@/types/database";
+import { BRAND, buildPanelDocumentTitle } from "@/config/brand";
+import { BrandFooterCredit } from "@/components/BrandMark";
 
 interface MobileNavItem {
   title: string;
@@ -71,7 +73,7 @@ export default function RestaurantLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
-  const brandName = tenant?.name || "Mursat POS";
+  const brandName = tenant?.name || BRAND.productName;
   const BrandIcon =
     tenant?.business_type === "heladeria"
       ? IceCreamCone
@@ -82,7 +84,7 @@ export default function RestaurantLayout() {
       : UtensilsCrossed;
 
   useEffect(() => {
-    document.title = tenant?.name ? `${tenant.name} — POS` : "Mursat POS";
+    document.title = buildPanelDocumentTitle(tenant?.name);
   }, [tenant?.name]);
 
   const desktopTabs = useMemo(
@@ -179,6 +181,7 @@ export default function RestaurantLayout() {
                     <LogOut className="h-4 w-4" />
                     Salir
                   </button>
+                  <BrandFooterCredit className="pt-2" />
                 </div>
               </SheetContent>
             </Sheet>

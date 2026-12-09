@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TenantBusinessType } from "@/types/database";
+import { BRAND, BRAND_ENDORSED_NAME } from "@/config/brand";
+import { BrandMark } from "@/components/BrandMark";
 
 interface PublicBrandInfo {
   id: string;
@@ -113,7 +115,7 @@ export default function AuthPage() {
       document.title = `${brandInfo.name} — Iniciar Sesión`;
     } else if (!slug) {
       applyTenantTheme("mursat-indigo");
-      document.title = "Mursat Solutions — Acceso Plataforma POS";
+      document.title = `${BRAND.productName} — Acceso a la Plataforma`;
     }
   }, [slug, brandInfo]);
 
@@ -379,7 +381,7 @@ export default function AuthPage() {
             <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950 space-y-2">
               <p className="leading-relaxed">
                 Sesión activa en este navegador: <strong>{user?.email}</strong>
-                {isSuperadmin ? " (Consola Mursat)" : " (otro comercio)"}. Si inicias sesión aquí con un usuario de{" "}
+                {isSuperadmin ? " (Consola Master)" : " (otro comercio)"}. Si inicias sesión aquí con un usuario de{" "}
                 <strong>{brandInfo.name}</strong>, se reemplazará la sesión de este navegador.{" "}
                 <span className="text-amber-800">
                   Tip: usa una ventana de incógnito para probar ambos perfiles en paralelo.
@@ -394,7 +396,7 @@ export default function AuthPage() {
                     onClick={() => navigate("/superadmin")}
                     className="h-7 text-[11px] bg-white"
                   >
-                    Ir a Consola Mursat
+                    Ir a Consola Master
                   </Button>
                 )}
                 <Button
@@ -574,7 +576,7 @@ export default function AuthPage() {
           )}
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-            <span>Tecnología Mursat POS</span>
+            <span>{BRAND_ENDORSED_NAME}</span>
             <a
               href={`/t/${brandInfo.slug}`}
               target="_blank"
@@ -599,19 +601,9 @@ export default function AuthPage() {
         <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/25 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
 
-        {/* Marca Mursat Solutions */}
-        <div className="relative z-10 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-600/30 flex items-center justify-center text-white">
-            <Layers className="h-6 w-6" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-bold tracking-[0.18em] uppercase text-indigo-400">
-              Mursat Solutions Cloud
-            </span>
-            <h1 className="text-2xl xl:text-3xl font-extrabold tracking-tight text-white">
-              Mursat POS Multi-Tenant
-            </h1>
-          </div>
+        {/* Marca del Producto SaaS (respaldada por la casa matriz) — src/config/brand.ts */}
+        <div className="relative z-10">
+          <BrandMark size={48} tone="light" />
         </div>
 
         {/* Tarjetas Arquitectónicas SaaS (sin fotos de heladería) */}
@@ -667,7 +659,7 @@ export default function AuthPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500">
-          © {new Date().getFullYear()} Mursat Solutions · Infraestructura Cloud POS
+          © {new Date().getFullYear()} {BRAND.companyName} · {BRAND.productName}
         </div>
       </section>
 
@@ -675,13 +667,7 @@ export default function AuthPage() {
       <section className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-14">
         {/* Header Móvil */}
         <div className="lg:hidden flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md mb-2.5">
-            <Layers className="h-6 w-6" />
-          </div>
-          <span className="text-[11px] font-bold tracking-widest uppercase text-indigo-600">
-            Mursat Solutions
-          </span>
-          <h1 className="text-2xl font-extrabold text-slate-900 mt-0.5">Mursat POS</h1>
+          <BrandMark size={48} />
         </div>
 
         <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">
@@ -697,7 +683,7 @@ export default function AuthPage() {
               {isForgotPassword
                 ? "Te enviaremos un enlace a tu correo para asignar una nueva contraseña."
                 : isSignUp
-                ? "Registro en plataforma Mursat POS"
+                ? `Registro en plataforma ${BRAND.productName}`
                 : "Accede a tu consola de administración o al punto de venta de tu negocio."}
             </p>
           </div>

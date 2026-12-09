@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { supabase } from "@/integrations/supabase/client";
+import { BRAND, BRAND_FILE_SLUG } from "@/config/brand";
 import type {
   SupplyCategory,
   SupplyUnit,
@@ -547,7 +548,7 @@ function buildGuideSheet(
   mode: "gastronomia" | "retail" = "gastronomia",
   businessName?: string | null
 ): XLSX.WorkSheet {
-  const brandTitle = (businessName || "MURSAT POS").trim().toUpperCase();
+  const brandTitle = (businessName || BRAND.productName).trim().toUpperCase();
   const guideRows =
     mode === "retail"
       ? [
@@ -941,7 +942,7 @@ export function downloadMasterTemplateExcel(
   options: MasterTemplateOptions = {}
 ): void {
   const wb = buildMasterTemplateWorkbook(options);
-  const slug = (options.businessSlug || options.businessName || "mursat_pos")
+  const slug = (options.businessSlug || options.businessName || BRAND_FILE_SLUG)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "_");
@@ -1175,8 +1176,8 @@ export async function exportCurrentCatalogExcel(mode: "full" | "supplies_only" =
 
   const filename =
     mode === "full"
-      ? `catalogo_completo_mursat_pos_${today}.xlsx`
-      : `insumos_mursat_pos_${today}.xlsx`;
+      ? `catalogo_completo_${BRAND_FILE_SLUG}_${today}.xlsx`
+      : `insumos_${BRAND_FILE_SLUG}_${today}.xlsx`;
   XLSX.writeFile(wb, filename);
 }
 

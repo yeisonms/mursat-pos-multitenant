@@ -6,6 +6,7 @@ import {
 } from "@/lib/printableSummary";
 import type { Order, OrderItem } from "@/types/database";
 import { toast } from "sonner";
+import { BRAND } from "@/config/brand";
 
 interface PrintItem {
   product_id: string;
@@ -213,7 +214,7 @@ async function sendViaHTTP(payload: Uint8Array, ip: string, port: number): Promi
     } else {
       console.error("❌ Error enviando ticket al proxy:", err);
       toast.error("Error de conexión con la caja", {
-        description: "Asegúrate de tener la consola local 'start.bat' de Mursat Print Proxy abierta.",
+        description: `Asegúrate de tener la consola local 'start.bat' de ${BRAND.productName} Print Proxy abierta.`,
       });
     }
     throw err; // Re-throw to handle it in printing loop

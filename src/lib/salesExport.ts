@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { format } from "date-fns";
 import { classifyPaymentMethod } from "@/lib/deliveryUtils";
 import type { Order } from "@/types/database";
+import { BRAND, BRAND_FILE_SLUG } from "@/config/brand";
 
 const TYPE_LABELS: Record<string, string> = {
   mesa: "Mesas",
@@ -66,7 +67,7 @@ export function buildSalesExportData({
   }
 
   const avgSale = orders.length > 0 ? totalMoney / orders.length : 0;
-  const displayBusiness = (businessName || "MURSAT POS").trim().toUpperCase();
+  const displayBusiness = (businessName || BRAND.productName).trim().toUpperCase();
 
   const summaryRows: (string | number)[][] = [
     [`REPORTE DE VENTAS — ${displayBusiness}`, ""],
@@ -167,7 +168,7 @@ export function exportSalesToExcel(options: SalesExportOptions): void {
   ];
   XLSX.utils.book_append_sheet(wb, wsDetail, "Listado_Ventas");
 
-  const safeBusiness = (options.businessSlug || options.businessName || "mursat_pos")
+  const safeBusiness = (options.businessSlug || options.businessName || BRAND_FILE_SLUG)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "_");

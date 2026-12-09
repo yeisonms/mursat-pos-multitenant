@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShieldAlert, ArrowLeft, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { BRAND } from "@/config/brand";
 
 export function SupportModeBanner() {
   const { isSupportMode, tenant, exitSupportMode } = useAuth();
@@ -25,7 +26,7 @@ export function SupportModeBanner() {
       <div className="flex items-center gap-2 min-w-0">
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-600 text-[10px] font-bold uppercase tracking-wider shrink-0">
           <ShieldAlert className="h-3 w-3" />
-          Modo Soporte Mursat
+          Modo Soporte {BRAND.companyShortName}
         </span>
         <span className="text-slate-300 truncate">
           Estás operando dentro del cliente:{" "}
@@ -45,7 +46,7 @@ export function SupportModeBanner() {
         ) : (
           <ArrowLeft className="h-3.5 w-3.5" />
         )}
-        Volver a Consola Mursat
+        Volver a Consola Master
       </button>
     </div>
   );

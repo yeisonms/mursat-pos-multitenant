@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
+import { BRAND, BRAND_ENDORSED_NAME } from "@/config/brand";
 import {
   Loader2,
   Lock,
@@ -95,7 +96,7 @@ export default function ResetPasswordPage() {
       document.title = `${brandInfo.name} — Nueva Contraseña`;
     } else if (!slug) {
       applyTenantTheme("mursat-indigo");
-      document.title = "Mursat POS — Nueva Contraseña";
+      document.title = `${BRAND.productName} — Nueva Contraseña`;
     }
   }, [slug, brandInfo]);
 
@@ -222,7 +223,7 @@ export default function ResetPasswordPage() {
           )}
           <div>
             <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-              {brandInfo ? brandInfo.name : "Mursat Solutions POS"}
+              {brandInfo ? brandInfo.name : BRAND_ENDORSED_NAME}
             </span>
             <h1 className="text-2xl font-extrabold text-slate-900 mt-0.5">
               Restablecer Contraseña

@@ -60,6 +60,7 @@ import type { Product, ProductInventoryMode } from "@/types/database";
 import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
 import { ProductRecipeEditor } from "@/components/admin/ProductRecipeEditor";
 import { ProductKardexPanel } from "@/components/admin/ProductKardexPanel";
+import { BRAND } from "@/config/brand";
 import {
   generateInternalEan13,
   renderCode128BSvg,
@@ -1290,7 +1291,7 @@ export default function ProductsPage() {
                 {/* Vista previa de la etiqueta */}
                 <div className="rounded-xl border border-dashed border-border bg-white p-4 flex flex-col items-center justify-center text-center shadow-inner">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    {tenant?.name || "Mursat POS"}
+                    {tenant?.name || BRAND.productName}
                   </p>
                   <p className="text-xs font-bold text-slate-900 mt-0.5 line-clamp-1">
                     {labelTarget.name}
@@ -1364,7 +1365,7 @@ export default function ProductsPage() {
                 if (!labelTarget) return;
                 const code = (labelTarget.barcode || labelTarget.sku || "").trim();
                 const ok = printBarcodeLabels({
-                  businessName: tenant?.name || "Mursat POS",
+                  businessName: tenant?.name || BRAND.productName,
                   productName: labelTarget.name,
                   code,
                   price: labelTarget.price,

@@ -12,6 +12,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { BRAND } from "@/config/brand";
 
 const menuItems = [
   { title: "Productos", url: "/admin/products", icon: Package },
@@ -25,7 +26,7 @@ export function AppSidebar() {
   const { state } = useSidebar();
   const { tenant } = useAuth();
   const collapsed = state === "collapsed";
-  const brandName = tenant?.name || "Mursat POS";
+  const brandName = tenant?.name || BRAND.productName;
 
   return (
     <Sidebar collapsible="icon">

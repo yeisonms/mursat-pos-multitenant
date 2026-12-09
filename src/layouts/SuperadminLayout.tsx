@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { applyTenantTheme } from "@/lib/themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BRAND, BRAND_CONSOLE_NAME } from "@/config/brand";
 
 export default function SuperadminLayout() {
   const { user, tenant, isSupportMode, signOut } = useAuth();
@@ -13,7 +14,7 @@ export default function SuperadminLayout() {
   // Garantizar que la Consola Master de Mursat Solutions use siempre su identidad corporativa
   useEffect(() => {
     applyTenantTheme("mursat-indigo");
-    document.title = "Mursat Solutions — Consola SaaS Multi-Tenant";
+    document.title = BRAND_CONSOLE_NAME;
     return () => {
       if (tenant?.theme_preset) {
         applyTenantTheme(tenant.theme_preset);
@@ -38,7 +39,7 @@ export default function SuperadminLayout() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-base sm:text-lg tracking-tight text-white truncate">
-                  Mursat Solutions
+                  {BRAND.companyName}
                 </span>
                 <Badge className="bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 hover:bg-indigo-500/20 text-[10px] uppercase tracking-wider font-semibold px-2 py-0">
                   <ShieldCheck className="h-3 w-3 mr-1" />
@@ -46,7 +47,7 @@ export default function SuperadminLayout() {
                 </Badge>
               </div>
               <p className="text-[11px] text-slate-400 hidden sm:block">
-                Consola Central de Clientes, Planes, Módulos y Accesos SaaS
+                Consola Central de {BRAND.productName} — Clientes, Planes, Módulos y Accesos
               </p>
             </div>
           </div>
