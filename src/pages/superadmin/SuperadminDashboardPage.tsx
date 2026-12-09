@@ -189,6 +189,11 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     hint: "Ventas a crédito en caja (único o mixto), abonos en arqueo y cobro por WhatsApp",
   },
   {
+    key: "usa_proveedores",
+    label: "Proveedores y Cuentas por Pagar",
+    hint: "Directorio por producto/rubro (ej. lociones, sandalias), facturas por pagar, vencimientos y abonos",
+  },
+  {
     key: "usa_conciliacion_transferencias",
     label: "Conciliación Automática (transferYA)",
     hint: "Cruza 1 a 1 pagos Nequi/Daviplata/Banco con el Merchant ID propio del negocio",
@@ -267,7 +272,7 @@ export default function SuperadminDashboardPage() {
 
   // Estado editable del negocio seleccionado en Manage Dialog
   const [editPlan, setEditPlan] = useState<PlanCode>("pro");
-  const [editPrice, setEditPrice] = useState<number>(99900);
+  const [editPrice, setEditPrice] = useState<number>(SAAS_PLANS.pro.suggestedMonthlyCop);
   const [editSubStatus, setEditSubStatus] = useState<SubscriptionStatus>("active");
   const [editEndsAt, setEditEndsAt] = useState<string>("");
   const [editNotes, setEditNotes] = useState<string>("");
@@ -369,7 +374,7 @@ export default function SuperadminDashboardPage() {
         : t.is_active
         ? "active"
         : "suspended";
-      const price = Number(t.monthly_price ?? 99900);
+      const price = Number(t.monthly_price ?? SAAS_PLANS.pro.suggestedMonthlyCop);
 
       if (st === "active" && t.is_active !== false) {
         activeCount++;

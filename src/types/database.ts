@@ -12,6 +12,7 @@ export interface TenantModules {
   usa_conciliacion_transferencias: boolean;
   usa_clientes: boolean;
   usa_creditos: boolean;
+  usa_proveedores: boolean;
 }
 
 export type TenantModuleKey = keyof TenantModules;
@@ -28,6 +29,7 @@ export const DEFAULT_TENANT_MODULES: TenantModules = {
   usa_conciliacion_transferencias: false,
   usa_clientes: true,
   usa_creditos: false,
+  usa_proveedores: false,
 };
 
 export interface Tenant {
@@ -227,6 +229,75 @@ export interface CreditTransaction {
   created_by: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface Supplier {
+  id: string;
+  tenant_id?: string;
+  name: string;
+  tax_id: string | null;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  city: string | null;
+  address: string | null;
+  credit_days: number;
+  payment_details: string | null;
+  specialty_tags: string[];
+  notes: string | null;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SupplierCatalogItem {
+  id: string;
+  tenant_id?: string;
+  supplier_id: string;
+  category_id: string | null;
+  product_id: string | null;
+  supply_item_id: string | null;
+  custom_label: string | null;
+  supplier_sku: string | null;
+  last_cost: number | null;
+  notes: string | null;
+  created_at?: string;
+}
+
+export type SupplierInvoiceStatus = "pendiente" | "parcial" | "pagada";
+
+export interface SupplierInvoice {
+  id: string;
+  tenant_id?: string;
+  supplier_id: string;
+  invoice_number: string | null;
+  issue_date: string;
+  due_date: string;
+  total_amount: number;
+  paid_amount: number;
+  status: SupplierInvoiceStatus;
+  notes: string | null;
+  created_by: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type SupplierPaymentOrigin = "caja" | "banco";
+
+export interface SupplierPayment {
+  id: string;
+  tenant_id?: string;
+  supplier_id: string;
+  invoice_id: string;
+  cash_register_id: string | null;
+  expense_id: string | null;
+  amount: number;
+  payment_date: string;
+  payment_method: string;
+  origin: SupplierPaymentOrigin;
+  notes: string | null;
+  created_by: string | null;
+  created_at?: string;
 }
 
 export interface PaymentMethod {

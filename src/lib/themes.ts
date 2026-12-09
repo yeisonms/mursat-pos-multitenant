@@ -217,6 +217,7 @@ export function getRecommendedModulesForPlan(
       usa_conciliacion_transferencias: true,
       usa_clientes: true,
       usa_creditos: false,
+      usa_proveedores: false,
     };
   }
 
@@ -237,6 +238,7 @@ export function getRecommendedModulesForPlan(
       usa_conciliacion_transferencias: true,
       usa_clientes: true,
       usa_creditos: true,
+      usa_proveedores: true,
     };
   }
 
@@ -253,6 +255,7 @@ export function getRecommendedModulesForPlan(
     usa_conciliacion_transferencias: true,
     usa_clientes: true,
     usa_creditos: true,
+    usa_proveedores: true,
   };
 }
 

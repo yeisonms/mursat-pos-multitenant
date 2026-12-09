@@ -12,7 +12,7 @@ ALTER TABLE public.tenants
   ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'active'
     CHECK (subscription_status IN ('trial', 'active', 'past_due', 'suspended')),
   ADD COLUMN IF NOT EXISTS subscription_ends_at DATE,
-  ADD COLUMN IF NOT EXISTS monthly_price NUMERIC(15,2) NOT NULL DEFAULT 99900,
+  ADD COLUMN IF NOT EXISTS monthly_price NUMERIC(15,2) NOT NULL DEFAULT 89900,
   ADD COLUMN IF NOT EXISTS theme_preset TEXT NOT NULL DEFAULT 'mursat-indigo'
     CHECK (theme_preset IN (
       'mursat-indigo',
@@ -73,7 +73,7 @@ CREATE OR REPLACE FUNCTION public.onboard_new_tenant(
   p_phone TEXT DEFAULT '',
   p_address TEXT DEFAULT '',
   p_plan_code TEXT DEFAULT 'pro',
-  p_monthly_price NUMERIC DEFAULT 99900,
+  p_monthly_price NUMERIC DEFAULT 89900,
   p_subscription_status TEXT DEFAULT 'active',
   p_subscription_ends_at DATE DEFAULT NULL,
   p_theme_preset TEXT DEFAULT NULL,
@@ -184,7 +184,7 @@ BEGIN
     p_business_type,
     p_phone,
     COALESCE(NULLIF(btrim(p_plan_code), ''), 'pro'),
-    COALESCE(p_monthly_price, 99900),
+    COALESCE(p_monthly_price, 89900),
     COALESCE(NULLIF(btrim(p_subscription_status), ''), 'active'),
     v_ends,
     v_theme,

@@ -36,9 +36,9 @@ export const BRAND = {
 
 ### B. Editar precios o beneficios de los planes (1 sola fuente de verdad)
 Los precios y características de la landing se leen directamente desde `SAAS_PLANS` en [`src/lib/themes.ts`](src/lib/themes.ts#L125-L161):
-- **Plan Emprendedor:** `$59.900 COP / mes`
-- **Plan Profesional (Más Popular):** `$99.900 COP / mes`
-- **Plan Empresarial:** `$159.900 COP / mes`
+- **Plan Esencial (Retail y Caja Rápida):** `$59.900 COP / mes` (`$159.000/trim` · `$575.000/año`)
+- **Plan Pro (Más Popular — Restaurantes, Heladerías y Web):** `$89.900 COP / mes` (`$235.000/trim` · `$830.000/año`)
+- **Plan Empresarial (Control Total y Alto Flujo):** `$159.900 COP / mes` (`$422.000/trim` · `$1.535.000/año`)
 
 Si ajustas un precio o beneficio en `themes.ts`, se actualiza automáticamente **tanto en la Landing (`/home`) como en tu Consola Superadmin (`/superadmin`)**.
 

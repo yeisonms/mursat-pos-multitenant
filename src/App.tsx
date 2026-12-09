@@ -28,6 +28,7 @@ import TableTakeOrderPage from "@/pages/restaurant/TableTakeOrderPage";
 import SalesPage from "@/pages/restaurant/SalesPage";
 import CustomersPage from "@/pages/admin/CustomersPage";
 import CreditsPage from "@/pages/admin/CreditsPage";
+import SuppliersPage from "@/pages/admin/SuppliersPage";
 import DeliveryPage from "@/pages/restaurant/DeliveryPage";
 import OnlineStoreSettingsPage from "@/pages/admin/OnlineStoreSettingsPage";
 import TeamPage from "@/pages/admin/TeamPage";
@@ -247,6 +248,17 @@ const App = () => {
                           requiredModule="usa_creditos"
                         >
                           <CreditsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="suppliers"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE}
+                          requiredModule="usa_proveedores"
+                        >
+                          <SuppliersPage />
                         </ProtectedRoute>
                       }
                     />

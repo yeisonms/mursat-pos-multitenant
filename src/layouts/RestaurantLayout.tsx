@@ -61,6 +61,7 @@ const allMobileNavItems: MobileNavItem[] = [
   { title: "Domicilios", url: "/restaurant/delivery", icon: Truck, emoji: "🛵", requiredModule: "usa_domicilios" },
   { title: "Clientes", url: "/admin/customers", icon: Users, emoji: "👥", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_clientes" },
   { title: "Créditos", url: "/admin/credits", icon: BookOpenCheck, emoji: "📒", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_creditos" },
+  { title: "Proveedores", url: "/admin/suppliers", icon: Store, emoji: "🏭", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE, requiredModule: "usa_proveedores" },
   { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
   { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
 ];

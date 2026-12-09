@@ -79,6 +79,11 @@ const MODULE_DESCRIPTIONS: {
     description: "Habilita cobros a crédito en caja (pago único o mixto), control de saldos, abonos en arqueo y recordatorios por WhatsApp.",
   },
   {
+    key: "usa_proveedores",
+    title: "Proveedores y Cuentas por Pagar",
+    description: "Directorio inteligente de proveedores por producto/categoría, facturas pendientes, semáforo de vencimientos y control de pagos.",
+  },
+  {
     key: "usa_conciliacion_transferencias",
     title: "Conciliación de Transferencias (transferYA)",
     description: "Cruce automático 1 a 1 de pagos por Nequi/Daviplata/Banco usando el Merchant ID propio del negocio.",
