@@ -30,6 +30,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
+import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import type { Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { useFavoriteProducts } from "@/hooks/useOrders";
@@ -47,7 +48,7 @@ const GRID_COLS = 10;
 export default function TablesMapPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { user, role } = useAuth();
+  const { user, role, tenantId } = useAuth();
   const isMobile = useIsMobile();
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
@@ -240,9 +241,33 @@ export default function TablesMapPage() {
           tip_amount: data.tipAmount,
           closed_at: new Date().toISOString(),
           payment_method: data.paymentMethod,
+          ...(data.creditCustomer
+            ? {
+                customer_id: data.creditCustomer.id,
+                client_name: data.creditCustomer.name,
+              }
+            : {}),
         })
         .eq("id", targetOrderId);
       if (orderErr) throw orderErr;
+
+      if (data.creditCustomer && (data.creditAmount ?? 0) > 0) {
+        const creditRes = await recordOrderCreditCharge({
+          tenantId,
+          customer: data.creditCustomer,
+          orderId: targetOrderId,
+          orderNumber: checkoutOrderOverride?.order_number ?? checkoutOrderNumber ?? null,
+          cashRegisterId: openRegisterId,
+          creditAmount: data.creditAmount!,
+          notes: data.creditNotes,
+          createdBy: user?.id ?? null,
+        });
+        if (!creditRes.ok && creditRes.missingTable) {
+          toast.warning("Cuenta cerrada, pero falta ejecutar 06_customers_credits_multitenant.sql en Supabase.");
+        }
+        qc.invalidateQueries({ queryKey: ["credit-transactions"] });
+        qc.invalidateQueries({ queryKey: ["credit-balance"] });
+      }
 
       if (checkoutTable.id) {
         const { count: remainingCount } = await supabase
@@ -684,6 +709,10 @@ export default function TablesMapPage() {
           consumedTotal={checkoutConsumedTotal}
           closing={closing}
           tipRate={tipRate}
+          initialCustomerId={
+            checkoutOrderOverride?.customer_id ??
+            allActiveOrders.find((o) => o.id === checkoutOrderId)?.customer_id
+          }
           onConfirm={handleCheckout}
         />
       )}

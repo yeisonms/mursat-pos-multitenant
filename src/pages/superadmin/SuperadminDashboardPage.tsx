@@ -176,6 +176,16 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     hint: "Control de egresos, gastos fijos y estado de resultados",
   },
   {
+    key: "usa_clientes",
+    label: "Directorio y Gestión de Clientes",
+    hint: "Ficha de clientes con teléfono WhatsApp, dirección habitual e historial de compras",
+  },
+  {
+    key: "usa_creditos",
+    label: "Créditos y Cartera (Fiados y Abonos)",
+    hint: "Ventas a crédito en caja (único o mixto), abonos en arqueo y cobro por WhatsApp",
+  },
+  {
     key: "usa_conciliacion_transferencias",
     label: "Conciliación Automática (transferYA)",
     hint: "Cruza 1 a 1 pagos Nequi/Daviplata/Banco con el Merchant ID propio del negocio",
@@ -609,6 +619,14 @@ export default function SuperadminDashboardPage() {
         }
       } else if (updated) {
         setManagedTenant(updated as Tenant);
+        if (editModules.usa_creditos) {
+          await supabase
+            .from("payment_methods")
+            .upsert(
+              { tenant_id: managedTenant.id, name: "Crédito", is_active: true },
+              { onConflict: "tenant_id,name" }
+            );
+        }
         toast.success(`Configuración de "${editName}" actualizada`);
       }
 
@@ -1719,7 +1737,13 @@ export default function SuperadminDashboardPage() {
                         <Switch
                           checked={Boolean(editModules[m.key])}
                           onCheckedChange={(checked) =>
-                            setEditModules((prev) => ({ ...prev, [m.key]: checked }))
+                            setEditModules((prev) => ({
+                              ...prev,
+                              [m.key]: checked,
+                              ...(m.key === "usa_creditos" && checked
+                                ? { usa_clientes: true }
+                                : {}),
+                            }))
                           }
                         />
                       </div>

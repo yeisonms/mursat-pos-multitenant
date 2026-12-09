@@ -16,6 +16,8 @@ import {
   Store,
   Sparkles,
   KeyRound,
+  Users,
+  BookOpenCheck,
 } from "lucide-react";
 import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import { Button } from "@/components/ui/button";
@@ -55,6 +57,8 @@ const allMobileNavItems: MobileNavItem[] = [
   { title: "Mesas", url: "/restaurant/tables", icon: UtensilsCrossed, emoji: "🍽️", requiredModule: "usa_mesas" },
   { title: "Mostrador", url: "/restaurant/counter", icon: Monitor, emoji: "🛍️" },
   { title: "Domicilios", url: "/restaurant/delivery", icon: Truck, emoji: "🛵", requiredModule: "usa_domicilios" },
+  { title: "Clientes", url: "/admin/customers", icon: Users, emoji: "👥", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_clientes" },
+  { title: "Créditos", url: "/admin/credits", icon: BookOpenCheck, emoji: "📒", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_creditos" },
   { title: "Ventas", url: "/admin/sales", icon: DollarSign, emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
   { title: "Guía de Uso", url: "/admin/guia", icon: BookOpen, emoji: "📖" },
 ];

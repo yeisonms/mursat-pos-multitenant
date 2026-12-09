@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   UserCheck,
+  MessageCircle,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,8 @@ import { DeliveryControlPanel } from "@/components/restaurant/DeliveryControlPan
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
-import { getDeliveryPersonId } from "@/lib/deliveryUtils";
+import { getDeliveryPersonId, buildDriverOnWayWhatsAppUrl } from "@/lib/deliveryUtils";
+import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import type { Order } from "@/types/database";
 import { format, startOfDay, endOfDay } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -59,7 +61,7 @@ const statusFilters = [
 
 export default function DeliveryPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
-  const { user, role } = useAuth();
+  const { user, role, tenant, tenantId } = useAuth();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,11 +88,14 @@ export default function DeliveryPage() {
   const canManageDrivers = ["admin", "subadmin", "cajero"].includes(role || "");
 
   const { data: profiles = [] } = useQuery({
-    queryKey: ["delivery-profiles"],
+    queryKey: ["delivery-profiles", tenantId ?? "none"],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("profiles")
         .select("id, full_name, role")
+        .eq("tenant_id", tenantId)
         .order("full_name", { ascending: true });
       if (error) throw error;
       return (data ?? []) as { id: string; full_name: string | null; role: string | null }[];
@@ -114,11 +119,14 @@ export default function DeliveryPage() {
   const todayFromIso = startOfDay(new Date()).toISOString();
   const todayToIso = endOfDay(new Date()).toISOString();
   const { data: todayOrders = [] } = useQuery<Order[]>({
-    queryKey: ["delivered-orders-today", todayFromIso, todayToIso],
+    queryKey: ["delivered-orders-today", tenantId ?? "none", todayFromIso, todayToIso],
+    enabled: !!tenantId,
     queryFn: async () => {
+      if (!tenantId) return [];
       const { data, error } = await supabase
         .from("orders")
         .select("*")
+        .eq("tenant_id", tenantId)
         .eq("type", "domicilio")
         .neq("status", "cancelado")
         .gte("created_at", todayFromIso)
@@ -171,6 +179,7 @@ export default function DeliveryPage() {
   });
 
   const selectedOrder = activeDeliveries.find((o) => o.id === selectedOrderId) ?? null;
+  const { data: selectedOrderItems = [] } = useOrderItems(selectedOrder?.id ?? null);
 
   const { data: checkoutItems = [] } = useOrderItems(checkoutOrder?.id ?? null);
   const checkoutActiveItems = checkoutItems.filter((i) => i.status !== "cancelado");
@@ -270,6 +279,12 @@ export default function DeliveryPage() {
           payment_method: data.paymentMethod,
           delivery_person_id: effectiveDriverId,
           ...(effectiveDriverId ? { waiter_id: effectiveDriverId } : {}),
+          ...(data.creditCustomer
+            ? {
+                customer_id: data.creditCustomer.id,
+                client_name: data.creditCustomer.name,
+              }
+            : {}),
         })
         .eq("id", checkoutOrder.id);
 
@@ -288,12 +303,36 @@ export default function DeliveryPage() {
             closed_at: closedAtIso,
             payment_method: data.paymentMethod,
             ...(effectiveDriverId ? { waiter_id: effectiveDriverId } : {}),
+            ...(data.creditCustomer
+              ? {
+                  customer_id: data.creditCustomer.id,
+                  client_name: data.creditCustomer.name,
+                }
+              : {}),
           })
           .eq("id", checkoutOrder.id);
         orderErr = retry.error;
       }
 
       if (orderErr) throw orderErr;
+
+      if (data.creditCustomer && (data.creditAmount ?? 0) > 0) {
+        const creditRes = await recordOrderCreditCharge({
+          tenantId,
+          customer: data.creditCustomer,
+          orderId: checkoutOrder.id,
+          orderNumber: checkoutOrder.order_number,
+          cashRegisterId: openRegisterId,
+          creditAmount: data.creditAmount!,
+          notes: data.creditNotes,
+          createdBy: user?.id ?? null,
+        });
+        if (!creditRes.ok && creditRes.missingTable) {
+          toast.warning("Domicilio cerrado, pero falta ejecutar 06_customers_credits_multitenant.sql en Supabase.");
+        }
+        qc.invalidateQueries({ queryKey: ["credit-transactions"] });
+        qc.invalidateQueries({ queryKey: ["credit-balance"] });
+      }
 
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["delivered-orders-today"] });
@@ -319,6 +358,7 @@ export default function DeliveryPage() {
       consumedTotal={consumedTotal + (checkoutOrder?.delivery_fee ?? 0)}
       closing={closing}
       tipRate={tipRate}
+      initialCustomerId={checkoutOrder?.customer_id}
       onConfirm={handleCheckout}
     />
   );
@@ -390,6 +430,23 @@ export default function DeliveryPage() {
   // Bloque reutilizable de cabecera de dirección + asignación de domiciliario en el detalle
   const renderOrderDeliveryBanner = (order: Order) => {
     const currentDriverId = getDeliveryPersonId(order, profileRoleMap);
+    const activeOrderItems =
+      order.id === selectedOrder?.id
+        ? selectedOrderItems.filter((i) => i.status !== "cancelado")
+        : [];
+    const whatsappUrl = buildDriverOnWayWhatsAppUrl({
+      phone: order.delivery_phone,
+      orderNumber: order.order_number,
+      clientName: order.client_name,
+      deliveryAddress: order.delivery_address,
+      totalAmount: order.total_amount,
+      restaurantName: restaurantInfo?.restaurant_name || tenant?.name || undefined,
+      items: activeOrderItems.map((i) => ({
+        quantity: i.quantity,
+        product_name: i.product_name,
+      })),
+    });
+
     return (
       <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-200 space-y-2">
         {order.delivery_address && (
@@ -399,12 +456,28 @@ export default function DeliveryPage() {
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {order.delivery_phone && (
-              <div className="flex items-center gap-1 text-sm text-blue-700">
+              <a
+                href={`tel:${order.delivery_phone.replace(/\s+/g, "")}`}
+                className="flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
+                title="Llamar al cliente"
+              >
                 <Phone className="h-3.5 w-3.5" />
                 <span>{order.delivery_phone}</span>
-              </div>
+              </a>
+            )}
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#25D366] hover:bg-[#1da851] text-white shadow-sm transition-colors"
+                title="Abrir WhatsApp con mensaje de pedido en camino"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Avisar por WhatsApp
+              </a>
             )}
             {(order.delivery_fee ?? 0) > 0 && (
               <span className="text-xs font-semibold text-blue-600 bg-blue-100 px-2 py-0.5 rounded">
@@ -531,13 +604,21 @@ export default function DeliveryPage() {
               {filtered.map((o) => {
                 const dId = getDeliveryPersonId(o, profileRoleMap);
                 const dName = dId ? profileNameMap[dId] : null;
+                const rowWhatsappUrl = buildDriverOnWayWhatsAppUrl({
+                  phone: o.delivery_phone,
+                  orderNumber: o.order_number,
+                  clientName: o.client_name,
+                  deliveryAddress: o.delivery_address,
+                  totalAmount: o.total_amount,
+                  restaurantName: restaurantInfo?.restaurant_name || tenant?.name || undefined,
+                });
                 return (
-                  <button
+                  <div
                     key={o.id}
                     onClick={() => setSelectedOrderId(o.id)}
-                    className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-muted/50 active:bg-muted transition-colors"
+                    className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left hover:bg-muted/50 active:bg-muted transition-colors cursor-pointer"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-2">
                         <p className="font-bold text-sm">Pedido #{o.order_number}</p>
                         <span className="text-xs font-bold text-primary">
@@ -552,14 +633,34 @@ export default function DeliveryPage() {
                           📍 {o.delivery_address}
                         </p>
                       )}
+                      {o.delivery_phone && (
+                        <p className="text-[11px] text-blue-700 font-medium">
+                          📞 {o.delivery_phone}
+                        </p>
+                      )}
                       {dName && (
                         <p className="text-[11px] text-emerald-700 font-medium">
                           🛵 {dName}
                         </p>
                       )}
                     </div>
-                    <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
-                  </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {rowWhatsappUrl && (
+                        <a
+                          href={rowWhatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold bg-[#25D366] hover:bg-[#1da851] text-white shadow-sm"
+                          title="Enviar WhatsApp: pedido en camino"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                      )}
+                      <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                  </div>
                 );
               })}
             </div>

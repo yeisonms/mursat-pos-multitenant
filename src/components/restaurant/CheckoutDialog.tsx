@@ -1,9 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateCashChange, type PaymentSplitEntry } from "@/lib/printableSummary";
-import { Loader2, Printer, Banknote, Percent, Split } from "lucide-react";
+import { classifyPaymentMethod } from "@/lib/deliveryUtils";
+import { CustomerCombobox, type CustomerSelection } from "@/components/restaurant/CustomerCombobox";
+import { useCustomerCreditBalance } from "@/hooks/useCredits";
+import type { Customer } from "@/types/database";
+import { Loader2, Printer, Banknote, Percent, Split, BookOpenCheck, Phone, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -43,6 +47,9 @@ export interface CheckoutConfirmData {
   cashReceived?: number;
   changeAmount?: number;
   printReceipt?: boolean;
+  creditAmount?: number;
+  creditCustomer?: Customer | null;
+  creditNotes?: string;
 }
 
 export function computeCheckoutTotals(params: {
@@ -131,6 +138,8 @@ interface CheckoutDialogProps {
   defaultPrintReceipt?: boolean;
   /** Ocultar bloque de propina cuando no aplica (ej. retail sin mesas/servicio). */
   hideTipSection?: boolean;
+  /** Cliente ya vinculado al pedido (si existe) para precargarlo cuando se cobra a Crédito */
+  initialCustomerId?: string | null;
   onConfirm: (data: CheckoutConfirmData) => void;
 }
 
@@ -148,10 +157,13 @@ export function CheckoutDialog({
   showPrintOption = true,
   defaultPrintReceipt = false,
   hideTipSection = false,
+  initialCustomerId,
   onConfirm,
 }: CheckoutDialogProps) {
-  const { tenantId } = useAuth();
-  const { data: methods = [], isLoading: isLoadingMethods } = useQuery({
+  const { tenantId, hasModule } = useAuth();
+  const creditsEnabled = !hasModule || hasModule("usa_creditos");
+
+  const { data: rawMethods = [], isLoading: isLoadingMethods } = useQuery({
     queryKey: ["active-payment-methods", tenantId ?? "none"],
     queryFn: async () => {
       let query = supabase
@@ -169,6 +181,17 @@ export function CheckoutDialog({
     enabled: open,
   });
 
+  // Si el módulo usa_creditos está apagado, ocultar métodos categoría "credito";
+  // si está encendido y aún no existía fila "Crédito", exponerlo automáticamente.
+  const methods = useMemo(() => {
+    if (!creditsEnabled) {
+      return rawMethods.filter((m) => classifyPaymentMethod(m.name) !== "credito");
+    }
+    const hasCreditRow = rawMethods.some((m) => classifyPaymentMethod(m.name) === "credito");
+    if (hasCreditRow || rawMethods.length === 0) return rawMethods;
+    return [...rawMethods, { id: "builtin-credito", name: "Crédito" }];
+  }, [rawMethods, creditsEnabled]);
+
   const [paymentMethod, setPaymentMethod] = useState("");
   const [splitEnabled, setSplitEnabled] = useState(false);
   const [secondaryMethod, setSecondaryMethod] = useState("");
@@ -183,7 +206,29 @@ export function CheckoutDialog({
   const [tipEnabled, setTipEnabled] = useState(false);
   const [tipInitialized, setTipInitialized] = useState(false);
   const [printReceipt, setPrintReceipt] = useState(defaultPrintReceipt);
+  const [creditCustomerSel, setCreditCustomerSel] = useState<CustomerSelection>({
+    customer: null,
+    displayName: "",
+  });
+  const [creditNotes, setCreditNotes] = useState("");
   const isMobile = useIsMobile();
+
+  const { data: initialCustomer } = useQuery<Customer | null>({
+    queryKey: ["customer-by-id", tenantId ?? "none", initialCustomerId],
+    enabled: open && !!initialCustomerId && !!tenantId,
+    queryFn: async () => {
+      if (!initialCustomerId) return null;
+      let q = supabase.from("customers").select("*").eq("id", initialCustomerId);
+      if (tenantId) q = q.eq("tenant_id", tenantId);
+      const { data, error } = await q.maybeSingle();
+      if (error) return null;
+      return data as Customer | null;
+    },
+  });
+
+  const { data: existingDebtBalance = 0 } = useCustomerCreditBalance(
+    creditCustomerSel.customer?.id
+  );
 
   const suggestedTip = Math.round(consumedTotal * (tipRate / 100));
 
@@ -199,8 +244,19 @@ export function CheckoutDialog({
       setSplitEnabled(false);
       setPrimarySplitInput("");
       setPrintReceipt(defaultPrintReceipt);
+      setCreditCustomerSel({ customer: null, displayName: "" });
+      setCreditNotes("");
     }
   }, [open, defaultPrintReceipt]);
+
+  useEffect(() => {
+    if (open && initialCustomer && !creditCustomerSel.customer) {
+      setCreditCustomerSel({
+        customer: initialCustomer,
+        displayName: initialCustomer.name,
+      });
+    }
+  }, [open, initialCustomer, creditCustomerSel.customer]);
 
   useEffect(() => {
     if (open && methods.length > 0) {
@@ -261,7 +317,18 @@ export function CheckoutDialog({
     cashDueAmount,
     paidWith === "" ? null : parseFloat(paidWith)
   );
-  const canSubmit = splitResult.isValid && (!isCashInvolved || isSufficient);
+
+  const creditAmount = useMemo(() => {
+    return splitResult.splits
+      .filter((s) => classifyPaymentMethod(s.method) === "credito")
+      .reduce((acc, s) => acc + Math.max(0, Number(s.amount || 0)), 0);
+  }, [splitResult.splits]);
+
+  const requiresCreditCustomer = creditAmount > 0;
+  const hasValidCreditCustomer = !requiresCreditCustomer || Boolean(creditCustomerSel.customer);
+
+  const canSubmit =
+    splitResult.isValid && (!isCashInvolved || isSufficient) && hasValidCreditCustomer;
 
   const handleConfirmClick = () => {
     onConfirm({
@@ -275,6 +342,9 @@ export function CheckoutDialog({
       cashReceived: isCashInvolved ? effectivePaid : undefined,
       changeAmount: isCashInvolved ? Math.max(0, change) : undefined,
       printReceipt: showPrintOption ? printReceipt : false,
+      creditAmount,
+      creditCustomer: requiresCreditCustomer ? creditCustomerSel.customer : null,
+      creditNotes: creditNotes.trim(),
     });
   };
 
@@ -468,6 +538,77 @@ export function CheckoutDialog({
                 ${bill.toLocaleString("es-CO")}
               </button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Bloque de Cliente Obligatorio cuando se cobra a Crédito / Fiado */}
+      {requiresCreditCustomer && (
+        <div className="space-y-2.5 rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-bold uppercase tracking-wide text-amber-900 flex items-center gap-1.5">
+              <BookOpenCheck className="h-4 w-4 text-amber-700" />
+              Cuenta de Crédito (Cliente Obligatorio) *
+            </Label>
+            <span className="text-xs font-bold text-amber-900 tabular-nums">
+              Fiado: ${creditAmount.toLocaleString("es-CO")}
+            </span>
+          </div>
+
+          <CustomerCombobox
+            value={creditCustomerSel}
+            onChange={setCreditCustomerSel}
+            allowUnregistered={false}
+            placeholder="Buscar o crear cliente..."
+          />
+
+          {creditCustomerSel.customer ? (
+            <div className="rounded-lg bg-white/90 border border-amber-200 px-3 py-2 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground flex items-center gap-1">
+                  <Phone className="h-3 w-3" />
+                  Teléfono:
+                </span>
+                {creditCustomerSel.customer.phone ? (
+                  <span className="font-semibold text-foreground">
+                    {creditCustomerSel.customer.phone}
+                  </span>
+                ) : (
+                  <span className="text-amber-700 font-medium">
+                    Sin teléfono (usa el lápiz ✏️ para agregarlo)
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Saldo actual en cartera:</span>
+                <span className="font-semibold tabular-nums">
+                  ${Math.max(0, existingDebtBalance).toLocaleString("es-CO")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-amber-100 pt-1">
+                <span className="font-semibold text-amber-950">Nuevo saldo total:</span>
+                <span className="font-bold text-amber-900 tabular-nums">
+                  ${Math.max(0, existingDebtBalance + creditAmount).toLocaleString("es-CO")}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-amber-900 flex items-center gap-1.5 font-medium">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              Busca el cliente por nombre o teléfono (o créalo aquí) para poder cobrar a crédito.
+            </p>
+          )}
+
+          <div>
+            <Label className="text-[11px] text-amber-900 font-medium">
+              Nota del crédito (opcional)
+            </Label>
+            <Input
+              value={creditNotes}
+              onChange={(e) => setCreditNotes(e.target.value)}
+              placeholder="Ej: Paga el viernes, abona quincena..."
+              className="mt-1 h-9 bg-white text-xs"
+            />
           </div>
         </div>
       )}

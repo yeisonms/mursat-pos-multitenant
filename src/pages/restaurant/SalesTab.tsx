@@ -5,6 +5,7 @@ import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, en
 import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle } from "lucide-react";
 import { exportSalesToExcel } from "@/lib/salesExport";
 import { printSaleSummary } from "@/lib/printableSummary";
+import { voidOrderCreditCharges } from "@/lib/creditUtils";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -256,6 +257,8 @@ export default function SalesTab() {
         .eq("order_id", selectedOrder.id);
       if (delPayErr) throw delPayErr;
 
+      await voidOrderCreditCharges(selectedOrder.id, tenantId);
+
       const { error: ordErr } = await supabase
         .from("orders")
         .update({
@@ -275,6 +278,8 @@ export default function SalesTab() {
         qc.invalidateQueries({ queryKey: ["product_kardex_movements"] }),
         qc.invalidateQueries({ queryKey: ["cash-registers"] }),
         qc.invalidateQueries({ queryKey: ["cash-register-payments"] }),
+        qc.invalidateQueries({ queryKey: ["credit-transactions"] }),
+        qc.invalidateQueries({ queryKey: ["credit-balance"] }),
         qc.invalidateQueries({ queryKey: ["profitability-orders"] }),
         qc.invalidateQueries({ queryKey: ["profitability-movements"] }),
       ]);

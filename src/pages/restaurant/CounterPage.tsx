@@ -13,6 +13,7 @@ import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { printSaleReceiptSmart } from "@/lib/printService";
+import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import type { Order, OrderItem } from "@/types/database";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -117,6 +118,9 @@ export default function CounterPage() {
         discountAmount: data.discountAmount,
         discountLabel: data.discountLabel,
         paymentSplits: data.paymentSplits,
+        creditAmount: data.creditAmount,
+        creditCustomer: data.creditCustomer,
+        creditNotes: data.creditNotes,
       });
 
       const changeMsg =
@@ -217,15 +221,39 @@ export default function CounterPage() {
           general_notes: nextNotes,
           closed_at: closedAt,
           payment_method: data.paymentMethod,
+          ...(data.creditCustomer
+            ? {
+                customer_id: data.creditCustomer.id,
+                client_name: data.creditCustomer.name,
+              }
+            : {}),
         })
         .eq("id", orderSnapshot.id);
       if (orderErr) throw orderErr;
+
+      if (data.creditCustomer && (data.creditAmount ?? 0) > 0) {
+        const creditRes = await recordOrderCreditCharge({
+          tenantId: tenant?.id,
+          customer: data.creditCustomer,
+          orderId: orderSnapshot.id,
+          orderNumber: orderSnapshot.order_number,
+          cashRegisterId: openRegisterId,
+          creditAmount: data.creditAmount!,
+          notes: data.creditNotes,
+          createdBy: user?.id ?? null,
+        });
+        if (!creditRes.ok && creditRes.missingTable) {
+          toast.warning("Pedido cerrado, pero falta ejecutar 06_customers_credits_multitenant.sql en Supabase.");
+        }
+      }
 
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["supply_items"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
+      qc.invalidateQueries({ queryKey: ["credit-transactions"] });
+      qc.invalidateQueries({ queryKey: ["credit-balance"] });
       toast.success("Pedido cerrado y cobro registrado");
 
       if (data.printReceipt) {
@@ -403,6 +431,7 @@ export default function CounterPage() {
           consumedTotal={consumedTotal}
           closing={closing}
           tipRate={tipRate}
+          initialCustomerId={checkoutOrder?.customer_id}
           onConfirm={handleCheckout}
         />
       </div>
@@ -695,6 +724,7 @@ export default function CounterPage() {
         consumedTotal={consumedTotal}
         closing={closing}
         tipRate={tipRate}
+        initialCustomerId={checkoutOrder?.customer_id}
         onConfirm={handleCheckout}
       />
 

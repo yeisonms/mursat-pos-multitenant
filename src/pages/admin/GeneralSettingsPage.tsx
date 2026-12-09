@@ -68,6 +68,16 @@ const MODULE_DESCRIPTIONS: {
     description: "Control de egresos, plantillas de gastos fijos y cálculo de utilidad neta.",
   },
   {
+    key: "usa_clientes",
+    title: "Directorio y Gestión de Clientes",
+    description: "Administra clientes con teléfono WhatsApp, dirección habitual, filtros de calidad e historial de compras.",
+  },
+  {
+    key: "usa_creditos",
+    title: "Créditos y Cartera (Fiados y Abonos)",
+    description: "Habilita cobros a crédito en caja (pago único o mixto), control de saldos, abonos en arqueo y recordatorios por WhatsApp.",
+  },
+  {
     key: "usa_conciliacion_transferencias",
     title: "Conciliación de Transferencias (transferYA)",
     description: "Cruce automático 1 a 1 de pagos por Nequi/Daviplata/Banco usando el Merchant ID propio del negocio.",
@@ -147,6 +157,14 @@ export default function GeneralSettingsPage() {
         })
         .eq("id", tenant.id);
       if (error) throw error;
+      if (moduleDraft.usa_creditos) {
+        await supabase
+          .from("payment_methods")
+          .upsert(
+            { tenant_id: tenant.id, name: "Crédito", is_active: true },
+            { onConflict: "tenant_id,name" }
+          );
+      }
       await refreshProfile();
       toast.success("Módulos del negocio actualizados", {
         description: "La interfaz se ha adaptado automáticamente a tu modo de operación.",
@@ -228,6 +246,14 @@ export default function GeneralSettingsPage() {
         .update({ theme_preset: preset, updated_at: new Date().toISOString() })
         .eq("id", tenant.id);
       if (error) throw error;
+      if (moduleDraft.usa_creditos) {
+        await supabase
+          .from("payment_methods")
+          .upsert(
+            { tenant_id: tenant.id, name: "Crédito", is_active: true },
+            { onConflict: "tenant_id,name" }
+          );
+      }
       await refreshProfile();
       toast.success(`Paleta "${TENANT_THEME_PRESETS[preset].name}" aplicada`);
     } catch (err: any) {
@@ -330,7 +356,13 @@ export default function GeneralSettingsPage() {
                   <Switch
                     checked={Boolean(moduleDraft[item.key])}
                     onCheckedChange={(checked) =>
-                      setModuleDraft((prev) => ({ ...prev, [item.key]: checked }))
+                      setModuleDraft((prev) => ({
+                        ...prev,
+                        [item.key]: checked,
+                        ...(item.key === "usa_creditos" && checked
+                          ? { usa_clientes: true }
+                          : {}),
+                      }))
                     }
                   />
                 </div>

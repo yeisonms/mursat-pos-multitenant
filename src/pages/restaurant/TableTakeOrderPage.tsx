@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2, Receipt, Printer, ArrowRightLeft } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
+import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import TableControlReceipt from "@/components/restaurant/TableControlReceipt";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +24,7 @@ export default function TableTakeOrderPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
   const isMobile = useIsMobile();
-  const { role, user, hasModule } = useAuth();
+  const { role, user, tenantId, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const canCheckout = role === "admin" || role === "cajero";
 
@@ -322,9 +323,33 @@ export default function TableTakeOrderPage() {
           tip_amount: data.tipAmount,
           closed_at: new Date().toISOString(),
           payment_method: data.paymentMethod,
+          ...(data.creditCustomer
+            ? {
+                customer_id: data.creditCustomer.id,
+                client_name: data.creditCustomer.name,
+              }
+            : {}),
         })
         .eq("id", targetOrder.id);
       if (orderErr) throw orderErr;
+
+      if (data.creditCustomer && (data.creditAmount ?? 0) > 0) {
+        const creditRes = await recordOrderCreditCharge({
+          tenantId,
+          customer: data.creditCustomer,
+          orderId: targetOrder.id,
+          orderNumber: targetOrder.order_number ?? null,
+          cashRegisterId: openRegisterId,
+          creditAmount: data.creditAmount!,
+          notes: data.creditNotes,
+          createdBy: user?.id ?? null,
+        });
+        if (!creditRes.ok && creditRes.missingTable) {
+          toast.warning("Orden cobrada, pero falta ejecutar 06_customers_credits_multitenant.sql en Supabase.");
+        }
+        qc.invalidateQueries({ queryKey: ["credit-transactions"] });
+        qc.invalidateQueries({ queryKey: ["credit-balance"] });
+      }
 
       if (targetOrder.table_id) {
         const { count: remainingCount } = await supabase
@@ -451,6 +476,7 @@ export default function TableTakeOrderPage() {
               consumedTotal={checkoutOrderOverride.total_amount || 0}
               closing={closing}
               tipRate={tipRate}
+              initialCustomerId={checkoutOrderOverride.customer_id}
               onConfirm={handleCheckout}
             />
           ) : (
@@ -462,6 +488,7 @@ export default function TableTakeOrderPage() {
               consumedTotal={consumedTotal}
               closing={closing}
               tipRate={tipRate}
+              initialCustomerId={order?.customer_id}
               onConfirm={handleCheckout}
             />
           )}

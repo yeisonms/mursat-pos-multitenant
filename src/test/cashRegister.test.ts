@@ -81,4 +81,39 @@ describe("cash register breakdown (Efectivo vs Transferencias/Crédito)", () => 
     expect(b.cashSales).toBe(60000);
     expect(b.expectedCashInDrawer).toBe(150000);
   });
+
+  it("adds credit collections (order_id = null) to cash drawer and transfers without double-counting totalSales", () => {
+    const register = {
+      id: "reg-credits",
+      start_amount: 100000,
+      total_sold: 145000,
+      total_withdrawn: 0,
+    };
+
+    const payments = [
+      // Ventas normales del turno
+      { id: "p1", order_id: "ord-1", cash_register_id: "reg-credits", amount: 60000, method: "Efectivo" },
+      { id: "p2", order_id: "ord-2", cash_register_id: "reg-credits", amount: 40000, method: "Crédito" },
+      // Abonos de cartera (order_id = null)
+      { id: "p3", order_id: null, cash_register_id: "reg-credits", amount: 25000, method: "Efectivo" },
+      { id: "p4", order_id: null, cash_register_id: "reg-credits", amount: 20000, method: "Nequi" },
+    ];
+
+    const b = computeCashRegisterBreakdown(register, payments, []);
+
+    // Las ventas del turno solo suman los pedidos reales (60k + 40k = 100k), sin duplicar abonos de días pasados
+    expect(b.cashSales).toBe(60000);
+    expect(b.creditSales).toBe(40000);
+    expect(b.totalSales).toBe(100000);
+
+    // Recaudos de cartera separados
+    expect(b.creditPaymentCash).toBe(25000);
+    expect(b.creditPaymentTransfer).toBe(20000);
+    expect(b.totalCreditPayments).toBe(45000);
+
+    // Efectivo esperado en gaveta = 100k (base) + 60k (venta efectivo) + 25k (abono efectivo) = 185k
+    expect(b.expectedCashInDrawer).toBe(185000);
+    // Total transferencias recibidas = 0 (venta transf) + 20k (abono transf) = 20k
+    expect(b.totalTransfersReceived).toBe(20000);
+  });
 });

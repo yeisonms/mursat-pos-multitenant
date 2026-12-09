@@ -10,6 +10,8 @@ export interface TenantModules {
   usa_pedidos_web: boolean;
   usa_finanzas_gastos: boolean;
   usa_conciliacion_transferencias: boolean;
+  usa_clientes: boolean;
+  usa_creditos: boolean;
 }
 
 export type TenantModuleKey = keyof TenantModules;
@@ -24,6 +26,8 @@ export const DEFAULT_TENANT_MODULES: TenantModules = {
   usa_pedidos_web: true,
   usa_finanzas_gastos: true,
   usa_conciliacion_transferencias: false,
+  usa_clientes: true,
+  usa_creditos: false,
 };
 
 export interface Tenant {
@@ -201,7 +205,28 @@ export interface Customer {
   tenant_id?: string;
   name: string;
   phone: string | null;
+  address?: string | null;
   notes: string | null;
+  created_at?: string;
+}
+
+export type CreditTransactionType = "charge" | "payment";
+
+export interface CreditTransaction {
+  id: string;
+  tenant_id?: string;
+  customer_id: string;
+  order_id: string | null;
+  cash_register_id: string | null;
+  payment_id: string | null;
+  type: CreditTransactionType;
+  amount: number;
+  payment_method: string | null;
+  notes: string | null;
+  transaction_date: string;
+  created_by: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface PaymentMethod {

@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import {
   Users,
   Plus,
   Search,
   Phone,
+  MapPin,
   MessageCircle,
   Pencil,
   Trash2,
@@ -13,76 +15,103 @@ import {
   Calendar,
   StickyNote,
   DollarSign,
+  AlertTriangle,
+  CheckCircle2,
+  BookOpenCheck,
 } from "lucide-react";
 import {
   useCustomers,
   useCustomerOrders,
-  useCreateCustomer,
-  useUpdateCustomer,
   useDeleteCustomer,
 } from "@/hooks/useCustomers";
 import { useAuth } from "@/contexts/AuthContext";
+import { CustomerFormDialog } from "@/components/admin/CustomerFormDialog";
+import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import type { Customer } from "@/types/database";
 
+type FilterMode = "all" | "missing_phone" | "missing_address" | "complete";
+
 function buildWhatsappUrl(phone: string | null | undefined, businessName?: string): string | null {
-  if (!phone) return null;
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length < 7) return null;
-  const full = digits.length === 10 ? `57${digits}` : digits;
+  const clean = formatWhatsAppPhone(phone);
+  if (!clean) return null;
   const greeting = encodeURIComponent(
-    `Hola! Te escribimos de ${businessName || "nuestra tienda"} 😊`
+    `¡Hola! Te escribimos de ${businessName || "nuestra tienda"} 😊`
   );
-  return `https://wa.me/${full}?text=${greeting}`;
+  return `https://wa.me/${clean}?text=${greeting}`;
 }
 
 function getInitials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0] || "")
-    .join("")
-    .toUpperCase()
-    .slice(0, 2) || "?";
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .map((p) => p[0] || "")
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) || "?"
+  );
 }
 
 export default function CustomersPage() {
-  const { tenant } = useAuth();
+  const navigate = useNavigate();
+  const { tenant, hasModule } = useAuth();
   const { data: customers = [], isLoading } = useCustomers();
-  const createCustomer = useCreateCustomer();
-  const updateCustomer = useUpdateCustomer();
   const deleteCustomer = useDeleteCustomer();
 
   const [search, setSearch] = useState("");
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<Customer | null>(null);
-  const [form, setForm] = useState({ name: "", phone: "", notes: "" });
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(null);
+
+  const stats = useMemo(() => {
+    const total = customers.length;
+    const withPhone = customers.filter((c) => !!c.phone?.trim()).length;
+    const missingPhone = total - withPhone;
+    const withAddress = customers.filter((c) => !!c.address?.trim()).length;
+    const missingAddress = total - withAddress;
+    const complete = customers.filter((c) => !!c.phone?.trim() && !!c.address?.trim()).length;
+    return { total, withPhone, missingPhone, withAddress, missingAddress, complete };
+  }, [customers]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.toLowerCase().includes(q)) ||
-        (c.notes && c.notes.toLowerCase().includes(q))
-    );
-  }, [customers, search]);
+    return customers.filter((c) => {
+      const hasPhone = !!c.phone?.trim();
+      const hasAddress = !!c.address?.trim();
+
+      if (filterMode === "missing_phone" && hasPhone) return false;
+      if (filterMode === "missing_address" && hasAddress) return false;
+      if (filterMode === "complete" && (!hasPhone || !hasAddress)) return false;
+
+      if (q) {
+        const match =
+          c.name.toLowerCase().includes(q) ||
+          (c.phone || "").toLowerCase().includes(q) ||
+          (c.address || "").toLowerCase().includes(q) ||
+          (c.notes || "").toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [customers, filterMode, search]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === selectedId) ?? null,
@@ -107,66 +136,25 @@ export default function CustomersPage() {
     };
   }, [customerOrders]);
 
-  const withPhoneCount = useMemo(
-    () => customers.filter((c) => Boolean(c.phone?.trim())).length,
-    [customers]
-  );
-
   const openCreate = () => {
-    setEditing(null);
-    setForm({ name: "", phone: "", notes: "" });
-    setDialogOpen(true);
+    setEditingCustomer(null);
+    setFormOpen(true);
   };
 
   const openEdit = (c: Customer) => {
-    setEditing(c);
-    setForm({
-      name: c.name,
-      phone: c.phone || "",
-      notes: c.notes || "",
-    });
-    setDialogOpen(true);
+    setEditingCustomer(c);
+    setFormOpen(true);
   };
 
-  const handleSave = async () => {
-    if (!form.name.trim()) {
-      toast.error("El nombre del cliente es obligatorio.");
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!deletingCustomer) return;
     try {
-      if (editing) {
-        await updateCustomer.mutateAsync({
-          id: editing.id,
-          name: form.name,
-          phone: form.phone,
-          notes: form.notes,
-        });
-        toast.success("Cliente actualizado");
-      } else {
-        const created = await createCustomer.mutateAsync({
-          name: form.name,
-          phone: form.phone || null,
-          notes: form.notes || null,
-        });
-        setSelectedId(created.id);
-        toast.success("Cliente registrado");
-      }
-      setDialogOpen(false);
+      await deleteCustomer.mutateAsync(deletingCustomer.id);
+      if (selectedId === deletingCustomer.id) setSelectedId(null);
+      toast.success(`Cliente "${deletingCustomer.name}" eliminado`);
+      setDeletingCustomer(null);
     } catch (err: any) {
-      toast.error(err?.message || "No se pudo guardar el cliente");
-    }
-  };
-
-  const handleDelete = async (c: Customer) => {
-    if (!window.confirm(`¿Eliminar al cliente "${c.name}"? Sus ventas históricas se conservarán.`)) {
-      return;
-    }
-    try {
-      await deleteCustomer.mutateAsync(c.id);
-      if (selectedId === c.id) setSelectedId(null);
-      toast.success("Cliente eliminado");
-    } catch (err: any) {
-      toast.error(err?.message || "No se pudo eliminar el cliente");
+      toast.error(err?.message || "No se pudo eliminar el cliente (verifica si tiene créditos activos)");
     }
   };
 
@@ -174,44 +162,106 @@ export default function CustomersPage() {
 
   return (
     <div className="flex flex-col lg:flex-row h-full min-h-[680px] gap-5">
-      {/* Left: Directory list */}
+      {/* Left: Directory list + Data quality filters */}
       <div className="flex-1 flex flex-col bg-card rounded-2xl border border-border/60 shadow-premium overflow-hidden">
         <div className="p-5 border-b border-border/50 bg-background/40 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
                 <Users className="h-6 w-6 text-primary" />
-                Directorio de Clientes
+                Gestión de Clientes
               </h1>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Base de datos de compradores frecuentes, WhatsApp e historial de compras
+                Directorio con teléfono WhatsApp, dirección habitual, filtros de calidad e historial de compras
               </p>
             </div>
-            <Button onClick={openCreate} className="rounded-xl gap-2 h-10 shrink-0">
-              <Plus className="h-4 w-4" />
-              Nuevo Cliente
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {hasModule("usa_creditos") && (
+                <Button
+                  variant="outline"
+                  onClick={() => navigate("/admin/credits")}
+                  className="rounded-xl gap-1.5 h-10"
+                >
+                  <BookOpenCheck className="h-4 w-4 text-amber-600" />
+                  Ver Créditos
+                </Button>
+              )}
+              <Button onClick={openCreate} className="rounded-xl gap-2 h-10">
+                <Plus className="h-4 w-4" />
+                Nuevo Cliente
+              </Button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div className="rounded-xl border border-border/60 bg-background px-3.5 py-2.5">
+          {/* Clickable KPI Filters (Sinver + Mursat) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setFilterMode("all")}
+              className={cn(
+                "text-left rounded-xl border px-3.5 py-2.5 bg-background transition-all",
+                filterMode === "all"
+                  ? "ring-2 ring-primary border-primary"
+                  : "border-border/60 hover:border-primary/40"
+              )}
+            >
               <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                 Total Clientes
               </p>
-              <p className="text-xl font-bold text-foreground">{customers.length}</p>
-            </div>
-            <div className="rounded-xl border border-border/60 bg-background px-3.5 py-2.5">
-              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                Con WhatsApp / Tel
+              <p className="text-xl font-bold text-foreground">{stats.total}</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFilterMode((prev) => (prev === "missing_phone" ? "all" : "missing_phone"))
+              }
+              className={cn(
+                "text-left rounded-xl border px-3.5 py-2.5 bg-amber-50/70 border-amber-200 transition-all",
+                filterMode === "missing_phone" && "ring-2 ring-amber-500"
+              )}
+            >
+              <p className="text-[11px] text-amber-800 uppercase font-bold flex items-center gap-1">
+                <AlertTriangle className="h-3 w-3" />
+                Sin Teléfono
               </p>
-              <p className="text-xl font-bold text-emerald-700">{withPhoneCount}</p>
-            </div>
-            <div className="hidden sm:block rounded-xl border border-border/60 bg-background px-3.5 py-2.5">
+              <p className="text-xl font-bold text-amber-900">{stats.missingPhone}</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFilterMode((prev) => (prev === "missing_address" ? "all" : "missing_address"))
+              }
+              className={cn(
+                "text-left rounded-xl border px-3.5 py-2.5 bg-background transition-all",
+                filterMode === "missing_address"
+                  ? "ring-2 ring-primary border-primary"
+                  : "border-border/60 hover:border-primary/40"
+              )}
+            >
               <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                Resultados Filtro
+                Sin Dirección
               </p>
-              <p className="text-xl font-bold text-primary">{filtered.length}</p>
-            </div>
+              <p className="text-xl font-bold text-foreground">{stats.missingAddress}</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFilterMode((prev) => (prev === "complete" ? "all" : "complete"))
+              }
+              className={cn(
+                "text-left rounded-xl border px-3.5 py-2.5 bg-emerald-50/60 border-emerald-200 transition-all",
+                filterMode === "complete" && "ring-2 ring-emerald-500"
+              )}
+            >
+              <p className="text-[11px] text-emerald-800 uppercase font-bold flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3" />
+                Completos
+              </p>
+              <p className="text-xl font-bold text-emerald-800">{stats.complete}</p>
+            </button>
           </div>
 
           <div className="relative">
@@ -219,7 +269,7 @@ export default function CustomersPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nombre, teléfono o notas..."
+              placeholder="Buscar por nombre, teléfono, dirección o notas..."
               className="pl-9 h-10 rounded-xl bg-background"
             />
           </div>
@@ -236,16 +286,27 @@ export default function CustomersPage() {
               <p className="text-sm font-semibold text-foreground">
                 {customers.length === 0
                   ? "Aún no tienes clientes registrados"
-                  : "Sin coincidencias para tu búsqueda"}
+                  : "Sin coincidencias para este filtro"}
               </p>
               <p className="text-xs text-muted-foreground max-w-xs">
-                Registra tus clientes frecuentes para consultar su historial de compras y escribirles por WhatsApp en 1 clic.
+                Registra tus clientes frecuentes para reutilizarlos en ventas, domicilios, créditos y WhatsApp.
               </p>
-              {customers.length === 0 && (
+              {customers.length === 0 ? (
                 <Button onClick={openCreate} size="sm" className="mt-2 gap-1.5 rounded-xl">
                   <Plus className="h-4 w-4" />
                   Registrar primer cliente
                 </Button>
+              ) : (
+                filterMode !== "all" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFilterMode("all")}
+                    className="mt-2 rounded-xl"
+                  >
+                    Ver todos los clientes
+                  </Button>
+                )
               )}
             </div>
           ) : (
@@ -271,19 +332,34 @@ export default function CustomersPage() {
                       >
                         {getInitials(c.name)}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
                         <p className="text-sm font-semibold text-foreground truncate">{c.name}</p>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          {c.phone && (
-                            <span className="inline-flex items-center gap-1">
+                          {c.phone ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
                               <Phone className="h-3 w-3" />
                               {c.phone}
                             </span>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] py-0 px-1.5 bg-amber-50 text-amber-800 border-amber-200"
+                            >
+                              Falta teléfono
+                            </Badge>
                           )}
-                          {c.notes && (
-                            <span className="truncate max-w-[200px]">· {c.notes}</span>
+                          {c.address && (
+                            <span className="inline-flex items-center gap-1 truncate max-w-[220px]">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{c.address}</span>
+                            </span>
                           )}
                         </div>
+                        {c.notes && (
+                          <p className="text-[11px] text-muted-foreground truncate max-w-[300px]">
+                            📝 {c.notes}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -317,7 +393,7 @@ export default function CustomersPage() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDelete(c)}
+                        onClick={() => setDeletingCustomer(c)}
                         title="Eliminar cliente"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -331,39 +407,66 @@ export default function CustomersPage() {
         </ScrollArea>
       </div>
 
-      {/* Right: Customer Purchase History Panel */}
+      {/* Right: Customer Detail & Purchase History Panel */}
       <div className="w-full lg:w-[400px] shrink-0 bg-card rounded-2xl border border-border/60 shadow-premium flex flex-col overflow-hidden">
         {selectedCustomer ? (
           <>
             <div className="p-5 border-b border-border/50 bg-secondary/20 space-y-3">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1">
                   <h2 className="text-lg font-bold text-foreground truncate">
                     {selectedCustomer.name}
                   </h2>
                   {selectedCustomer.phone ? (
-                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                    <a
+                      href={`tel:${selectedCustomer.phone.replace(/\s+/g, "")}`}
+                      className="text-xs text-primary font-medium flex items-center gap-1 hover:underline"
+                    >
                       <Phone className="h-3.5 w-3.5" />
                       {selectedCustomer.phone}
-                    </p>
+                    </a>
                   ) : (
-                    <p className="text-xs text-muted-foreground mt-0.5">Sin teléfono registrado</p>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(selectedCustomer)}
+                      className="text-xs text-amber-700 font-medium hover:underline"
+                    >
+                      + Agregar teléfono / WhatsApp
+                    </button>
                   )}
                 </div>
 
-                {selectedWaUrl && (
+                <div className="flex items-center gap-1.5 shrink-0">
                   <Button
                     size="sm"
-                    asChild
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 rounded-xl shrink-0"
+                    variant="outline"
+                    onClick={() => openEdit(selectedCustomer)}
+                    className="rounded-xl h-8 px-2.5"
+                    title="Editar datos"
                   >
-                    <a href={selectedWaUrl} target="_blank" rel="noreferrer">
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      WhatsApp
-                    </a>
+                    <Pencil className="h-3.5 w-3.5" />
                   </Button>
-                )}
+                  {selectedWaUrl && (
+                    <Button
+                      size="sm"
+                      asChild
+                      className="bg-[#25D366] hover:bg-[#1da851] text-white gap-1.5 rounded-xl h-8 shrink-0"
+                    >
+                      <a href={selectedWaUrl} target="_blank" rel="noreferrer">
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </a>
+                    </Button>
+                  )}
+                </div>
               </div>
+
+              {selectedCustomer.address && (
+                <div className="rounded-xl bg-background/80 border border-border/50 px-3 py-2 text-xs text-foreground/85 flex items-start gap-2">
+                  <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />
+                  <span>{selectedCustomer.address}</span>
+                </div>
+              )}
 
               {selectedCustomer.notes && (
                 <div className="rounded-xl bg-background/80 border border-border/50 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
@@ -456,67 +559,45 @@ export default function CustomersPage() {
             <Users className="h-12 w-12 text-muted-foreground/25" />
             <p className="text-sm font-semibold text-foreground">Selecciona un cliente</p>
             <p className="text-xs text-muted-foreground max-w-xs">
-              Aquí verás su total acumulado, ticket promedio, botón directo de WhatsApp y su historial de facturas.
+              Aquí verás su dirección, teléfono, total acumulado, ticket promedio, WhatsApp y su historial de compras.
             </p>
           </div>
         )}
       </div>
 
       {/* Create / Edit Modal */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Editar Cliente" : "Nuevo Cliente"}</DialogTitle>
-            <DialogDescription>
-              Guarda los datos de contacto para agilizar futuras ventas y fidelización.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-name">Nombre completo *</Label>
-              <Input
-                id="cust-name"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Ej: Laura Martínez"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-phone">Teléfono / WhatsApp</Label>
-              <Input
-                id="cust-phone"
-                value={form.phone}
-                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                placeholder="Ej: 310 555 1234"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-notes">Notas / Preferencias / Dirección</Label>
-              <Textarea
-                id="cust-notes"
-                rows={3}
-                value={form.notes}
-                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                placeholder="Ej: Cliente frecuente de cosméticos, dirección de entrega..."
-              />
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={createCustomer.isPending || updateCustomer.isPending}
+      <CustomerFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        customer={editingCustomer}
+        onSuccess={(saved) => {
+          setSelectedId(saved.id);
+        }}
+      />
+
+      {/* Delete Confirmation */}
+      <AlertDialog
+        open={!!deletingCustomer}
+        onOpenChange={(open) => !open && setDeletingCustomer(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar cliente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Vas a eliminar a <strong>{deletingCustomer?.name}</strong>. Sus pedidos históricos se conservarán sin romper los reportes de ventas.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {(createCustomer.isPending || updateCustomer.isPending) && (
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              )}
-              {editing ? "Guardar Cambios" : "Crear Cliente"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

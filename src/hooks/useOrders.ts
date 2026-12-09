@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { Order, OrderItem } from "@/types/database";
+import type { Customer, Order, OrderItem } from "@/types/database";
 import { printComanda } from "@/lib/printService";
+import { recordOrderCreditCharge } from "@/lib/creditUtils";
 
 export function useOrders(
   statuses: string[],
@@ -159,6 +160,7 @@ export function useCreateOrder() {
  */
 export function useCreateExpressSale() {
   const qc = useQueryClient();
+  const { tenantId } = useAuth();
   return useMutation({
     mutationFn: async ({
       waiterId,
@@ -173,6 +175,9 @@ export function useCreateExpressSale() {
       discountAmount,
       discountLabel,
       paymentSplits,
+      creditAmount,
+      creditCustomer,
+      creditNotes,
     }: {
       waiterId: string | null;
       clientName?: string | null;
@@ -186,6 +191,9 @@ export function useCreateExpressSale() {
       discountAmount?: number;
       discountLabel?: string;
       paymentSplits?: { method: string; amount: number }[];
+      creditAmount?: number;
+      creditCustomer?: Customer | null;
+      creditNotes?: string;
     }) => {
       if (items.length === 0) {
         throw new Error("Agrega al menos un producto para cobrar.");
@@ -202,13 +210,19 @@ export function useCreateExpressSale() {
       const combinedNotes = [generalNotes?.trim(), discountNote].filter(Boolean).join(" · ") || null;
 
       // 1. Buscar arqueo de caja abierto del negocio
-      const { data: openRegisters } = await supabase
+      let regQuery = supabase
         .from("cash_registers")
         .select("id")
         .eq("status", "open")
         .order("opened_at", { ascending: false })
         .limit(1);
+      if (tenantId) regQuery = regQuery.eq("tenant_id", tenantId);
+      const { data: openRegisters } = await regQuery;
       const openRegisterId = openRegisters?.[0]?.id ?? null;
+
+      const resolvedCustomerId = creditCustomer?.id || customerId || null;
+      const resolvedClientName =
+        creditCustomer?.name || clientName?.trim() || "Cliente Mostrador";
 
       // 2. Crear orden inicialmente en 'pendiente' (asigna order_number consecutivo por tenant)
       const { data: createdOrder, error: createErr } = await supabase
@@ -216,8 +230,8 @@ export function useCreateExpressSale() {
         .insert({
           table_id: null,
           waiter_id: waiterId,
-          customer_id: customerId || null,
-          client_name: clientName?.trim() || "Cliente Mostrador",
+          customer_id: resolvedCustomerId,
+          client_name: resolvedClientName,
           general_notes: combinedNotes,
           status: "pendiente",
           type: "recoger",
@@ -288,7 +302,23 @@ export function useCreateExpressSale() {
         .single();
 
       if (closeErr) throw closeErr;
-      return (closedOrder || createdOrder) as Order;
+      const finalOrder = (closedOrder || createdOrder) as Order;
+
+      // 6. Si tiene porción a crédito, registrar el cargo en cartera del cliente
+      if (creditCustomer && (creditAmount ?? 0) > 0) {
+        await recordOrderCreditCharge({
+          tenantId,
+          customer: creditCustomer,
+          orderId: finalOrder.id,
+          orderNumber: finalOrder.order_number,
+          cashRegisterId: openRegisterId,
+          creditAmount: creditAmount!,
+          notes: creditNotes,
+          createdBy: waiterId,
+        });
+      }
+
+      return finalOrder;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["orders"] });
@@ -297,6 +327,8 @@ export function useCreateExpressSale() {
       qc.invalidateQueries({ queryKey: ["supply_items"] });
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
       qc.invalidateQueries({ queryKey: ["cash-registers"] });
+      qc.invalidateQueries({ queryKey: ["credit-transactions"] });
+      qc.invalidateQueries({ queryKey: ["credit-balance"] });
     },
   });
 }

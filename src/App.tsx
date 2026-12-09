@@ -27,6 +27,7 @@ import TablesMapPage from "@/pages/restaurant/TablesMapPage";
 import TableTakeOrderPage from "@/pages/restaurant/TableTakeOrderPage";
 import SalesPage from "@/pages/restaurant/SalesPage";
 import CustomersPage from "@/pages/admin/CustomersPage";
+import CreditsPage from "@/pages/admin/CreditsPage";
 import DeliveryPage from "@/pages/restaurant/DeliveryPage";
 import OnlineStoreSettingsPage from "@/pages/admin/OnlineStoreSettingsPage";
 import TeamPage from "@/pages/admin/TeamPage";
@@ -207,8 +208,22 @@ const App = () => {
                     <Route
                       path="customers"
                       element={
-                        <ProtectedRoute allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}>
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}
+                          requiredModule="usa_clientes"
+                        >
                           <CustomersPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="credits"
+                      element={
+                        <ProtectedRoute
+                          allowedRoles={ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN}
+                          requiredModule="usa_creditos"
+                        >
+                          <CreditsPage />
                         </ProtectedRoute>
                       }
                     />

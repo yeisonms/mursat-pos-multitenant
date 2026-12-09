@@ -110,7 +110,7 @@ export default function ArqueosTab() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("payments")
-        .select("id, cash_register_id, amount, method")
+        .select("id, order_id, cash_register_id, amount, method")
         .in("cash_register_id", registerIds);
       if (error) throw error;
       return (data ?? []) as RegisterPaymentInput[];
@@ -208,7 +208,7 @@ export default function ArqueosTab() {
         await Promise.all([
           supabase
             .from("payments")
-            .select("id, cash_register_id, amount, method")
+            .select("id, order_id, cash_register_id, amount, method")
             .eq("cash_register_id", id),
           supabase
             .from("expenses")
@@ -461,6 +461,14 @@ export default function ArqueosTab() {
                       +{formatMoney(selectedBreakdown.cashSales)}
                     </span>
                   </div>
+                  {selectedBreakdown.creditPaymentCash > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">(+) Abonos de crédito (efec.):</span>
+                      <span className="font-medium text-emerald-700 tabular-nums">
+                        +{formatMoney(selectedBreakdown.creditPaymentCash)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">(-) Egresos en efectivo de caja:</span>
                     <span className="font-medium text-rose-700 tabular-nums">
@@ -478,7 +486,7 @@ export default function ArqueosTab() {
                     <div className="pt-1 text-[11px] text-muted-foreground flex flex-wrap justify-between gap-1 border-t border-border/40">
                       <span>Aparte (no entra en efectivo físico):</span>
                       <span className="font-semibold text-violet-700">
-                        Transf. {formatMoney(selectedBreakdown.transferSales)}
+                        Transf. {formatMoney(selectedBreakdown.totalTransfersReceived)}
                         {selectedBreakdown.creditSales > 0
                           ? ` · Créd. ${formatMoney(selectedBreakdown.creditSales)}`
                           : ""}
@@ -894,6 +902,14 @@ export default function ArqueosTab() {
                       +{formatMoney(selectedBreakdown.cashSales)}
                     </span>
                   </div>
+                  {selectedBreakdown.creditPaymentCash > 0 && (
+                    <div className="flex justify-between text-xs">
+                      <span className="text-muted-foreground">(+) Abonos Crédito (Efec.)</span>
+                      <span className="font-medium text-emerald-700 tabular-nums">
+                        +{formatMoney(selectedBreakdown.creditPaymentCash)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-xs">
                     <span className="text-muted-foreground">(-) Egresos en Efectivo</span>
                     <span className="font-medium text-rose-700 tabular-nums">
@@ -924,7 +940,7 @@ export default function ArqueosTab() {
                   <div className="flex justify-between text-xs">
                     <span className="text-muted-foreground">Transferencias / Digital</span>
                     <span className="font-medium text-violet-700 tabular-nums">
-                      {formatMoney(selectedBreakdown.transferSales)}
+                      {formatMoney(selectedBreakdown.totalTransfersReceived)}
                     </span>
                   </div>
                   {selectedBreakdown.paymentsByMethod
@@ -939,6 +955,14 @@ export default function ArqueosTab() {
                         </span>
                       </div>
                     ))}
+                  {selectedBreakdown.creditPaymentTransfer > 0 && (
+                    <div className="flex justify-between text-[11px] pl-3 text-violet-700">
+                      <span>↳ Incluye abonos crédito</span>
+                      <span className="tabular-nums font-medium">
+                        {formatMoney(selectedBreakdown.creditPaymentTransfer)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-xs">
                     <span className="text-muted-foreground">Crédito / Fiado</span>
                     <span className="font-medium text-amber-700 tabular-nums">

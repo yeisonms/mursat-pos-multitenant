@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useHasPermission } from "@/hooks/useRolePermissions";
-import { Search, Plus, Check, Pencil, X, Minus, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw } from "lucide-react";
+import { Search, Plus, Check, Pencil, X, Minus, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw, MessageCircle, Phone } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,6 +20,8 @@ import { format } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { printComanda, printControlReceipt } from "@/lib/printService";
+import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
+import { useAuth } from "@/contexts/AuthContext";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -36,6 +38,7 @@ interface Props {
 export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, onSplitSuccess }: Props) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { tenant } = useAuth();
   const { info: restaurantInfo } = useRestaurantInfo();
   const [cancelItem, setCancelItem] = useState<OrderItemRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -241,6 +244,35 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground font-medium">Cliente</span>
             <span className="font-semibold text-foreground">{order.client_name || "—"}</span>
+          </div>
+        )}
+        {order.delivery_phone && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <a
+              href={`tel:${order.delivery_phone.replace(/\s+/g, "")}`}
+              className="text-muted-foreground font-medium inline-flex items-center gap-1 hover:text-primary"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              {order.delivery_phone}
+            </a>
+            {formatWhatsAppPhone(order.delivery_phone) && (
+              <a
+                href={`https://wa.me/${formatWhatsAppPhone(order.delivery_phone)}?text=${encodeURIComponent(
+                  `¡Hola ${order.client_name || "Cliente"}! 👋 Te escribimos de *${
+                    restaurantInfo?.restaurant_name || tenant?.name || "nuestra tienda"
+                  }* respecto a tu *Pedido #${order.order_number}* ($${Number(
+                    order.total_amount || 0
+                  ).toLocaleString("es-CO")}).`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#25D366] hover:bg-[#1da851] text-white shadow-sm"
+                title="Escribir al cliente por WhatsApp"
+              >
+                <MessageCircle className="h-3 w-3" />
+                WhatsApp
+              </a>
+            )}
           </div>
         )}
       </div>

@@ -17,6 +17,8 @@ import {
   Building2,
   Sparkles,
   KeyRound,
+  Users,
+  BookOpenCheck,
 } from "lucide-react";
 import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import { Button } from "@/components/ui/button";
@@ -61,10 +63,26 @@ const allMainSections: NavSection[] = [
     requiredModule: "usa_recetas_insumos",
   },
   {
+    title: "Clientes",
+    url: "/admin/customers",
+    icon: Users,
+    match: ["/admin/customers"],
+    allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
+    requiredModule: "usa_clientes",
+  },
+  {
+    title: "Créditos",
+    url: "/admin/credits",
+    icon: BookOpenCheck,
+    match: ["/admin/credits"],
+    allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
+    requiredModule: "usa_creditos",
+  },
+  {
     title: "Ventas",
     url: "/admin/sales",
     icon: DollarSign,
-    match: ["/admin/sales", "/admin/customers"],
+    match: ["/admin/sales"],
     allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN,
   },
   {
@@ -138,14 +156,9 @@ const subTabs: Record<string, SubTabItem[]> = {
     { title: "Insumos y Kardex", url: "/admin/insumos", requiredModule: "usa_recetas_insumos" },
     { title: "Recetas", url: "/admin/recetas", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE, requiredModule: "usa_recetas_insumos" },
   ],
-  "/admin/sales": [
-    { title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" },
-    { title: "Directorio de Clientes", url: "/admin/customers" },
-  ],
-  "/admin/customers": [
-    { title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" },
-    { title: "Directorio de Clientes", url: "/admin/customers" },
-  ],
+  "/admin/sales": [{ title: "Ventas, Arqueos y Rentabilidad", url: "/admin/sales" }],
+  "/admin/customers": [{ title: "Directorio y Gestión de Clientes", url: "/admin/customers" }],
+  "/admin/credits": [{ title: "Créditos y Cartera de Clientes", url: "/admin/credits" }],
   "/admin/gastos": [{ title: "Gastos Operativos", url: "/admin/gastos" }],
   "/admin/online-store": [{ title: "Tienda Online y QR", url: "/admin/online-store" }],
   "/admin/settings": settingsSubTabs,
@@ -210,6 +223,8 @@ export default function AdminLayout() {
       { title: "Domicilios", url: "/restaurant/delivery", emoji: "🛵", requiredModule: "usa_domicilios" },
       { title: "Productos", url: "/admin/products", emoji: "🏷️", allowedRoles: ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE },
       { title: "Insumos", url: "/admin/insumos", emoji: "📦", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_recetas_insumos" },
+      { title: "Clientes", url: "/admin/customers", emoji: "👥", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_clientes" },
+      { title: "Créditos", url: "/admin/credits", emoji: "📒", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN, requiredModule: "usa_creditos" },
       { title: "Ventas", url: "/admin/sales", emoji: "💰", allowedRoles: ROUTE_ROLE_GROUPS.OPERATIONS_ADMIN },
       { title: "Configuración", url: "/admin/settings", emoji: "⚙️", allowedRoles: ROUTE_ROLE_GROUPS.ADMIN_ONLY },
       { title: "Guía de Uso", url: "/admin/guia", emoji: "📖" },

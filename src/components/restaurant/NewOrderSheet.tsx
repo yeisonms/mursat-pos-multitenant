@@ -147,6 +147,9 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         discountAmount: data.discountAmount,
         discountLabel: data.discountLabel,
         paymentSplits: data.paymentSplits,
+        creditAmount: data.creditAmount,
+        creditCustomer: data.creditCustomer,
+        creditNotes: data.creditNotes,
       });
 
       const changeMsg =
@@ -269,6 +272,7 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         hideTipSection={isExpressMode}
         showPrintOption
         defaultPrintReceipt={isExpressMode}
+        initialCustomerId={customerSelection.customer?.id}
         onConfirm={handleConfirmExpressPayment}
       />
     </>

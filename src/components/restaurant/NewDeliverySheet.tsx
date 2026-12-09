@@ -10,18 +10,14 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCreateOrder } from "@/hooks/useOrders";
+import { useUpdateCustomer } from "@/hooks/useCustomers";
 import { useToast } from "@/hooks/use-toast";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
-import { CustomerCombobox } from "./CustomerCombobox";
+import { CustomerCombobox, type CustomerSelection } from "./CustomerCombobox";
 import { OrderStep2 } from "./OrderStep2";
-import type { OrderItem, Customer } from "@/types/database";
+import type { OrderItem } from "@/types/database";
 
 export interface CartItem extends Omit<OrderItem, "id" | "order_id"> { }
-
-interface CustomerSelection {
-  customer: Customer | null;
-  displayName: string;
-}
 
 interface Props {
   open: boolean;
@@ -29,9 +25,10 @@ interface Props {
 }
 
 export function NewDeliverySheet({ open, onOpenChange }: Props) {
-  const { user, role } = useAuth();
+  const { user, role, tenantId } = useAuth();
   const { toast } = useToast();
   const createOrder = useCreateOrder();
+  const updateCustomer = useUpdateCustomer();
   const { info } = useRestaurantInfo();
 
   const defaultFee = info?.default_delivery_fee ?? 0;
@@ -46,14 +43,16 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const { data: drivers = [] } = useQuery({
-    queryKey: ["active-drivers"],
+    queryKey: ["active-drivers", tenantId ?? "none"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("profiles")
         .select("id, full_name")
         .eq("role", "domiciliario")
         .eq("is_active", true)
         .order("full_name", { ascending: true });
+      if (tenantId) query = query.eq("tenant_id", tenantId);
+      const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as { id: string; full_name: string | null }[];
     },
@@ -79,11 +78,14 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
     setCart([]);
   };
 
-  // Pre-fill phone when customer is selected
+  // Pre-fill phone and habitual address when customer is selected (or updated inline)
   const handleCustomerChange = (sel: CustomerSelection) => {
     setCustomerSelection(sel);
     if (sel.customer?.phone) {
       setDeliveryPhone(sel.customer.phone);
+    }
+    if (sel.customer?.address) {
+      setDeliveryAddress(sel.customer.address);
     }
   };
 
@@ -110,6 +112,20 @@ export function NewDeliverySheet({ open, onOpenChange }: Props) {
   const handleCloseOrder = async () => {
     const selectedDriver = deliveryPersonId !== "auto" ? deliveryPersonId : null;
     try {
+      // Si el cliente seleccionado no tenía teléfono o dirección guardados, actualizar su ficha automáticamente
+      if (customerSelection.customer) {
+        const patch: { phone?: string; address?: string } = {};
+        if (!customerSelection.customer.phone?.trim() && deliveryPhone.trim()) {
+          patch.phone = deliveryPhone.trim();
+        }
+        if (!customerSelection.customer.address?.trim() && deliveryAddress.trim()) {
+          patch.address = deliveryAddress.trim();
+        }
+        if (Object.keys(patch).length > 0) {
+          updateCustomer.mutate({ id: customerSelection.customer.id, ...patch });
+        }
+      }
+
       await createOrder.mutateAsync({
         order: {
           table_id: null,
