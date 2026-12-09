@@ -110,9 +110,10 @@ CREATE POLICY "tenant_isolation_credit_transactions"
 GRANT ALL ON public.credit_transactions TO postgres, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.credit_transactions TO authenticated;
 
--- 7. Garantizar que todos los comercios tengan disponible el método "Crédito"
+-- 7. Garantizar que todos los comercios tengan registrado el método "Crédito"
+--    (solo activo si el negocio ya tiene encendido el módulo `usa_creditos`)
 INSERT INTO public.payment_methods (tenant_id, name, is_active)
-SELECT t.id, 'Crédito', true
+SELECT t.id, 'Crédito', COALESCE((t.active_modules ->> 'usa_creditos')::BOOLEAN, false)
 FROM public.tenants t
 ON CONFLICT (tenant_id, name) DO NOTHING;
 

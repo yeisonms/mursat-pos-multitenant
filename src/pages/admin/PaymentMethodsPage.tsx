@@ -9,13 +9,18 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, CreditCard } from "lucide-react";
+import { Loader2, Plus, CreditCard, BookOpenCheck, Lock } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { classifyPaymentMethod } from "@/lib/deliveryUtils";
 import { toast } from "sonner";
 import type { PaymentMethod } from "@/types/database";
 
 export default function PaymentMethodsPage() {
     const queryClient = useQueryClient();
-    const { tenantId } = useAuth();
+    const { tenantId, tenant, hasModule, isSuperadmin, refreshProfile } = useAuth();
+    const creditsModuleEnabled = hasModule("usa_creditos");
+    const [activatingCredits, setActivatingCredits] = useState(false);
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [newMethodName, setNewMethodName] = useState("");
 
@@ -89,6 +94,44 @@ export default function PaymentMethodsPage() {
         createMutation.mutate(newMethodName.trim());
     };
 
+    const handleEnableCreditsModule = async () => {
+        if (!tenant) return;
+        setActivatingCredits(true);
+        try {
+            const nextModules = {
+                ...(tenant.active_modules ?? {}),
+                usa_clientes: true,
+                usa_creditos: true,
+            };
+            const { error } = await supabase
+                .from("tenants")
+                .update({
+                    active_modules: nextModules,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq("id", tenant.id);
+            if (error) throw error;
+
+            await supabase
+                .from("payment_methods")
+                .upsert(
+                    { tenant_id: tenant.id, name: "Crédito", is_active: true },
+                    { onConflict: "tenant_id,name" }
+                );
+
+            queryClient.invalidateQueries({ queryKey: ["admin-payment-methods"] });
+            queryClient.invalidateQueries({ queryKey: ["active-payment-methods"] });
+            await refreshProfile();
+            toast.success("Módulo Créditos y Cartera activado para este negocio");
+        } catch (err: any) {
+            toast.error(err?.message || "No se pudo activar el módulo de Créditos");
+        } finally {
+            setActivatingCredits(false);
+        }
+    };
+
+    const hasCreditMethodRow = methods.some((m) => classifyPaymentMethod(m.name) === "credito");
+
     if (isLoading) {
         return (
             <div className="flex justify-center py-12">
@@ -122,7 +165,30 @@ export default function PaymentMethodsPage() {
                         Activa o desactiva qué medios de pago aparecen en la pantalla de cobro.
                     </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-4">
+                    {!creditsModuleEnabled && hasCreditMethodRow && (
+                        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+                            <BookOpenCheck className="h-4 w-4 text-amber-700" />
+                            <AlertDescription className="ml-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                <span>
+                                    El módulo <strong>Créditos y Cartera (Fiados)</strong> está desactivado en este negocio, por eso <strong>Crédito</strong> no aparece en Caja.
+                                    {!isSuperadmin && " Actívalo desde Superadmin → Gestionar → Módulos y Tema."}
+                                </span>
+                                {isSuperadmin && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleEnableCreditsModule}
+                                        disabled={activatingCredits}
+                                        className="shrink-0 h-8 text-xs"
+                                    >
+                                        {activatingCredits && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
+                                        Activar módulo Créditos ahora
+                                    </Button>
+                                )}
+                            </AlertDescription>
+                        </Alert>
+                    )}
                     {methods.length === 0 ? (
                         <div className="text-center py-12 text-muted-foreground border-2 border-dashed rounded-lg">
                             No hay métodos de pago registrados.
@@ -137,19 +203,32 @@ export default function PaymentMethodsPage() {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {methods.map((method) => (
-                                        <TableRow key={method.id}>
-                                            <TableCell className="font-medium">
-                                                {method.name}
-                                            </TableCell>
-                                            <TableCell className="text-center">
-                                                <Switch
-                                                    checked={method.is_active}
-                                                    onCheckedChange={() => handleToggle(method.id, method.is_active)}
-                                                />
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
+                                    {methods.map((method) => {
+                                        const isCreditRow = classifyPaymentMethod(method.name) === "credito";
+                                        const lockedByModule = isCreditRow && !creditsModuleEnabled;
+                                        return (
+                                            <TableRow key={method.id}>
+                                                <TableCell className="font-medium">
+                                                    <div className="flex items-center gap-2">
+                                                        <span>{method.name}</span>
+                                                        {lockedByModule && (
+                                                            <Badge variant="outline" className="text-[11px] border-amber-300 bg-amber-50 text-amber-800 gap-1">
+                                                                <Lock className="h-3 w-3" />
+                                                                Módulo apagado
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="text-center">
+                                                    <Switch
+                                                        checked={lockedByModule ? false : method.is_active}
+                                                        disabled={lockedByModule || toggleMutation.isPending}
+                                                        onCheckedChange={() => handleToggle(method.id, method.is_active)}
+                                                    />
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
                                 </TableBody>
                             </Table>
                         </div>

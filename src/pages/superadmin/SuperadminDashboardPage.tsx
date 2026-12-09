@@ -627,7 +627,15 @@ export default function SuperadminDashboardPage() {
               { tenant_id: managedTenant.id, name: "Crédito", is_active: true },
               { onConflict: "tenant_id,name" }
             );
+        } else {
+          await supabase
+            .from("payment_methods")
+            .update({ is_active: false })
+            .eq("tenant_id", managedTenant.id)
+            .ilike("name", "%cr%dito%");
         }
+        qc.invalidateQueries({ queryKey: ["admin-payment-methods"] });
+        qc.invalidateQueries({ queryKey: ["active-payment-methods"] });
         toast.success(`Configuración de "${editName}" actualizada`);
       }
 

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useProductImageUpload } from "@/hooks/useProductImage";
 import { useAuth } from "@/contexts/AuthContext";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
   TENANT_THEME_PRESETS,
@@ -89,6 +90,7 @@ export default function GeneralSettingsPage() {
   const { upload: uploadImage, remove: removeImage, uploading: uploadingLogo } =
     useProductImageUpload();
   const { tenant, isSuperadmin, modules, refreshProfile } = useAuth();
+  const qc = useQueryClient();
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   const [savingTheme, setSavingTheme] = useState(false);
@@ -164,7 +166,15 @@ export default function GeneralSettingsPage() {
             { tenant_id: tenant.id, name: "Crédito", is_active: true },
             { onConflict: "tenant_id,name" }
           );
+      } else {
+        await supabase
+          .from("payment_methods")
+          .update({ is_active: false })
+          .eq("tenant_id", tenant.id)
+          .ilike("name", "%cr%dito%");
       }
+      qc.invalidateQueries({ queryKey: ["admin-payment-methods"] });
+      qc.invalidateQueries({ queryKey: ["active-payment-methods"] });
       await refreshProfile();
       toast.success("Módulos del negocio actualizados", {
         description: "La interfaz se ha adaptado automáticamente a tu modo de operación.",
@@ -253,7 +263,15 @@ export default function GeneralSettingsPage() {
             { tenant_id: tenant.id, name: "Crédito", is_active: true },
             { onConflict: "tenant_id,name" }
           );
+      } else {
+        await supabase
+          .from("payment_methods")
+          .update({ is_active: false })
+          .eq("tenant_id", tenant.id)
+          .ilike("name", "%cr%dito%");
       }
+      qc.invalidateQueries({ queryKey: ["admin-payment-methods"] });
+      qc.invalidateQueries({ queryKey: ["active-payment-methods"] });
       await refreshProfile();
       toast.success(`Paleta "${TENANT_THEME_PRESETS[preset].name}" aplicada`);
     } catch (err: any) {
