@@ -14,6 +14,40 @@ function isMissingAddressColumnError(err: unknown): boolean {
   );
 }
 
+export function formatCustomerDeleteError(err: unknown): {
+  title: string;
+  description: string;
+  isCreditConstraint: boolean;
+} {
+  const e = err as { code?: string; message?: string; details?: string } | null;
+  const raw = `${e?.message || ""} ${e?.details || ""}`.toLowerCase();
+  const isFk = e?.code === "23503" || raw.includes("foreign key constraint");
+
+  if (isFk && raw.includes("credit_transactions")) {
+    return {
+      title: "Este cliente no se puede eliminar",
+      description:
+        "Tiene créditos o abonos registrados a su nombre. Por seguridad contable, primero revisa o elimina sus movimientos en el módulo de Créditos.",
+      isCreditConstraint: true,
+    };
+  }
+
+  if (isFk) {
+    return {
+      title: "Este cliente no se puede eliminar",
+      description:
+        "Tiene movimientos o pedidos vinculados en el sistema que impiden borrarlo.",
+      isCreditConstraint: false,
+    };
+  }
+
+  return {
+    title: "No se pudo eliminar el cliente",
+    description: e?.message || "Ocurrió un error inesperado al intentar eliminarlo.",
+    isCreditConstraint: false,
+  };
+}
+
 export function useCustomers() {
   const { tenantId } = useAuth();
   return useQuery<Customer[]>({
@@ -182,7 +216,18 @@ export function useDeleteCustomer() {
       let query = supabase.from("customers").delete().eq("id", id);
       if (tenantId) query = query.eq("tenant_id", tenantId);
       const { error } = await query;
-      if (error) throw error;
+      if (error) {
+        const formatted = formatCustomerDeleteError(error);
+        const friendly = new Error(formatted.description) as Error & {
+          code?: string;
+          isCreditConstraint?: boolean;
+          title?: string;
+        };
+        friendly.code = error.code;
+        friendly.title = formatted.title;
+        friendly.isCreditConstraint = formatted.isCreditConstraint;
+        throw friendly;
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customers"] });

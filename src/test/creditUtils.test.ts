@@ -8,6 +8,7 @@ import {
   formatWhatsAppPhone,
   buildDriverOnWayWhatsAppUrl,
 } from "@/lib/deliveryUtils";
+import { formatCustomerDeleteError } from "@/hooks/useCustomers";
 import type { CreditTransaction, Customer } from "@/types/database";
 
 describe("creditUtils & WhatsApp helpers (multi-tenant white-label)", () => {
@@ -142,5 +143,17 @@ describe("creditUtils & WhatsApp helpers (multi-tenant white-label)", () => {
     expect(decodedOnWay).toContain("Pedido #45");
     expect(decodedOnWay).toContain("Cra 15 #22-10");
     expect(decodedOnWay).toContain("2x Capuchino");
+  });
+
+  it("translates PostgreSQL foreign key violation on credit_transactions into a user-friendly Spanish message", () => {
+    const formatted = formatCustomerDeleteError({
+      code: "23503",
+      message:
+        'update or delete on table "customers" violates foreign key constraint "credit_transactions_customer_id_fkey" on table "credit_transactions"',
+    });
+    expect(formatted.isCreditConstraint).toBe(true);
+    expect(formatted.title).toContain("no se puede eliminar");
+    expect(formatted.description).toContain("créditos o abonos");
+    expect(formatted.description).not.toContain("foreign key constraint");
   });
 });

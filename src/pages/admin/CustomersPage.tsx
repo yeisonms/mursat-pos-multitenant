@@ -23,6 +23,7 @@ import {
   useCustomers,
   useCustomerOrders,
   useDeleteCustomer,
+  formatCustomerDeleteError,
 } from "@/hooks/useCustomers";
 import { useAuth } from "@/contexts/AuthContext";
 import { CustomerFormDialog } from "@/components/admin/CustomerFormDialog";
@@ -148,13 +149,28 @@ export default function CustomersPage() {
 
   const handleConfirmDelete = async () => {
     if (!deletingCustomer) return;
+    const targetName = deletingCustomer.name;
     try {
       await deleteCustomer.mutateAsync(deletingCustomer.id);
       if (selectedId === deletingCustomer.id) setSelectedId(null);
-      toast.success(`Cliente "${deletingCustomer.name}" eliminado`);
+      toast.success(`Cliente "${targetName}" eliminado`);
       setDeletingCustomer(null);
     } catch (err: any) {
-      toast.error(err?.message || "No se pudo eliminar el cliente (verifica si tiene créditos activos)");
+      setDeletingCustomer(null);
+      const formatted = formatCustomerDeleteError(err);
+      const isCreditBlock = Boolean(err?.isCreditConstraint || formatted.isCreditConstraint);
+      toast.error(err?.title || formatted.title, {
+        description: err?.message || formatted.description,
+        duration: 7000,
+        ...(isCreditBlock && hasModule("usa_creditos")
+          ? {
+              action: {
+                label: "Ir a Créditos",
+                onClick: () => navigate("/admin/credits"),
+              },
+            }
+          : {}),
+      });
     }
   };
 
