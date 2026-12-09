@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import ProductDetailModal from "@/components/store/ProductDetailModal";
 import CartPanel from "@/components/store/CartPanel";
 import { applyStoreBranding } from "@/lib/storeBranding";
+import { getAvailableStock, hasDirectStockControl } from "@/lib/stockValidation";
 import { BRAND_STORE_CREDIT } from "@/config/brand";
 
 function isOpenNow(hours: OpeningHours | null): boolean {
@@ -507,22 +508,38 @@ export default function StorePage() {
 }
 
 function ProductCard({ product, onClick }: { product: Product; onClick: () => void }) {
+  const isTrackedDirect = hasDirectStockControl(product);
+  const availStock = getAvailableStock(product);
+  const isSoldOut = isTrackedDirect && availStock <= 0;
+
   return (
     <button
-      onClick={onClick}
-      className="relative text-left bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-row w-full active:scale-[0.98] cursor-pointer group"
+      onClick={isSoldOut ? undefined : onClick}
+      disabled={isSoldOut}
+      className={`relative text-left bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm transition-all flex flex-row w-full group ${
+        isSoldOut
+          ? "opacity-60 cursor-not-allowed"
+          : "hover:shadow-md active:scale-[0.98] cursor-pointer"
+      }`}
     >
-      <div className="w-[120px] h-[120px] shrink-0 bg-gray-50 overflow-hidden">
+      <div className="w-[120px] h-[120px] shrink-0 bg-gray-50 overflow-hidden relative">
         {product.image_url ? (
           <img
             src={product.image_url}
             alt={product.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            className={`w-full h-full object-cover transition-transform duration-500 ${
+              isSoldOut ? "grayscale" : "group-hover:scale-105"
+            }`}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs text-center p-2">
             Sin imagen
           </div>
+        )}
+        {isSoldOut && (
+          <span className="absolute top-2 left-2 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow">
+            Agotado
+          </span>
         )}
       </div>
       <div className="p-3.5 flex-1 flex flex-col justify-between overflow-hidden">
@@ -536,29 +553,36 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
             </p>
           )}
         </div>
-        <div className="mt-2 flex items-end justify-between">
+        <div className="mt-2 flex items-end justify-between gap-2 pr-9">
           <p className="text-base font-extrabold text-gray-900">
             {formatPrice(product.price)}
           </p>
+          {isTrackedDirect && !isSoldOut && availStock <= 5 && (
+            <span className="text-[11px] font-semibold text-amber-700">
+              Quedan {availStock}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-sm">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M5 12h14"></path>
-          <path d="M12 5v14"></path>
-        </svg>
-      </div>
+      {!isSoldOut && (
+        <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-sm">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M5 12h14"></path>
+            <path d="M12 5v14"></path>
+          </svg>
+        </div>
+      )}
     </button>
   );
 }

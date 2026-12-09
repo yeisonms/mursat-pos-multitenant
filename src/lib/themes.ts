@@ -219,6 +219,7 @@ export function getRecommendedModulesForPlan(
       usa_creditos: false,
       usa_proveedores: false,
       auto_impresion_recibo: false,
+      bloquear_venta_sin_stock: true,
     };
   }
 
@@ -241,6 +242,7 @@ export function getRecommendedModulesForPlan(
       usa_creditos: true,
       usa_proveedores: true,
       auto_impresion_recibo: false,
+      bloquear_venta_sin_stock: true,
     };
   }
 
@@ -259,6 +261,7 @@ export function getRecommendedModulesForPlan(
     usa_creditos: true,
     usa_proveedores: true,
     auto_impresion_recibo: false,
+    bloquear_venta_sin_stock: true,
   };
 }
 

@@ -203,6 +203,11 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     label: "Imprimir Recibo Automáticamente al Cobrar",
     hint: "Enciéndelo solo si el negocio entrega tirilla en todas las ventas; apagado evita ventanas emergentes y permite imprimir bajo demanda",
   },
+  {
+    key: "bloquear_venta_sin_stock",
+    label: "Bloquear Venta sin Stock (Inventario Directo)",
+    hint: "Encendido impide vender más unidades de las disponibles; apagado permite vender con advertencia de stock negativo",
+  },
 ];
 
 interface TenantUserRow {

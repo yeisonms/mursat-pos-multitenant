@@ -9,6 +9,13 @@ import { Minus, Plus } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import {
+  evaluateStockAddition,
+  getAvailableStock,
+  getCartQuantityForProduct,
+  hasDirectStockControl,
+} from "@/lib/stockValidation";
 
 function formatPrice(n: number) {
   return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(n);
@@ -25,7 +32,13 @@ export default function ProductDetailModal({
   prefetchedModifierGroups,
   onClose,
 }: Props) {
-  const { addItem } = useCart();
+  const { items: cartItems, addItem } = useCart();
+  const isTrackedDirect = hasDirectStockControl(product);
+  const totalAvailable = getAvailableStock(product);
+  const alreadyInCart = getCartQuantityForProduct(cartItems, product.id);
+  const remainingAvailable = isTrackedDirect
+    ? Math.max(0, totalAvailable - alreadyInCart)
+    : Infinity;
   const { data: fetchedGroups = [] } = useProductModifierGroups(
     prefetchedModifierGroups ? null : product.id
   );
@@ -84,7 +97,17 @@ export default function ProductDetailModal({
     return sel.length >= g.min_selection;
   });
 
+  const stockCheck = evaluateStockAddition({
+    product,
+    requestedTotalForProduct: alreadyInCart + quantity,
+    blockOutOfStock: true,
+  });
+
   const handleAdd = () => {
+    if (!stockCheck.allowed) {
+      toast.error(stockCheck.message || "Este producto no tiene suficiente stock disponible.");
+      return;
+    }
     addItem({
       product_id: product.id,
       product_name: product.name,
@@ -120,14 +143,39 @@ export default function ProductDetailModal({
           </DialogHeader>
 
           {/* Quantity */}
-          <div className="flex items-center justify-center gap-4 border border-border rounded-lg py-2">
-            <Button variant="ghost" size="icon" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}>
-              <Minus className="w-4 h-4" />
-            </Button>
-            <span className="text-lg font-bold w-8 text-center">{quantity}</span>
-            <Button variant="ghost" size="icon" onClick={() => setQuantity(quantity + 1)}>
-              <Plus className="w-4 h-4" />
-            </Button>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-center gap-4 border border-border rounded-lg py-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                disabled={quantity <= 1}
+              >
+                <Minus className="w-4 h-4" />
+              </Button>
+              <span className="text-lg font-bold w-8 text-center">{quantity}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={isTrackedDirect && quantity >= remainingAvailable}
+                onClick={() => {
+                  if (isTrackedDirect && quantity + 1 > remainingAvailable) {
+                    toast.error(`Solo hay ${remainingAvailable} unidades disponibles.`);
+                    return;
+                  }
+                  setQuantity(quantity + 1);
+                }}
+              >
+                <Plus className="w-4 h-4" />
+              </Button>
+            </div>
+            {isTrackedDirect && (
+              <p className="text-xs text-center text-muted-foreground">
+                {remainingAvailable <= 0
+                  ? "No quedan más unidades disponibles de este producto."
+                  : `Disponibles: ${remainingAvailable} ${remainingAvailable === 1 ? "unidad" : "unidades"}`}
+              </p>
+            )}
           </div>
 
           {/* Modifier groups */}
@@ -192,8 +240,15 @@ export default function ProductDetailModal({
           </div>
 
           {/* Add button */}
-          <Button className="w-full" size="lg" disabled={!isValid} onClick={handleAdd}>
-            Agregar a mi pedido · {formatPrice(totalPrice)}
+          <Button
+            className="w-full"
+            size="lg"
+            disabled={!isValid || !stockCheck.allowed}
+            onClick={handleAdd}
+          >
+            {!stockCheck.allowed
+              ? "Agotado"
+              : `Agregar a mi pedido · ${formatPrice(totalPrice)}`}
           </Button>
         </div>
       </DialogContent>

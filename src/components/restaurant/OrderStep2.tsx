@@ -25,6 +25,13 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import {
+  evaluateStockAddition,
+  getAvailableStock,
+  getCartQuantityForProduct,
+  hasDirectStockControl,
+  validateCartStockBeforeCheckout,
+} from "@/lib/stockValidation";
 import type { CartItem } from "./NewOrderSheet";
 import type { Product, SelectedModifier, ModifierGroup, ModifierOption } from "@/types/database";
 
@@ -132,8 +139,13 @@ export function OrderStep2({
   const { tenantId, hasModule } = useAuth();
   const usesBarcode = hasModule("usa_codigo_barras");
   const usesKitchen = hasModule("usa_comandas_cocina");
+  const blockOutOfStock = hasModule("bloquear_venta_sin_stock");
 
   const { data: allProducts = [] } = useProducts();
+  const productsById = useMemo(
+    () => new Map(allProducts.map((p) => [p.id, p])),
+    [allProducts]
+  );
   const { data: favorites = [], isLoading: loadFav } = useFavoriteProducts();
   const { data: searchResults = [] } = useSearchProducts(search);
   const { data: modifierGroups = [], isLoading: loadingModifiers } = useProductModifierGroups(
@@ -174,7 +186,28 @@ export function OrderStep2({
     }
   }, [editingProduct?.id, editingCartIndex]);
 
-  const handleSelectProduct = (p: Product) => {
+  const resolveTrackedProduct = (p: Product | null | undefined): Product | null => {
+    if (!p) return null;
+    return productsById.get(p.id) ?? p;
+  };
+
+  const handleSelectProduct = (rawProduct: Product) => {
+    const p = resolveTrackedProduct(rawProduct) ?? rawProduct;
+    if (hasDirectStockControl(p)) {
+      const alreadyInCart = getCartQuantityForProduct(cart, p.id);
+      const check = evaluateStockAddition({
+        product: p,
+        requestedTotalForProduct: alreadyInCart + 1,
+        blockOutOfStock,
+      });
+      if (!check.allowed) {
+        toast.error(check.message || "Producto sin stock disponible");
+        return;
+      }
+      if (check.status === "warning" && check.message) {
+        toast.warning(check.message);
+      }
+    }
     setEditingProduct(p);
     setQty(1);
     setItemNotes("");
@@ -236,18 +269,35 @@ export function OrderStep2({
         return;
       }
 
+      const resolvedMatched = resolveTrackedProduct(matched) ?? matched;
+      const inCartQty = getCartQuantityForProduct(cart, resolvedMatched.id);
+      const scanStockCheck = evaluateStockAddition({
+        product: resolvedMatched,
+        requestedTotalForProduct: inCartQty + 1,
+        blockOutOfStock,
+      });
+      if (!scanStockCheck.allowed) {
+        toast.error(scanStockCheck.message || "Stock insuficiente");
+        setSearch("");
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (scanStockCheck.status === "warning" && scanStockCheck.message) {
+        toast.warning(scanStockCheck.message);
+      }
+
       onAddToCart({
-        product_id: matched.id,
-        product_name: matched.name,
+        product_id: resolvedMatched.id,
+        product_name: resolvedMatched.name,
         quantity: 1,
-        unit_price: matched.price,
+        unit_price: resolvedMatched.price,
         notes: null,
         modifiers: [],
       });
 
       playScannerBeep();
-      toast.success(`+1 ${matched.name}`, {
-        description: `$${matched.price.toLocaleString("es-CO")}`,
+      toast.success(`+1 ${resolvedMatched.name}`, {
+        description: `$${resolvedMatched.price.toLocaleString("es-CO")}`,
         duration: 1400,
       });
       setSearch("");
@@ -263,11 +313,16 @@ export function OrderStep2({
       (sum, m) => sum + Number(m.price_extra || 0),
       0
     );
-    setEditingProduct({
-      id: item.product_id,
-      name: item.product_name,
-      price: Math.max(0, item.unit_price - existingExtra),
-    } as Product);
+    const fullProd = productsById.get(item.product_id);
+    setEditingProduct(
+      fullProd
+        ? { ...fullProd, price: Math.max(0, item.unit_price - existingExtra) }
+        : ({
+            id: item.product_id,
+            name: item.product_name,
+            price: Math.max(0, item.unit_price - existingExtra),
+          } as Product)
+    );
     setQty(item.quantity);
     setItemNotes(item.notes || "");
     setShowNotes(!!item.notes);
@@ -350,6 +405,86 @@ export function OrderStep2({
     [selectedModifiers]
   );
 
+  const resolvedEditingProduct = useMemo(
+    () => resolveTrackedProduct(editingProduct),
+    [editingProduct, productsById]
+  );
+
+  const editingStockCheck = useMemo(() => {
+    if (!resolvedEditingProduct) return null;
+    const otherLinesQty = getCartQuantityForProduct(
+      cart,
+      resolvedEditingProduct.id,
+      editingCartIndex
+    );
+    return evaluateStockAddition({
+      product: resolvedEditingProduct,
+      requestedTotalForProduct: otherLinesQty + qty,
+      blockOutOfStock,
+    });
+  }, [resolvedEditingProduct, cart, editingCartIndex, qty, blockOutOfStock]);
+
+  const handleIncreaseEditingQty = () => {
+    if (resolvedEditingProduct && hasDirectStockControl(resolvedEditingProduct)) {
+      const otherLinesQty = getCartQuantityForProduct(
+        cart,
+        resolvedEditingProduct.id,
+        editingCartIndex
+      );
+      const nextCheck = evaluateStockAddition({
+        product: resolvedEditingProduct,
+        requestedTotalForProduct: otherLinesQty + qty + 1,
+        blockOutOfStock,
+      });
+      if (!nextCheck.allowed) {
+        toast.error(nextCheck.message || "Stock insuficiente");
+        return;
+      }
+    }
+    setQty(qty + 1);
+  };
+
+  const handleIncrementCartItem = (index: number) => {
+    const item = cart[index];
+    const prod = productsById.get(item.product_id);
+    if (prod && hasDirectStockControl(prod)) {
+      const currentTotal = getCartQuantityForProduct(cart, prod.id);
+      const check = evaluateStockAddition({
+        product: prod,
+        requestedTotalForProduct: currentTotal + 1,
+        blockOutOfStock,
+      });
+      if (!check.allowed) {
+        toast.error(check.message || "Stock insuficiente");
+        return;
+      }
+      if (check.status === "warning" && check.message) {
+        toast.warning(check.message);
+      }
+    }
+    onUpdateCartItem(index, { ...item, quantity: item.quantity + 1 });
+  };
+
+  const handleProceedOrder = () => {
+    const validation = validateCartStockBeforeCheckout({
+      cart,
+      productsById,
+      blockOutOfStock,
+    });
+    if (!validation.valid) {
+      const first = validation.blockedItems[0];
+      toast.error(first.check.message || "Hay productos en el carrito que superan el stock disponible.");
+      return;
+    }
+    if (validation.warningItems.length > 0) {
+      toast.warning(
+        validation.warningItems[0].check.message ||
+          "Algunos productos quedarán con inventario negativo."
+      );
+    }
+    onCloseOrder();
+  };
+
   const handleConfirm = () => {
     if (!editingProduct) return;
     if (loadingModifiers) {
@@ -364,6 +499,14 @@ export function OrderStep2({
         .join(", ");
       toast.error(`Debes seleccionar: ${missingNames}`);
       return;
+    }
+
+    if (editingStockCheck && !editingStockCheck.allowed) {
+      toast.error(editingStockCheck.message || "Stock insuficiente");
+      return;
+    }
+    if (editingStockCheck?.status === "warning" && editingStockCheck.message) {
+      toast.warning(editingStockCheck.message);
     }
 
     const cartItem: CartItem = {
@@ -588,7 +731,7 @@ export function OrderStep2({
           <div className="border-t border-border p-4 bg-card">
             <Button
               className="w-full h-12 text-base font-semibold"
-              onClick={onCloseOrder}
+              onClick={handleProceedOrder}
               disabled={cart.length === 0 || isSubmitting}
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
@@ -631,11 +774,26 @@ export function OrderStep2({
                 size="icon"
                 variant="outline"
                 className="h-10 w-10"
-                onClick={() => setQty(qty + 1)}
+                onClick={handleIncreaseEditingQty}
               >
                 <Plus className="h-4 w-4" />
               </Button>
             </div>
+
+            {editingStockCheck &&
+              (editingStockCheck.status === "blocked" ||
+                editingStockCheck.status === "warning") && (
+                <div
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium flex items-center gap-2 ${
+                    editingStockCheck.status === "blocked"
+                      ? "border-destructive/40 bg-destructive/10 text-destructive"
+                      : "border-amber-300 bg-amber-50 text-amber-900"
+                  }`}
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{editingStockCheck.message}</span>
+                </div>
+              )}
 
             {loadingModifiers ? (
               <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
@@ -918,7 +1076,7 @@ export function OrderStep2({
               size="icon"
               variant="outline"
               className="h-8 w-8 shrink-0 border-amber-300 bg-amber-50"
-              onClick={() => setQty(qty + 1)}
+              onClick={handleIncreaseEditingQty}
             >
               <Plus className="h-3 w-3" />
             </Button>
@@ -982,10 +1140,29 @@ export function OrderStep2({
               {modifierGroups.map((group) => renderModifierSelector(group, true))}
             </div>
           ) : null}
-          <div className="bg-amber-50 px-3 py-1.5 border-t border-amber-200 flex items-center justify-between gap-2">
+          <div className="bg-amber-50 px-3 py-1.5 border-t border-amber-200 flex items-center justify-between gap-2 flex-wrap">
             <p className="text-xs font-semibold text-amber-800">
               Total a confirmar: ${itemTotal.toLocaleString()}
+              {resolvedEditingProduct && hasDirectStockControl(resolvedEditingProduct) && (
+                <span className="ml-2 font-normal text-amber-900/80">
+                  (Stock disponible: {getAvailableStock(resolvedEditingProduct)} und)
+                </span>
+              )}
             </p>
+            {editingStockCheck &&
+              (editingStockCheck.status === "blocked" ||
+                editingStockCheck.status === "warning") && (
+                <span
+                  className={`text-[11px] font-semibold flex items-center gap-1 ${
+                    editingStockCheck.status === "blocked"
+                      ? "text-destructive"
+                      : "text-amber-800"
+                  }`}
+                >
+                  <AlertCircle className="h-3 w-3" />
+                  {editingStockCheck.message}
+                </span>
+              )}
             {hasMissingDesktop && (
               <span className="text-[11px] font-semibold text-destructive flex items-center gap-1">
                 <AlertCircle className="h-3 w-3" />
@@ -1043,32 +1220,42 @@ export function OrderStep2({
               </p>
             ) : (
               <div className="grid grid-cols-2 gap-2">
-                {gridSourceProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => handleSelectProduct(p)}
-                    className="flex flex-col items-start gap-0.5 rounded-lg border border-border bg-card p-3 text-left hover:border-primary hover:shadow-sm transition-all"
-                  >
-                    <div className="w-full flex items-center justify-between text-[11px] text-muted-foreground font-mono">
-                      <span className="truncate">{p.sku || p.barcode || `#${p.id.slice(0, 6)}`}</span>
-                      {p.inventory_mode === "direct" && p.track_inventory !== false && (
-                        <span
-                          className={
-                            Number(p.stock_quantity ?? 0) <= 0
-                              ? "text-destructive font-semibold"
-                              : "text-emerald-700"
-                          }
-                        >
-                          Stock: {Number(p.stock_quantity ?? 0)}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-sm font-medium leading-tight line-clamp-2">{p.name}</span>
-                    <span className="text-xs text-primary font-semibold">
-                      ${p.price.toLocaleString("es-CO")}
-                    </span>
-                  </button>
-                ))}
+                {gridSourceProducts.map((rawP) => {
+                  const p = resolveTrackedProduct(rawP) ?? rawP;
+                  const tracked = hasDirectStockControl(p);
+                  const avail = getAvailableStock(p);
+                  const isOut = tracked && avail <= 0;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => handleSelectProduct(p)}
+                      className={`flex flex-col items-start gap-0.5 rounded-lg border bg-card p-3 text-left transition-all ${
+                        isOut && blockOutOfStock
+                          ? "border-destructive/30 opacity-65 hover:border-destructive/60"
+                          : "border-border hover:border-primary hover:shadow-sm"
+                      }`}
+                    >
+                      <div className="w-full flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                        <span className="truncate">{p.sku || p.barcode || `#${p.id.slice(0, 6)}`}</span>
+                        {tracked && (
+                          <span
+                            className={
+                              isOut
+                                ? "text-destructive font-semibold"
+                                : "text-emerald-700"
+                            }
+                          >
+                            {isOut ? `Agotado (${avail})` : `Stock: ${avail}`}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-sm font-medium leading-tight line-clamp-2">{p.name}</span>
+                      <span className="text-xs text-primary font-semibold">
+                        ${p.price.toLocaleString("es-CO")}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </>
@@ -1126,9 +1313,7 @@ export function OrderStep2({
                       size="icon"
                       variant="outline"
                       className="h-6 w-6"
-                      onClick={() =>
-                        onUpdateCartItem(i, { ...item, quantity: item.quantity + 1 })
-                      }
+                      onClick={() => handleIncrementCartItem(i)}
                     >
                       <Plus className="h-3 w-3" />
                     </Button>
@@ -1174,7 +1359,7 @@ export function OrderStep2({
           <p className="text-lg font-bold text-primary">${total.toLocaleString("es-CO")}</p>
         </div>
         <Button
-          onClick={onCloseOrder}
+          onClick={handleProceedOrder}
           disabled={cart.length === 0 || isSubmitting}
           className="gap-2 font-semibold"
         >

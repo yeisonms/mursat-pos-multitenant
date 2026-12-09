@@ -93,6 +93,11 @@ const MODULE_DESCRIPTIONS: {
     title: "Impresión Automática de Recibo al Cobrar",
     description: "Actívalo si entregas factura/tirilla en todas las ventas. Si lo apagas, no abre ventanas al cobrar y solo imprimes cuando el cliente la pida o desde Ventas.",
   },
+  {
+    key: "bloquear_venta_sin_stock",
+    title: "Bloquear Venta sin Stock (Inventario Directo)",
+    description: "Encendido (recomendado): impide vender más unidades de las disponibles en stock. Apagado: permite vender en negativo mostrando alerta visual al cajero.",
+  },
 ];
 
 export default function GeneralSettingsPage() {
