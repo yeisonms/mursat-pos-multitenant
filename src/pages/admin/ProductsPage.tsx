@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
@@ -149,8 +150,21 @@ export default function ProductsPage() {
     initial_stock: 0,
     min_stock: 0,
   }));
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(
+    () => searchParams.get("filter") === "low-stock"
+  );
+
+  useEffect(() => {
+    if (searchParams.get("filter") === "low-stock") {
+      setLowStockOnly(true);
+      setActiveTab("catalog");
+      const next = new URLSearchParams(searchParams);
+      next.delete("filter");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [activeTab, setActiveTab] = useState<"catalog" | "kardex">("catalog");
   const [kardexProductId, setKardexProductId] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);

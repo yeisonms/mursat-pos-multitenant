@@ -21,6 +21,43 @@ export function isLowStockProduct(
   return stock <= min;
 }
 
+export function filterLowStockProducts(items: Product[]): Product[] {
+  return items
+    .filter((item) => isLowStockProduct(item))
+    .sort((a, b) => {
+      const aStock = Number(a.stock_quantity ?? 0);
+      const bStock = Number(b.stock_quantity ?? 0);
+      const aOut = aStock <= 0 ? 0 : 1;
+      const bOut = bStock <= 0 ? 0 : 1;
+      if (aOut !== bOut) return aOut - bOut;
+      const aGap = aStock - Number(a.min_stock ?? 0);
+      const bGap = bStock - Number(b.min_stock ?? 0);
+      if (aGap !== bGap) return aGap - bGap;
+      return a.name.localeCompare(b.name);
+    });
+}
+
+export function useLowStockProducts(enabled = true) {
+  const { tenantId } = useAuth();
+  return useQuery<Product[]>({
+    queryKey: ["products", "low-stock", tenantId ?? "none"],
+    enabled: enabled && !!tenantId,
+    refetchInterval: 15000,
+    queryFn: async () => {
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .eq("tenant_id", tenantId)
+        .eq("is_available", true)
+        .eq("inventory_mode", "direct")
+        .order("name", { ascending: true });
+      if (error) throw error;
+      return filterLowStockProducts((data ?? []) as Product[]);
+    },
+  });
+}
+
 /**
  * Busca coincidencia exacta por Código de Barras o SKU (insensible a mayúsculas/espacios).
  * Diseñado para captura instantánea con lector láser USB/Bluetooth en caja.

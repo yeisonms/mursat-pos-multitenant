@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Bell,
   CheckCheck,
@@ -16,6 +16,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
 import { useLowStockSupplies, SUPPLY_CATEGORY_SHORT } from "@/hooks/useInventory";
+import { useLowStockProducts } from "@/hooks/useProducts";
 import { getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -31,24 +32,81 @@ function formatQty(value: number): string {
     : num.toLocaleString("es-CO", { maximumFractionDigits: 3 });
 }
 
+interface UnifiedLowStockAlert {
+  id: string;
+  kind: "product" | "supply";
+  name: string;
+  subtitle: string;
+  currentStock: number;
+  minStock: number;
+  unit: string;
+  targetUrl: string;
+}
+
 export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
-  const { role } = useAuth();
+  const { role, hasModule } = useAuth();
   const navigate = useNavigate();
   const isAllowed = ["admin", "subadmin", "cajero"].includes(role || "");
+  const usesRecipes = hasModule("usa_recetas_insumos");
+  const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
   const { notifications, markAllAsRead, clearAll } = useDeliveryNotificationStore();
-  const { data: lowStockItems = [] } = useLowStockSupplies(isAllowed);
+  const { data: lowStockSupplies = [] } = useLowStockSupplies(isAllowed && usesRecipes);
+  const { data: lowStockProducts = [] } = useLowStockProducts(isAllowed && usesDirectStock);
 
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"stock" | "deliveries">("stock");
+
+  const lowStockAlerts = useMemo<UnifiedLowStockAlert[]>(() => {
+    const productAlerts: UnifiedLowStockAlert[] = lowStockProducts.map((p) => ({
+      id: `product-${p.id}`,
+      kind: "product",
+      name: p.name,
+      subtitle: p.sku ? `Producto · SKU ${p.sku}` : "Producto · Stock directo",
+      currentStock: Number(p.stock_quantity ?? 0),
+      minStock: Number(p.min_stock ?? 0),
+      unit: "und",
+      targetUrl: "/admin/products?filter=low-stock",
+    }));
+
+    const supplyAlerts: UnifiedLowStockAlert[] = lowStockSupplies.map((s) => ({
+      id: `supply-${s.id}`,
+      kind: "supply",
+      name: s.name,
+      subtitle: SUPPLY_CATEGORY_SHORT[s.category] || s.category,
+      currentStock: Number(s.current_stock ?? 0),
+      minStock: Number(s.min_stock ?? 0),
+      unit: s.unit,
+      targetUrl: "/admin/insumos?filter=low-stock",
+    }));
+
+    return [...productAlerts, ...supplyAlerts].sort((a, b) => {
+      const aOut = a.currentStock <= 0 ? 0 : 1;
+      const bOut = b.currentStock <= 0 ? 0 : 1;
+      if (aOut !== bOut) return aOut - bOut;
+      const aGap = a.currentStock - a.minStock;
+      const bGap = b.currentStock - b.minStock;
+      if (aGap !== bGap) return aGap - bGap;
+      return a.name.localeCompare(b.name);
+    });
+  }, [lowStockProducts, lowStockSupplies]);
 
   if (!isAllowed) {
     return null;
   }
 
   const unreadDeliveries = notifications.filter((n) => !n.read).length;
-  const lowStockCount = lowStockItems.length;
-  const hasOutOfStock = lowStockItems.some((item) => Number(item.current_stock) <= 0);
+  const lowStockCount = lowStockAlerts.length;
+  const hasOutOfStock = lowStockAlerts.some((item) => item.currentStock <= 0);
   const totalBadgeCount = lowStockCount + unreadDeliveries;
+
+  const stockDestinationUrl =
+    lowStockProducts.length > 0 || !usesRecipes
+      ? "/admin/products?filter=low-stock"
+      : "/admin/insumos?filter=low-stock";
+  const stockDestinationLabel =
+    stockDestinationUrl.startsWith("/admin/products")
+      ? "Ir a Productos y Stock Bajo"
+      : "Ir a Inventario y Reposición";
 
   const badgeColorClass = hasOutOfStock
     ? "bg-destructive text-destructive-foreground"
@@ -177,25 +235,29 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
         {activeTab === "stock" ? (
           <>
             <ScrollArea className="max-h-80">
-              {lowStockItems.length === 0 ? (
+              {lowStockAlerts.length === 0 ? (
                 <div className="py-8 px-4 text-center text-xs text-muted-foreground space-y-1">
                   <Package className="h-6 w-6 mx-auto text-emerald-600/60 mb-1" />
                   <p className="font-medium text-foreground">Inventario al día</p>
                   <p className="text-[11px]">
-                    Todos los insumos activos están por encima de su stock mínimo.
+                    {usesRecipes && usesDirectStock
+                      ? "Todos los productos e insumos activos están por encima de su stock mínimo."
+                      : !usesRecipes
+                      ? "Todos los productos activos están por encima de su stock mínimo."
+                      : "Todos los insumos activos están por encima de su stock mínimo."}
                   </p>
                 </div>
               ) : (
                 <div className="divide-y divide-border">
-                  {lowStockItems.map((item) => {
-                    const isOut = Number(item.current_stock) <= 0;
+                  {lowStockAlerts.map((item) => {
+                    const isOut = item.currentStock <= 0;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => {
                           setOpen(false);
-                          navigate("/admin/insumos?filter=low-stock");
+                          navigate(item.targetUrl);
                         }}
                         className="w-full text-left px-4 py-3 hover:bg-muted/50 transition-colors space-y-1"
                       >
@@ -215,15 +277,15 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
                           </Badge>
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span>{SUPPLY_CATEGORY_SHORT[item.category] || item.category}</span>
-                          <span>
+                          <span className="truncate">{item.subtitle}</span>
+                          <span className="shrink-0 ml-2">
                             Quedan{" "}
                             <strong
                               className={isOut ? "text-destructive" : "text-amber-700"}
                             >
-                              {formatQty(item.current_stock)} {item.unit}
+                              {formatQty(item.currentStock)} {item.unit}
                             </strong>{" "}
-                            (mín. {formatQty(item.min_stock)})
+                            (mín. {formatQty(item.minStock)})
                           </span>
                         </div>
                       </button>
@@ -240,11 +302,11 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
                 className="w-full h-8 text-xs font-semibold gap-1.5"
                 onClick={() => {
                   setOpen(false);
-                  navigate("/admin/insumos?filter=low-stock");
+                  navigate(stockDestinationUrl);
                 }}
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Ir a Inventario y Reposición
+                {stockDestinationLabel}
               </Button>
             </div>
           </>

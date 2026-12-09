@@ -6,8 +6,9 @@ import {
   validateCartStockBeforeCheckout,
   type StockTrackedProduct,
 } from "@/lib/stockValidation";
-import { DEFAULT_TENANT_MODULES } from "@/types/database";
+import { DEFAULT_TENANT_MODULES, type Product } from "@/types/database";
 import { getRecommendedModulesForPlan } from "@/lib/themes";
+import { filterLowStockProducts } from "@/hooks/useProducts";
 
 const BROCHAS_PRODUCT: StockTrackedProduct = {
   id: "prod-brochas",
@@ -126,5 +127,30 @@ describe("stockValidation — Control de stock en POS y Tienda Online", () => {
     });
     expect(flexibleSummary.valid).toBe(true);
     expect(flexibleSummary.warningItems).toHaveLength(1);
+  });
+
+  it("ordena alertas de productos retail en stock bajo poniendo agotados/negativos primero", () => {
+    const base: Omit<Product, "id" | "name" | "stock_quantity" | "min_stock" | "inventory_mode"> = {
+      category_id: null,
+      description: null,
+      price: 20000,
+      cost: 10000,
+      is_tax_included: true,
+      image_url: null,
+      is_available: true,
+      is_favorite: false,
+      is_visible_online: true,
+      track_inventory: true,
+    };
+    const items: Product[] = [
+      { ...base, id: "p-ok", name: "Sérum OK", inventory_mode: "direct", stock_quantity: 10, min_stock: 3 },
+      { ...base, id: "p-low", name: "Protector Solar", inventory_mode: "direct", stock_quantity: 2, min_stock: 5 },
+      { ...base, id: "p-zero", name: "Esponja", inventory_mode: "direct", stock_quantity: 0, min_stock: 4 },
+      { ...base, id: "p-neg", name: "Brochas", inventory_mode: "direct", stock_quantity: -6, min_stock: 2 },
+      { ...base, id: "p-rec", name: "Helado Receta", inventory_mode: "recipe", stock_quantity: 0, min_stock: 5 },
+    ];
+
+    const alerts = filterLowStockProducts(items);
+    expect(alerts.map((a) => a.id)).toEqual(["p-neg", "p-zero", "p-low"]);
   });
 });
