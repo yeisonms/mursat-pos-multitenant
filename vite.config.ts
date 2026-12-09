@@ -17,6 +17,7 @@ function brandHtmlPlugin(): Plugin {
     "%BRAND_TAGLINE%": BRAND.tagline,
     "%BRAND_DESCRIPTION%": BRAND.description,
     "%BRAND_COMPANY_NAME%": BRAND.companyName,
+    "%BRAND_WEBSITE%": BRAND.companyWebsite,
     "%BRAND_THEME_COLOR%": BRAND.themeColor,
     "%BRAND_FAVICON%": BRAND.assets.favicon,
     "%BRAND_APPLE_TOUCH_ICON%": BRAND.assets.appleTouchIcon,

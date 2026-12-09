@@ -65,11 +65,11 @@ describe("passwordRecovery helpers", () => {
   });
 
   it("builds white-label redirect URL preserving tenant slug when provided", () => {
-    expect(buildPasswordResetRedirectUrl("https://pos.mursat.com/", "Aura-Cosmeticos")).toBe(
-      "https://pos.mursat.com/reset-password?slug=aura-cosmeticos"
+    expect(buildPasswordResetRedirectUrl("https://muvendi.app/", "Aura-Cosmeticos")).toBe(
+      "https://muvendi.app/reset-password?slug=aura-cosmeticos"
     );
-    expect(buildPasswordResetRedirectUrl("https://pos.mursat.com", null)).toBe(
-      "https://pos.mursat.com/reset-password"
+    expect(buildPasswordResetRedirectUrl("https://muvendi.app", null)).toBe(
+      "https://muvendi.app/reset-password"
     );
   });
 

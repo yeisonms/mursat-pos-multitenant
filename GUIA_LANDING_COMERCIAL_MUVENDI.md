@@ -25,7 +25,7 @@ Abre [`src/config/brand.ts`](src/config/brand.ts) y rellena `supportWhatsapp` (y
 ```ts
 export const BRAND = {
   ...
-  supportEmail: "hola@muvendi.com",
+  supportEmail: "hola@muvendi.app",
   supportWhatsapp: "3001234567", // ← Tu número comercial de Colombia (se formatea automático a +57)
   ...
 } as const;

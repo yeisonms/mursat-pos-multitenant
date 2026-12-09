@@ -68,7 +68,7 @@ Luego haz `git commit` y `git push` para publicar en Vercel.
 
 ## Cómo funciona la Tienda Pública con Marca del Comercio (`/t/:slug`)
 
-1. Al abrir `https://pos.mursatsolutions.com/t/<slug>`, [`StorePage.tsx`](src/pages/store/StorePage.tsx) ejecuta [`applyStoreBranding()`](src/lib/storeBranding.ts).
+1. Al abrir `https://muvendi.app/t/<slug>`, [`StorePage.tsx`](src/pages/store/StorePage.tsx) ejecuta [`applyStoreBranding()`](src/lib/storeBranding.ts).
 2. Se reemplaza dinámicamente `<link rel="manifest">` por `/api/store-manifest?slug=<slug>`, además del `favicon`, `apple-touch-icon`, `apple-mobile-web-app-title` y `theme-color`.
 3. La función serverless [`api/store-manifest.ts`](api/store-manifest.ts) consulta el comercio activo en Supabase usando únicamente la llave pública `anon` (protegida por la política RLS `public_read_active_web_tenants`) y devuelve un `application/manifest+json` con `id`, `start_url` y `scope` exclusivos en `/t/<slug>`.
 4. Si el comercio tiene `logo_url` cargado, se usa su logo; si aún no ha subido logo, cae automáticamente a los íconos de tu plataforma para que la instalación nunca falle.

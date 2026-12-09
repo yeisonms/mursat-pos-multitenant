@@ -31,12 +31,13 @@ export const BRAND = {
   companyName: "Muvendi",
   /** Nombre corto para sellos y banners. */
   companyShortName: "Muvendi",
-  /** Sitio web oficial (opcional). */
-  companyWebsite: "",
+  /** Dominio y sitio web oficial. */
+  domain: "muvendi.app",
+  companyWebsite: "https://muvendi.app",
 
   /** Contacto de soporte (opcional, usado en mensajes y pantallas de bloqueo). */
-  supportEmail: "",
-  supportWhatsapp: "",
+  supportEmail: "mursatsolutions@gmail.com",
+  supportWhatsapp: "3144886484",
 
   /** Colores principales de Muvendi (PWA, barra del navegador, consola SaaS). */
   themeColor: "#0066FF",
