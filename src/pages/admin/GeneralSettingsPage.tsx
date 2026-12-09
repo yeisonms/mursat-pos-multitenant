@@ -88,6 +88,11 @@ const MODULE_DESCRIPTIONS: {
     title: "Conciliación de Transferencias (transferYA)",
     description: "Cruce automático 1 a 1 de pagos por Nequi/Daviplata/Banco usando el Merchant ID propio del negocio.",
   },
+  {
+    key: "auto_impresion_recibo",
+    title: "Impresión Automática de Recibo al Cobrar",
+    description: "Actívalo si entregas factura/tirilla en todas las ventas. Si lo apagas, no abre ventanas al cobrar y solo imprimes cuando el cliente la pida o desde Ventas.",
+  },
 ];
 
 export default function GeneralSettingsPage() {

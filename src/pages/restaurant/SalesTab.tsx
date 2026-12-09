@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
 import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle } from "lucide-react";
 import { exportSalesToExcel } from "@/lib/salesExport";
-import { printSaleSummary } from "@/lib/printableSummary";
+import { printSaleReceiptSmart } from "@/lib/printService";
 import { voidOrderCreditCharges } from "@/lib/creditUtils";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -327,7 +327,8 @@ export default function SalesTab() {
   const handlePrintSelectedOrder = () => {
     if (!selectedOrder) return;
     const staffId = selectedOrder.delivery_person_id || selectedOrder.waiter_id;
-    const ok = printSaleSummary({
+    void printSaleReceiptSmart({
+      tenantId: tenant?.id ?? selectedOrder.tenant_id ?? null,
       order: selectedOrder,
       items: orderItems,
       tableName: selectedOrder.table_id ? tableMap[selectedOrder.table_id] : undefined,
@@ -345,9 +346,6 @@ export default function SalesTab() {
         footerMessage: restaurantInfo?.footer_message,
       },
     });
-    if (!ok) {
-      toast.error("Permite ventanas emergentes en el navegador para imprimir el comprobante.");
-    }
   };
 
   /* ---- Filters UI (shared between mobile collapsible and desktop inline) ---- */

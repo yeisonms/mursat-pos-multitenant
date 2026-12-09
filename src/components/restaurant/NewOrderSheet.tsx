@@ -12,6 +12,7 @@ import { OrderStep1 } from "./OrderStep1";
 import { OrderStep2 } from "./OrderStep2";
 import { CustomerCombobox, type CustomerSelection } from "./CustomerCombobox";
 import { CheckoutDialog, type CheckoutConfirmData } from "./CheckoutDialog";
+import { toast as sonnerToast } from "sonner";
 import { printSaleReceiptSmart } from "@/lib/printService";
 import type { OrderItem } from "@/types/database";
 
@@ -23,11 +24,12 @@ interface Props {
 }
 
 export function NewOrderSheet({ open, onOpenChange }: Props) {
-  const { user, tenant, hasModule } = useAuth();
+  const { user, tenant, tenantId, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressMode = !usesKitchen;
   const customersEnabled = hasModule("usa_clientes");
   const creditsEnabled = hasModule("usa_creditos");
+  const autoPrintReceipt = hasModule("auto_impresion_recibo");
 
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = isExpressMode ? 0 : restaurantInfo?.default_tip_percentage ?? 0;
@@ -156,22 +158,14 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         creditNotes: data.creditNotes,
       });
 
-      const changeMsg =
-        data.changeAmount && data.changeAmount > 0
-          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
-          : "";
-      toast({
-        title: `Venta #${closed.order_number} cobrada y cerrada`,
-        description: `Total pagado: $${data.grandTotal.toLocaleString("es-CO")} (${data.paymentMethod})${changeMsg}`,
-      });
-
-      if (data.printReceipt) {
-        const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
-          ...item,
-          id: `express-${idx}`,
-          order_id: closed.id,
-        }));
+      const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
+        ...item,
+        id: `express-${idx}`,
+        order_id: closed.id,
+      }));
+      const triggerReceiptPrint = () => {
         void printSaleReceiptSmart({
+          tenantId,
           order: closed,
           items: orderItemsForReceipt,
           staffName: user?.email ?? "Caja",
@@ -192,6 +186,27 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
             footerMessage: restaurantInfo?.footer_message,
           },
         });
+      };
+
+      const changeMsg =
+        data.changeAmount && data.changeAmount > 0
+          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
+          : "";
+      sonnerToast.success(`Venta #${closed.order_number} cobrada y cerrada`, {
+        description: `Total pagado: $${data.grandTotal.toLocaleString("es-CO")} (${data.paymentMethod})${changeMsg}`,
+        ...(!data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : {}),
+      });
+
+      if (data.printReceipt) {
+        triggerReceiptPrint();
       }
 
       resetAll();
@@ -301,7 +316,7 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         tipRate={tipRate}
         hideTipSection={isExpressMode}
         showPrintOption
-        defaultPrintReceipt={isExpressMode}
+        defaultPrintReceipt={autoPrintReceipt}
         initialCustomerId={customerSelection.customer?.id}
         initialCustomerName={
           !customerSelection.customer ? customerSelection.displayName : undefined

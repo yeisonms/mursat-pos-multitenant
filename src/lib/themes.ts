@@ -218,6 +218,7 @@ export function getRecommendedModulesForPlan(
       usa_clientes: true,
       usa_creditos: false,
       usa_proveedores: false,
+      auto_impresion_recibo: false,
     };
   }
 
@@ -239,6 +240,7 @@ export function getRecommendedModulesForPlan(
       usa_clientes: true,
       usa_creditos: true,
       usa_proveedores: true,
+      auto_impresion_recibo: false,
     };
   }
 
@@ -256,6 +258,7 @@ export function getRecommendedModulesForPlan(
     usa_clientes: true,
     usa_creditos: true,
     usa_proveedores: true,
+    auto_impresion_recibo: false,
   };
 }
 

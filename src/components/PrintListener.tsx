@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { executePrintJob, type PrintComandaOptions } from "@/lib/printService";
+import { executePrintJob, type PrintJobPayload } from "@/lib/printService";
 import { toast } from "sonner";
 
 export const PRINT_MODE_KEY = "tueta_print_mode";
@@ -121,8 +121,8 @@ export default function PrintListener() {
           }
 
           try {
-            const printOptions = payload.new.payload as PrintComandaOptions;
-            await executePrintJob(printOptions);
+            const printOptions = payload.new.payload as PrintJobPayload;
+            await executePrintJob(printOptions, tenantId);
           } catch (error) {
             console.error("Error procesando trabajo de impresión:", error);
             toast.error("Fallo de Impresión", {
@@ -170,7 +170,7 @@ export default function PrintListener() {
           if (claimError || !claimData) continue;
 
           try {
-            await executePrintJob(job.payload as PrintComandaOptions);
+            await executePrintJob(job.payload as PrintJobPayload, tenantId);
           } catch (err) {
             console.error("Error procesando trabajo pendiente:", err);
           }

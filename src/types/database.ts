@@ -13,6 +13,7 @@ export interface TenantModules {
   usa_clientes: boolean;
   usa_creditos: boolean;
   usa_proveedores: boolean;
+  auto_impresion_recibo: boolean;
 }
 
 export type TenantModuleKey = keyof TenantModules;
@@ -30,6 +31,7 @@ export const DEFAULT_TENANT_MODULES: TenantModules = {
   usa_clientes: true,
   usa_creditos: false,
   usa_proveedores: false,
+  auto_impresion_recibo: false,
 };
 
 export interface Tenant {

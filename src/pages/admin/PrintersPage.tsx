@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePrinters, useUpdatePrinter, useCreatePrinter, useDeletePrinter } from "@/hooks/usePrinters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,16 +6,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Printer, Wifi, Loader2, CheckCircle2, XCircle, Save, Plus, Trash2, MonitorCheck } from "lucide-react";
+import { Printer, Wifi, Loader2, CheckCircle2, XCircle, Save, Plus, Trash2, MonitorCheck, Receipt } from "lucide-react";
 import { PRINT_MODE_KEY, getPrintModeKey } from "@/components/PrintListener";
+import {
+  getReceiptOutputMode,
+  setReceiptOutputMode,
+  type ReceiptOutputMode,
+} from "@/lib/printService";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 
 type TestStatus = "idle" | "testing" | "success" | "error";
 
 export default function PrintersPage() {
-  const { tenantId } = useAuth();
+  const { tenantId, tenant, modules, hasModule, refreshProfile } = useAuth();
   const storageKey = getPrintModeKey(tenantId);
   const { data: printers = [], isLoading } = usePrinters();
   const updatePrinter = useUpdatePrinter();
@@ -27,7 +33,70 @@ export default function PrintersPage() {
       localStorage.getItem(storageKey) === "enabled" ||
       (!tenantId && localStorage.getItem(PRINT_MODE_KEY) === "enabled")
   );
+  const [receiptOutputMode, setReceiptOutputModeState] = useState<ReceiptOutputMode>(
+    () => getReceiptOutputMode(tenantId)
+  );
+  const [autoPrintReceipt, setAutoPrintReceipt] = useState<boolean>(
+    () => hasModule("auto_impresion_recibo")
+  );
+  const [savingAutoPrint, setSavingAutoPrint] = useState(false);
   const [isClearingQueue, setIsClearingQueue] = useState(false);
+
+  useEffect(() => {
+    setAutoPrintReceipt(hasModule("auto_impresion_recibo"));
+  }, [modules.auto_impresion_recibo, hasModule]);
+
+  useEffect(() => {
+    setReceiptOutputModeState(getReceiptOutputMode(tenantId));
+  }, [tenantId]);
+
+  const handleAutoPrintToggle = async (checked: boolean) => {
+    if (!tenant) return;
+    setAutoPrintReceipt(checked);
+    setSavingAutoPrint(true);
+    try {
+      const nextModules = {
+        ...modules,
+        auto_impresion_recibo: checked,
+      };
+      const { error } = await supabase
+        .from("tenants")
+        .update({
+          active_modules: nextModules,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", tenant.id);
+      if (error) throw error;
+      await refreshProfile();
+      toast.success(
+        checked
+          ? "Impresión automática de recibos ACTIVADA"
+          : "Impresión automática de recibos DESACTIVADA",
+        {
+          description: checked
+            ? "Al cobrar, el switch de recibo vendrá encendido por defecto (puedes apagarlo en una venta puntual)."
+            : "Al cobrar no se abrirá ventana ni saldrá papel; solo imprime cuando el cliente lo solicite o desde Ventas.",
+        }
+      );
+    } catch (err: any) {
+      setAutoPrintReceipt(!checked);
+      toast.error(err?.message || "No se pudo guardar la configuración de impresión automática.");
+    } finally {
+      setSavingAutoPrint(false);
+    }
+  };
+
+  const handleReceiptOutputChange = (nextMode: ReceiptOutputMode) => {
+    setReceiptOutputMode(tenantId, nextMode);
+    setReceiptOutputModeState(nextMode);
+    const label =
+      nextMode === "thermal_queue"
+        ? "Solo impresora térmica (cola print_jobs / PrintListener)"
+        : nextMode === "browser"
+        ? "Solo navegador 80mm (USB / PDF)"
+        : "Automática (Térmica IP si existe, si no navegador 80mm)";
+    toast.success("Salida de recibos actualizada", { description: label });
+  };
 
   const handlePrintModeToggle = (checked: boolean) => {
     const value = checked ? "enabled" : "disabled";
@@ -253,7 +322,7 @@ export default function PrintersPage() {
                 onCheckedChange={handlePrintModeToggle}
               />
               <Label htmlFor="print-mode" className={`font-semibold ${printMode ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
-                {printMode ? "ACTIVO — Escuchando comandas" : "INACTIVO — No imprimirá comandas"}
+                {printMode ? "ACTIVO — Escuchando comandas y recibos" : "INACTIVO — No imprimirá trabajos en este equipo"}
               </Label>
             </div>
             <Button
@@ -266,6 +335,67 @@ export default function PrintersPage() {
               {isClearingQueue ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
               Limpiar cola de pendientes
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Receipt Auto-Print & Output Mode Card */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Receipt className="h-5 w-5 text-primary" />
+            Recibos de Venta y Facturas POS (80mm)
+          </CardTitle>
+          <CardDescription>
+            Controla si deseas entregar factura automáticamente en cada venta o imprimir solo cuando el cliente la pida (igual que en heladerías y tiendas rápidas).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between gap-4 rounded-xl border p-3.5 bg-muted/20">
+            <div className="space-y-0.5">
+              <Label htmlFor="auto-print-receipt" className="text-sm font-semibold cursor-pointer">
+                Imprimir recibo automáticamente al cobrar
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {autoPrintReceipt
+                  ? "Encendido: en cada cobro el recibo saldrá marcado para imprimir automáticamente (puedes apagarlo en una venta puntual)."
+                  : "Apagado: al cobrar NO abre ventana ni gasta papel. Puedes activar el switch en una venta puntual o reimprimir desde Ventas."}
+              </p>
+            </div>
+            <Switch
+              id="auto-print-receipt"
+              checked={autoPrintReceipt}
+              disabled={savingAutoPrint}
+              onCheckedChange={handleAutoPrintToggle}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="receipt-output-mode" className="text-xs font-medium text-muted-foreground">
+              Salida de recibos en este equipo
+            </Label>
+            <Select
+              value={receiptOutputMode}
+              onValueChange={(v) => handleReceiptOutputChange(v as ReceiptOutputMode)}
+            >
+              <SelectTrigger id="receipt-output-mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">
+                  Automática — Térmica de red / cola si existe, si no ventana 80mm (Recomendado)
+                </SelectItem>
+                <SelectItem value="thermal_queue">
+                  Solo Impresora Térmica (Cola print_jobs / PrintListener — nunca abre ventana emergente)
+                </SelectItem>
+                <SelectItem value="browser">
+                  Solo Navegador 80mm (Impresora USB / guardar PDF)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[11px] text-muted-foreground">
+              Si tu tienda usa impresora térmica de red (IP) con <strong>start.bat</strong> / <strong>RawBT</strong>, elige Automática o Solo Térmica para imprimir directo sin diálogos del navegador.
+            </p>
           </div>
         </CardContent>
       </Card>

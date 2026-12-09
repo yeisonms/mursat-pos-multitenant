@@ -198,6 +198,11 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     label: "Conciliación Automática (transferYA)",
     hint: "Cruza 1 a 1 pagos Nequi/Daviplata/Banco con el Merchant ID propio del negocio",
   },
+  {
+    key: "auto_impresion_recibo",
+    label: "Imprimir Recibo Automáticamente al Cobrar",
+    hint: "Enciéndelo solo si el negocio entrega tirilla en todas las ventas; apagado evita ventanas emergentes y permite imprimir bajo demanda",
+  },
 ];
 
 interface TenantUserRow {

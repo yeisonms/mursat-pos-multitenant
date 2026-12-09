@@ -26,6 +26,7 @@ interface PrinterTarget {
 }
 
 export interface PrintComandaOptions {
+  kind?: "comanda";
   items: PrintItem[];
   orderLabel: string;
   clientName?: string;
@@ -35,6 +36,53 @@ export interface PrintComandaOptions {
   deliveryPhone?: string | null;
   generalNotes?: string | null;
   totalAmount?: number;
+}
+
+export interface ReceiptPrintJobPayload {
+  kind: "receipt";
+  receipt: PrintReceiptOptions;
+}
+
+export type PrintJobPayload = PrintComandaOptions | ReceiptPrintJobPayload;
+
+export type ReceiptOutputMode = "auto" | "thermal_queue" | "browser";
+
+export function isReceiptPrintJob(payload: unknown): payload is ReceiptPrintJobPayload {
+  return (
+    Boolean(payload) &&
+    typeof payload === "object" &&
+    (payload as { kind?: string }).kind === "receipt" &&
+    Boolean((payload as { receipt?: unknown }).receipt)
+  );
+}
+
+export function getReceiptOutputModeKey(tenantId?: string | null): string {
+  return tenantId ? `muvendi_receipt_output_${tenantId}` : "muvendi_receipt_output_default";
+}
+
+export function getReceiptOutputMode(tenantId?: string | null): ReceiptOutputMode {
+  if (typeof window === "undefined") return "auto";
+  const raw = window.localStorage.getItem(getReceiptOutputModeKey(tenantId));
+  if (raw === "thermal_queue" || raw === "browser" || raw === "auto") return raw;
+  return "auto";
+}
+
+export function setReceiptOutputMode(
+  tenantId: string | null | undefined,
+  mode: ReceiptOutputMode
+): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(getReceiptOutputModeKey(tenantId), mode);
+  window.dispatchEvent(new CustomEvent("muvendi_receipt_output_changed", { detail: mode }));
+}
+
+export function isLocalPrintListenerEnabled(tenantId?: string | null): boolean {
+  if (typeof window === "undefined") return false;
+  const scopedKey = tenantId ? `mursat_print_mode_${tenantId}` : "tueta_print_mode";
+  return (
+    window.localStorage.getItem(scopedKey) === "enabled" ||
+    (!tenantId && window.localStorage.getItem("tueta_print_mode") === "enabled")
+  );
 }
 
 /**
@@ -245,10 +293,45 @@ export async function printComanda(opts: PrintComandaOptions): Promise<void> {
 }
 
 /**
+ * Encola un recibo de venta 80mm en `print_jobs` para que la estación con Modo Impresión
+ * (`PrintListener`, el mismo motor de las heladerías) lo imprima automáticamente en la térmica.
+ */
+export async function enqueueReceiptPrint(
+  receipt: PrintReceiptOptions,
+  tenantId?: string | null
+): Promise<boolean> {
+  try {
+    const jobPayload: ReceiptPrintJobPayload = {
+      kind: "receipt",
+      receipt,
+    };
+    const { error } = await supabase.from("print_jobs").insert({
+      ...(tenantId ? { tenant_id: tenantId } : {}),
+      payload: jobPayload as any,
+      status: "pending",
+    });
+    if (error) throw error;
+    return true;
+  } catch (err) {
+    console.error("❌ Error enviando recibo a la cola de impresión:", err);
+    return false;
+  }
+}
+
+/**
  * Resolves printer routing and sends RAW thermal data across the local IP network.
  * Only the designated PC/Cashier station running the listener should call this.
+ * Soporta tanto comandas de cocina/barra como recibos de venta (`kind: "receipt"`).
  */
-export async function executePrintJob(opts: PrintComandaOptions): Promise<void> {
+export async function executePrintJob(
+  opts: PrintJobPayload,
+  tenantId?: string | null
+): Promise<void> {
+  if (isReceiptPrintJob(opts)) {
+    await executeReceiptPrintJob(opts.receipt, tenantId);
+    return;
+  }
+
   const { items } = opts;
 
   if (items.length === 0) {
@@ -481,11 +564,14 @@ export interface PrintReceiptOptions {
   paymentMethod?: string;
   cashReceived?: number;
   changeAmount?: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  paymentSplits?: PaymentSplitEntry[];
   clientName?: string;
   isPaidReceipt?: boolean;
 }
 
-function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
+export function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
   const encoder = new TextEncoder();
 
   // Helper to remove accents/special chars to prevent 
@@ -563,18 +649,31 @@ function buildReceiptPayload(opts: PrintReceiptOptions): Uint8Array {
   parts.push(new Uint8Array([ESC, 0x61, 0x02]));
   parts.push(encodeText(`SUBTOTAL: $ ${subtotal.toLocaleString("es-CO")}\n`));
 
+  const discount = Math.max(0, Math.min(subtotal, Number(opts.discountAmount || 0)));
+  if (discount > 0) {
+    const dLabel = opts.discountLabel ? ` (${opts.discountLabel})` : "";
+    parts.push(encodeText(`DESCUENTO${dLabel}: -$ ${discount.toLocaleString("es-CO")}\n`));
+  }
+
+  const netSubtotal = Math.max(0, subtotal - discount);
   let tip = 0;
   if (opts.tipPercentage > 0) {
-    tip = Math.round(subtotal * (opts.tipPercentage / 100));
+    tip = Math.round(netSubtotal * (opts.tipPercentage / 100));
     parts.push(encodeText(`PROPINA (${opts.tipPercentage}%): $ ${tip.toLocaleString("es-CO")}\n`));
   }
 
-  const total = subtotal + tip;
+  const total = netSubtotal + tip;
   parts.push(new Uint8Array([ESC, 0x45, 0x01])); // Bold
   parts.push(new Uint8Array([GS, 0x21, 0x01]));  // Double height
   parts.push(encodeText(`TOTAL: $ ${total.toLocaleString("es-CO")}\n`));
   parts.push(new Uint8Array([GS, 0x21, 0x00]));
   parts.push(new Uint8Array([ESC, 0x45, 0x00]));
+
+  if (opts.paymentSplits && opts.paymentSplits.length > 1) {
+    for (const split of opts.paymentSplits) {
+      parts.push(encodeText(`${split.method}: $ ${Math.round(split.amount).toLocaleString("es-CO")}\n`));
+    }
+  }
 
   if (opts.cashReceived !== undefined && opts.cashReceived > 0) {
     const chg = Math.max(0, opts.changeAmount ?? opts.cashReceived - total);
@@ -661,15 +760,59 @@ export async function printControlReceipt(opts: PrintReceiptOptions): Promise<vo
 }
 
 /**
- * Imprime el recibo de una venta cerrada de forma inteligente:
- * - Si hay impresora térmica de red (IP) configurada (o Android RawBT), intenta impresión directa ESC/POS.
- * - Si no hay impresora IP o falla el proxy local, abre automáticamente la tirilla 80mm del navegador
- *   (ideal para impresoras térmicas USB en Windows/Mac en tiendas retail).
+ * Ejecuta la impresión térmica ESC/POS de un recibo de venta desde la estación con impresora
+ * (invocado directamente o por PrintListener al recibir un trabajo `kind: "receipt"`).
+ */
+export async function executeReceiptPrintJob(
+  receiptOpts: PrintReceiptOptions,
+  tenantId?: string | null
+): Promise<boolean> {
+  let query = supabase
+    .from("printers")
+    .select("id, name, ip_address, port")
+    .eq("is_active", true);
+  if (tenantId) query = query.eq("tenant_id", tenantId);
+
+  const { data: printers, error } = await query;
+  if (error || !printers || printers.length === 0) {
+    return false;
+  }
+
+  const targetPrinter =
+    printers.find((p) => p.name.toLowerCase().includes("caja") && p.ip_address) ||
+    printers.find((p) => p.ip_address) ||
+    (isMobileAndroid() ? printers[0] : null);
+
+  if (!targetPrinter) {
+    return false;
+  }
+
+  const payload = buildReceiptPayload(receiptOpts);
+  if (isMobileAndroid()) {
+    sendViaRawBT(payload);
+    return true;
+  }
+
+  await sendViaHTTP(payload, targetPrinter.ip_address!, targetPrinter.port || 9100);
+  return true;
+}
+
+/**
+ * Imprime el recibo de una venta cerrada reutilizando el mismo motor de las heladerías:
+ * - Respeta el modo de salida configurado en la terminal (`auto`, `thermal_queue`, `browser`).
+ * - Si hay impresora térmica IP activa (o Android RawBT):
+ *   - En la PC con "Modo Impresión" activo, imprime directo por HTTP/ESC-POS sin abrir ventanas.
+ *   - En otras terminales (tablets, celulares o cajas secundarias), encola el recibo en `print_jobs`
+ *     para que el `PrintListener` de la caja principal lo imprima automáticamente.
+ * - Solo abre la tirilla 80mm del navegador si el modo es `browser` o si está en `auto` sin impresora IP.
  */
 export async function printSaleReceiptSmart(params: {
   order: Order;
   items: OrderItem[];
   businessInfo: ReceiptBusinessInfo;
+  tenantId?: string | null;
+  outputMode?: ReceiptOutputMode;
+  tableName?: string;
   staffName?: string;
   cashReceived?: number;
   changeAmount?: number;
@@ -681,6 +824,9 @@ export async function printSaleReceiptSmart(params: {
     order,
     items,
     businessInfo,
+    tenantId,
+    outputMode,
+    tableName,
     staffName,
     cashReceived,
     changeAmount,
@@ -689,16 +835,54 @@ export async function printSaleReceiptSmart(params: {
     paymentSplits,
   } = params;
 
-  const { data: printers } = await supabase
+  const effectiveTenantId = tenantId ?? order.tenant_id ?? null;
+  const resolvedMode: ReceiptOutputMode = outputMode ?? getReceiptOutputMode(effectiveTenantId);
+
+  const openBrowserFallback = () => {
+    const ok = printSaleSummary({
+      order,
+      items,
+      tableName,
+      staffName,
+      businessInfo,
+      cashReceived,
+      changeAmount,
+      discountAmount,
+      discountLabel,
+      paymentSplits,
+    });
+    if (!ok) {
+      toast.warning("Permite ventanas emergentes para imprimir el recibo de venta.");
+    }
+  };
+
+  if (resolvedMode === "browser") {
+    openBrowserFallback();
+    return;
+  }
+
+  let printerQuery = supabase
     .from("printers")
     .select("id, name, ip_address, port")
     .eq("is_active", true);
+  if (effectiveTenantId) {
+    printerQuery = printerQuery.eq("tenant_id", effectiveTenantId);
+  }
+  const { data: printers } = await printerQuery;
 
   const ipPrinter =
     (printers || []).find((p) => p.name.toLowerCase().includes("caja") && p.ip_address) ||
     (printers || []).find((p) => p.ip_address);
 
-  if (ipPrinter || (isMobileAndroid() && (printers || []).length > 0)) {
+  const canUseThermal = Boolean(ipPrinter || (isMobileAndroid() && (printers || []).length > 0));
+
+  if (canUseThermal) {
+    const subtotalSum = items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
+    const tipPct =
+      subtotalSum > 0 && Number(order.tip_amount || 0) > 0
+        ? Math.round((Number(order.tip_amount) / Math.max(1, subtotalSum - Number(discountAmount || 0))) * 100)
+        : 0;
+
     const receiptOpts: PrintReceiptOptions = {
       restaurantName: businessInfo.name || "COMPROBANTE DE VENTA",
       nit: businessInfo.nit || "",
@@ -708,7 +892,7 @@ export async function printSaleReceiptSmart(params: {
       posResolution: businessInfo.posResolution || "",
       slogan: businessInfo.slogan || "",
       footerMessage: businessInfo.footerMessage || "Gracias por su compra",
-      tableName: "CAJA",
+      tableName: tableName || "CAJA",
       orderNumber: order.order_number,
       waiterName: staffName || "Caja",
       items: items.map((i) => ({
@@ -716,42 +900,64 @@ export async function printSaleReceiptSmart(params: {
         quantity: i.quantity,
         unit_price: i.unit_price,
       })),
-      tipPercentage: 0,
+      tipPercentage: tipPct,
       paymentMethod: order.payment_method || undefined,
       cashReceived,
       changeAmount,
+      discountAmount,
+      discountLabel,
+      paymentSplits,
       clientName: order.client_name || undefined,
       isPaidReceipt: true,
     };
 
-    const payload = buildReceiptPayload(receiptOpts);
     if (isMobileAndroid()) {
-      sendViaRawBT(payload);
+      sendViaRawBT(buildReceiptPayload(receiptOpts));
+      toast.success(`Recibo #${order.order_number} enviado vía RawBT`);
       return;
     }
 
-    try {
-      await sendViaHTTP(payload, ipPrinter!.ip_address!, ipPrinter!.port || 9100);
-      toast.success(`Recibo #${order.order_number} enviado a impresora térmica`);
-      return;
-    } catch {
-      // Respaldo transparente a tirilla 80mm del navegador (impresoras USB)
+    // Si este equipo tiene el Modo Impresión activo (PrintListener), imprime directo al proxy local;
+    // si es otra terminal (ej. celular/tablet/otra caja), lo encola en print_jobs como en heladerías.
+    if (isLocalPrintListenerEnabled(effectiveTenantId)) {
+      try {
+        await sendViaHTTP(
+          buildReceiptPayload(receiptOpts),
+          ipPrinter!.ip_address!,
+          ipPrinter!.port || 9100
+        );
+        toast.success(`Recibo #${order.order_number} enviado a impresora térmica`);
+        return;
+      } catch {
+        if (resolvedMode === "thermal_queue") {
+          return;
+        }
+        openBrowserFallback();
+        return;
+      }
+    } else {
+      const queued = await enqueueReceiptPrint(receiptOpts, effectiveTenantId);
+      if (queued) {
+        toast.success(`Recibo #${order.order_number} enviado a la cola de impresión`, {
+          description: "Se imprimirá automáticamente en el equipo de caja con Modo Impresión activo.",
+        });
+        return;
+      }
+      if (resolvedMode === "thermal_queue") {
+        toast.error("No se pudo enviar el recibo a la cola de impresión térmica.");
+        return;
+      }
     }
   }
 
-  const ok = printSaleSummary({
-    order,
-    items,
-    staffName,
-    businessInfo,
-    cashReceived,
-    changeAmount,
-    discountAmount,
-    discountLabel,
-    paymentSplits,
-  });
-  if (!ok) {
-    toast.warning("Permite ventanas emergentes para imprimir el recibo de venta.");
+  if (resolvedMode === "thermal_queue") {
+    toast.warning("No hay impresora térmica IP activa", {
+      description:
+        "Configura una impresora en Configuración → Impresoras o cambia la salida de recibos a Automática / Navegador.",
+    });
+    return;
   }
+
+  openBrowserFallback();
 }
 

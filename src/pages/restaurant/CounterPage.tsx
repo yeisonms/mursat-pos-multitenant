@@ -37,11 +37,12 @@ const statusFilters = [
 ];
 
 export default function CounterPage() {
-  const { user, tenant, hasModule } = useAuth();
+  const { user, tenant, tenantId, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressRetail = !usesKitchen;
   const customersEnabled = hasModule("usa_clientes");
   const creditsEnabled = hasModule("usa_creditos");
+  const autoPrintReceipt = hasModule("auto_impresion_recibo");
 
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = isExpressRetail ? 0 : restaurantInfo?.default_tip_percentage ?? 0;
@@ -135,21 +136,14 @@ export default function CounterPage() {
         creditNotes: data.creditNotes,
       });
 
-      const changeMsg =
-        data.changeAmount && data.changeAmount > 0
-          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
-          : "";
-      toast.success(`Venta #${closed.order_number} registrada y cobrada`, {
-        description: `$${data.grandTotal.toLocaleString("es-CO")} · ${data.paymentMethod}${changeMsg}`,
-      });
-
-      if (data.printReceipt) {
-        const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
-          ...item,
-          id: `express-${idx}`,
-          order_id: closed.id,
-        }));
+      const orderItemsForReceipt: OrderItem[] = cartSnapshot.map((item, idx) => ({
+        ...item,
+        id: `express-${idx}`,
+        order_id: closed.id,
+      }));
+      const triggerReceiptPrint = () => {
         void printSaleReceiptSmart({
+          tenantId,
           order: closed,
           items: orderItemsForReceipt,
           staffName: user?.email ?? "Caja",
@@ -170,6 +164,27 @@ export default function CounterPage() {
             footerMessage: restaurantInfo?.footer_message,
           },
         });
+      };
+
+      const changeMsg =
+        data.changeAmount && data.changeAmount > 0
+          ? ` · Cambio: $${data.changeAmount.toLocaleString("es-CO")}`
+          : "";
+      toast.success(`Venta #${closed.order_number} registrada y cobrada`, {
+        description: `$${data.grandTotal.toLocaleString("es-CO")} · ${data.paymentMethod}${changeMsg}`,
+        ...(!data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : {}),
+      });
+
+      if (data.printReceipt) {
+        triggerReceiptPrint();
       }
 
       setExpressCart([]);
@@ -266,10 +281,9 @@ export default function CounterPage() {
       qc.invalidateQueries({ queryKey: ["inventory_movements"] });
       qc.invalidateQueries({ queryKey: ["credit-transactions"] });
       qc.invalidateQueries({ queryKey: ["credit-balance"] });
-      toast.success("Pedido cerrado y cobro registrado");
-
-      if (data.printReceipt) {
+      const triggerReceiptPrint = () => {
         void printSaleReceiptSmart({
+          tenantId,
           order: {
             ...orderSnapshot,
             status: "cerrado",
@@ -300,6 +314,22 @@ export default function CounterPage() {
             footerMessage: restaurantInfo?.footer_message,
           },
         });
+      };
+
+      toast.success("Pedido cerrado y cobro registrado", {
+        ...(!data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : {}),
+      });
+
+      if (data.printReceipt) {
+        triggerReceiptPrint();
       }
 
       setCheckoutOrder(null);
@@ -549,7 +579,7 @@ export default function CounterPage() {
           tipRate={tipRate}
           hideTipSection={isExpressRetail}
           showPrintOption
-          defaultPrintReceipt={isExpressRetail}
+          defaultPrintReceipt={autoPrintReceipt}
           initialCustomerId={expressCustomer.customer?.id}
           initialCustomerName={
             !expressCustomer.customer ? expressCustomer.displayName : undefined
@@ -801,6 +831,8 @@ export default function CounterPage() {
         consumedTotal={consumedTotal}
         closing={closing}
         tipRate={tipRate}
+        showPrintOption
+        defaultPrintReceipt={autoPrintReceipt}
         initialCustomerId={checkoutOrder?.customer_id}
         initialCustomerName={checkoutOrder?.client_name}
         onConfirm={handleCheckout}
@@ -820,7 +852,7 @@ export default function CounterPage() {
         tipRate={tipRate}
         hideTipSection={isExpressRetail}
         showPrintOption
-        defaultPrintReceipt={isExpressRetail}
+        defaultPrintReceipt={autoPrintReceipt}
         initialCustomerId={expressCustomer.customer?.id}
         initialCustomerName={!expressCustomer.customer ? expressCustomer.displayName : undefined}
         onConfirm={handleExpressConfirmPayment}
