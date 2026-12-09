@@ -140,6 +140,39 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // 3b. Validar límite de usuarios según el plan contratado del negocio
+    const PLAN_MAX_USERS: Record<string, number | null> = {
+      emprendedor: 3, // Plan Esencial
+      pro: 8,         // Plan Pro
+      empresarial: null, // Ilimitados
+    };
+    const { data: tenantRow } = await adminClient
+      .from("tenants")
+      .select("plan_code")
+      .eq("id", targetTenantId)
+      .maybeSingle();
+
+    const planCode = String(tenantRow?.plan_code || "pro").toLowerCase();
+    const maxUsers = planCode in PLAN_MAX_USERS ? PLAN_MAX_USERS[planCode] : null;
+
+    if (maxUsers !== null) {
+      const { count: existingCount } = await adminClient
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("tenant_id", targetTenantId)
+        .neq("is_superadmin", true);
+
+      if ((existingCount ?? 0) >= maxUsers) {
+        const planLabel = planCode === "emprendedor" ? "Plan Esencial" : "Plan Pro";
+        return jsonResponse(
+          {
+            error: `Límite alcanzado: tu ${planLabel} permite hasta ${maxUsers} usuarios (actualmente tienes ${existingCount}). Actualiza tu plan para agregar más miembros.`,
+          },
+          400
+        );
+      }
+    }
+
     // 4. Crear usuario en Supabase Auth con correo confirmado y tenant_id sellado en app_metadata
     const { data: created, error: createErr } =
       await adminClient.auth.admin.createUser({

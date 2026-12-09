@@ -215,24 +215,6 @@ const HOW_IT_WORKS_STEPS = [
 
 const PLAN_ORDER: PlanCode[] = ["emprendedor", "pro", "empresarial"];
 
-const PLAN_EXTRA_BULLETS: Record<PlanCode, string[]> = {
-  emprendedor: [
-    "Directorio de clientes e historial de compras",
-    "Pagos mixtos (Efectivo, Nequi, Daviplata, Datáfono)",
-    "Instalable como App (PWA) en PC, Tablet y Celular",
-  ],
-  pro: [
-    "Clientes + módulo de Créditos y Cartera (opcional)",
-    "Domicilios con aviso por WhatsApp en 1 clic",
-    "Conciliación automática de transferencias (transferYA)",
-  ],
-  empresarial: [
-    "Roles y permisos ilimitados para todo tu equipo",
-    "Acompañamiento en carga inicial de catálogo",
-    "Actualizaciones continuas incluidas sin costo extra",
-  ],
-};
-
 const FAQ_ITEMS = [
   {
     q: "¿Necesito comprar equipos especiales o instalar programas pesados?",
@@ -263,7 +245,7 @@ function formatCop(amount: number) {
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeIndustry, setActiveIndustry] = useState<IndustryId>("retail");
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "quarterly" | "annual">("monthly");
   const [demoDialogPlan, setDemoDialogPlan] = useState<string | null>(null);
 
   useEffect(() => {
@@ -276,10 +258,14 @@ export default function LandingPage() {
   const commercialWaPhone = formatWhatsAppPhone(BRAND.supportWhatsapp);
 
   const handleRequestDemo = (planLabel?: string) => {
+    const cycleLabel =
+      billingCycle === "annual"
+        ? "facturación anual"
+        : billingCycle === "quarterly"
+        ? "facturación trimestral"
+        : "facturación mensual";
     const contextText = planLabel
-      ? `¡Hola! 👋 Quiero solicitar una demo de *Muvendi* y conocer más sobre el *${planLabel}* (${
-          billingCycle === "annual" ? "facturación anual" : "facturación mensual"
-        }).`
+      ? `¡Hola! 👋 Quiero solicitar una demo de *Muvendi* y conocer más sobre el *${planLabel}* (${cycleLabel}).`
       : "¡Hola! 👋 Quiero solicitar una demo de *Muvendi* para mi negocio.";
 
     if (commercialWaPhone) {
@@ -761,8 +747,8 @@ export default function LandingPage() {
               actualizaciones y soporte cercano.
             </p>
 
-            {/* Monthly / Annual Billing Toggle */}
-            <div className="inline-flex items-center p-1.5 rounded-2xl bg-white border border-slate-200 shadow-sm mt-2">
+            {/* Monthly / Quarterly / Annual Billing Toggle */}
+            <div className="inline-flex flex-wrap items-center justify-center p-1.5 rounded-2xl bg-white border border-slate-200 shadow-sm mt-2 gap-1">
               <button
                 type="button"
                 onClick={() => setBillingCycle("monthly")}
@@ -773,6 +759,26 @@ export default function LandingPage() {
                 }`}
               >
                 Pago Mensual
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("quarterly")}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${
+                  billingCycle === "quarterly"
+                    ? "bg-[#0066FF] text-white shadow"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Trimestral
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+                    billingCycle === "quarterly"
+                      ? "bg-white/20 text-white"
+                      : "bg-sky-100 text-sky-700"
+                  }`}
+                >
+                  -12%
+                </span>
               </button>
               <button
                 type="button"
@@ -791,7 +797,7 @@ export default function LandingPage() {
                       : "bg-emerald-100 text-emerald-700"
                   }`}
                 >
-                  -15%
+                  -20%
                 </span>
               </button>
             </div>
@@ -802,11 +808,12 @@ export default function LandingPage() {
             {PLAN_ORDER.map((code) => {
               const plan = SAAS_PLANS[code];
               const isPopular = code === "pro";
-              const monthlyPrice =
+              const monthlyEquivalent =
                 billingCycle === "annual"
-                  ? Math.round(plan.suggestedMonthlyCop * 0.85)
+                  ? Math.round(plan.annualCop / 12)
+                  : billingCycle === "quarterly"
+                  ? Math.round(plan.quarterlyCop / 3)
                   : plan.suggestedMonthlyCop;
-              const allFeatures = [...plan.features, ...PLAN_EXTRA_BULLETS[code]];
 
               return (
                 <div
@@ -818,29 +825,38 @@ export default function LandingPage() {
                   }`}
                 >
                   <div className="space-y-5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3
-                        className={`text-xl font-extrabold ${
-                          isPopular ? "text-white" : "text-[#0A1D4E]"
-                        }`}
-                      >
-                        {plan.name}
-                      </h3>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3
+                          className={`text-xl font-extrabold ${
+                            isPopular ? "text-white" : "text-[#0A1D4E]"
+                          }`}
+                        >
+                          {plan.name}
+                        </h3>
+                        <p
+                          className={`text-xs font-semibold mt-0.5 ${
+                            isPopular ? "text-sky-300" : "text-[#0066FF]"
+                          }`}
+                        >
+                          {plan.subtitle}
+                        </p>
+                      </div>
                       {isPopular && (
-                        <Badge className="bg-[#00C2FF] text-[#0A1D4E] hover:bg-[#00C2FF] font-extrabold text-[11px]">
+                        <Badge className="bg-[#00C2FF] text-[#0A1D4E] hover:bg-[#00C2FF] font-extrabold text-[11px] shrink-0">
                           Más Popular
                         </Badge>
                       )}
                     </div>
 
                     <p className={`text-sm ${isPopular ? "text-slate-300" : "text-slate-600"}`}>
-                      {plan.tagline}
+                      {plan.idealFor}.
                     </p>
 
                     <div className="pt-2">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-4xl font-extrabold tracking-tight">
-                          {formatCop(monthlyPrice)}
+                          {formatCop(monthlyEquivalent)}
                         </span>
                         <span
                           className={`text-sm font-medium ${
@@ -850,19 +866,28 @@ export default function LandingPage() {
                           COP / mes
                         </span>
                       </div>
+                      {billingCycle === "quarterly" && (
+                        <p
+                          className={`text-xs mt-1 ${
+                            isPopular ? "text-sky-300" : "text-sky-700 font-semibold"
+                          }`}
+                        >
+                          Facturado trimestralmente ({formatCop(plan.quarterlyCop)} / trim.)
+                        </p>
+                      )}
                       {billingCycle === "annual" && (
                         <p
                           className={`text-xs mt-1 ${
                             isPopular ? "text-sky-300" : "text-emerald-600 font-semibold"
                           }`}
                         >
-                          Facturado anualmente ({formatCop(monthlyPrice * 12)}/año)
+                          Facturado anualmente ({formatCop(plan.annualCop)} / año)
                         </p>
                       )}
                     </div>
 
                     <ul className="space-y-2.5 pt-4 border-t border-current/10">
-                      {allFeatures.map((feat) => (
+                      {plan.features.map((feat) => (
                         <li key={feat} className="flex items-start gap-2.5 text-sm">
                           <Check
                             className={`h-4 w-4 mt-0.5 shrink-0 stroke-[3] ${

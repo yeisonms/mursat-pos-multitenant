@@ -37,6 +37,8 @@ import {
   SAAS_PLANS,
   SUBSCRIPTION_STATUS_META,
   TENANT_THEME_PRESETS,
+  getPlanMaxUsers,
+  getRecommendedModulesForPlan,
   type PlanCode,
   type SubscriptionStatus,
   type TenantThemePreset,
@@ -470,6 +472,29 @@ export default function SuperadminDashboardPage() {
         throw extErr;
       } else {
         newTenantId = extData as string;
+      }
+
+      // Aplicar los módulos recomendados exactos del plan contratado (Esencial / Pro / Empresarial)
+      if (newTenantId) {
+        const presetModules = getRecommendedModulesForPlan(
+          createForm.plan_code,
+          createForm.business_type
+        );
+        await supabase
+          .from("tenants")
+          .update({
+            active_modules: presetModules,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", newTenantId);
+        if (presetModules.usa_creditos) {
+          await supabase
+            .from("payment_methods")
+            .upsert(
+              { tenant_id: newTenantId, name: "Crédito", is_active: true },
+              { onConflict: "tenant_id,name" }
+            );
+        }
       }
 
       // Crear usuario Administrador del cliente si completaron correo y contraseña
@@ -1523,6 +1548,33 @@ export default function SuperadminDashboardPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span>
+                          Límite:{" "}
+                          <strong>
+                            {getPlanMaxUsers(editPlan) !== null
+                              ? `${getPlanMaxUsers(editPlan)} usuarios`
+                              : "Usuarios ilimitados"}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditModules(
+                              getRecommendedModulesForPlan(
+                                editPlan,
+                                managedTenant.business_type
+                              )
+                            );
+                            toast.info(
+                              `Módulos sugeridos del ${SAAS_PLANS[editPlan].name} cargados. Pulsa "Guardar Cambios" para aplicar.`
+                            );
+                          }}
+                          className="text-indigo-600 font-semibold hover:underline"
+                        >
+                          Aplicar módulos del plan
+                        </button>
+                      </div>
                     </div>
 
                     <div>

@@ -1,5 +1,6 @@
 // Import relativo (sin alias "@/") porque este archivo también lo usa api/store-manifest.ts
 import { BRAND } from "../config/brand";
+import type { TenantBusinessType, TenantModules } from "../types/database";
 
 export type TenantThemePreset =
   | "mursat-indigo"
@@ -113,52 +114,147 @@ export function applyTenantTheme(preset?: string | null): void {
 export interface SaasPlanDefinition {
   code: PlanCode;
   name: string;
+  subtitle: string;
+  idealFor: string;
   suggestedMonthlyCop: number;
+  quarterlyCop: number;
+  annualCop: number;
+  /** Límite máximo de usuarios del negocio (null = ilimitados). */
+  maxUsers: number | null;
   tagline: string;
   features: string[];
 }
 
 /**
- * Tres planes comerciales base (ficticios/editables) para Mursat Solutions.
- * El precio mensual real cobrado a cada cliente sigue siendo 100% editable por tienda.
+ * Tres planes comerciales oficiales de Muvendi (fuente única para Landing y Consola Superadmin).
+ * El precio mensual cobrado a cada cliente sigue siendo editable por tienda en /superadmin.
  */
 export const SAAS_PLANS: Record<PlanCode, SaasPlanDefinition> = {
   emprendedor: {
     code: "emprendedor",
-    name: "Plan Emprendedor",
+    name: "Plan Esencial",
+    subtitle: "Retail y Caja Rápida",
+    idealFor: "Cosméticos, piñaterías, minimercados y mostrador 1 paso",
     suggestedMonthlyCop: 59900,
-    tagline: "Caja rápida POS e inventario esencial para 1 punto de venta",
+    quarterlyCop: 159000,
+    annualCop: 575000,
+    maxUsers: 3,
+    tagline: "Caja rápida 1 paso, inventario CPP, rentabilidad P&G y transferYA para hasta 3 usuarios.",
     features: [
-      "Mostrador / Caja Rápida con Código de Barras",
-      "Control de Stock Directo y alertas de agotados",
-      "Arqueos de caja y reporte de ventas",
+      "Hasta 3 usuarios · 1 sede (dispositivos ilimitados)",
+      "Cobro en 1 paso + lector láser de código de barras + pagos mixtos",
+      "Stock 1 a 1, alertas de mínimo y costo promedio (CPP)",
+      "Directorio de clientes e historial de compras",
+      "Arqueo de caja, gastos, Rentabilidad (P&G) y Conciliación transferYA",
+      "Soporte WhatsApp en horario hábil + actualizaciones",
     ],
   },
   pro: {
     code: "pro",
-    name: "Plan Profesional",
-    suggestedMonthlyCop: 99900,
-    tagline: "Operación completa con Tienda Online QR, Finanzas P&G y Recetas/Mesas",
+    name: "Plan Pro",
+    subtitle: "Restaurantes, Heladerías y Web",
+    idealFor: "Heladerías, cafés, restaurantes y tiendas con catálogo web",
+    suggestedMonthlyCop: 89900,
+    quarterlyCop: 235000,
+    annualCop: 830000,
+    maxUsers: 8,
+    tagline: "Operación completa con Tienda Online QR, Créditos/Fiados, Mesas/Recetas y hasta 8 usuarios.",
     features: [
-      "Todo el Plan Emprendedor",
-      "Tienda Online /t/:slug y Código QR",
-      "Mesas, Comandas o Recetas de Insumos",
-      "Gastos Operativos y Estado de Resultados (P&G)",
+      "Hasta 8 usuarios · 1 sede (dispositivos ilimitados)",
+      "Todo Plan Esencial + cuentas abiertas",
+      "Stock 1 a 1 + Recetas de insumos, empaques y mermas",
+      "Mesas, división de cuenta, comandas térmicas y domicilios WhatsApp",
+      "Tienda Online /t/:slug 24/7 + Código QR + PWA con logo del comercio",
+      "Módulo de Clientes + Créditos (fiados, abonos y cobro WhatsApp)",
+      "Rentabilidad (P&G) + Conciliación transferYA + Soporte prioritario",
     ],
   },
   empresarial: {
     code: "empresarial",
     name: "Plan Empresarial",
+    subtitle: "Control Total y Alto Flujo",
+    idealFor: "Negocios de alto flujo, varios turnos, múltiples impresoras y control total",
     suggestedMonthlyCop: 159900,
-    tagline: "Todos los módulos ilimitados, múltiples impresoras y soporte VIP",
+    quarterlyCop: 422000,
+    annualCop: 1535000,
+    maxUsers: null,
+    tagline: "Usuarios ilimitados, permisos granulares, múltiples impresoras, Excel masivo y soporte VIP.",
     features: [
-      "Todos los módulos activos sin límite",
-      "Impresión térmica multi-estación en tiempo real",
-      "Importación / exportación masiva Excel",
-      `Soporte prioritario ${BRAND.companyName}`,
+      "Usuarios ilimitados + permisos granulares por rol",
+      "Todo Plan Pro sin límites de módulos",
+      "Múltiples impresoras térmicas por estación (Cocina, Barra, Caja)",
+      "Importación y exportación masiva Excel (Catálogo, Insumos y Ventas)",
+      "Conciliación bancaria transferYA + Créditos y Cartera completos",
+      `Soporte VIP ${BRAND.productName} + carga inicial acompañada`,
     ],
   },
 };
+
+/** Devuelve el límite máximo de usuarios del plan (null = ilimitados). */
+export function getPlanMaxUsers(planCode?: string | null): number | null {
+  const key = (planCode && planCode in SAAS_PLANS ? planCode : "pro") as PlanCode;
+  return SAAS_PLANS[key].maxUsers;
+}
+
+/**
+ * Módulos recomendados al crear o cambiar de plan en Superadmin.
+ * Siempre quedan editables manualmente por si un comercio contrata un add-on.
+ */
+export function getRecommendedModulesForPlan(
+  planCode: PlanCode,
+  businessType: TenantBusinessType = "retail"
+): TenantModules {
+  if (planCode === "emprendedor") {
+    return {
+      usa_mesas: false,
+      usa_comandas_cocina: false,
+      usa_domicilios: false,
+      usa_recetas_insumos: false,
+      usa_codigo_barras: true,
+      usa_stock_directo: true,
+      usa_pedidos_web: false,
+      usa_finanzas_gastos: true,
+      usa_conciliacion_transferencias: true,
+      usa_clientes: true,
+      usa_creditos: false,
+    };
+  }
+
+  const isRetail = businessType === "retail";
+  const isFood = businessType === "restaurante" || businessType === "heladeria";
+  const isMixto = businessType === "mixto";
+
+  if (planCode === "pro") {
+    return {
+      usa_mesas: isFood || isMixto,
+      usa_comandas_cocina: !isRetail,
+      usa_domicilios: true,
+      usa_recetas_insumos: isFood || isMixto,
+      usa_codigo_barras: isRetail || isMixto,
+      usa_stock_directo: true,
+      usa_pedidos_web: true,
+      usa_finanzas_gastos: true,
+      usa_conciliacion_transferencias: true,
+      usa_clientes: true,
+      usa_creditos: true,
+    };
+  }
+
+  // empresarial
+  return {
+    usa_mesas: !isRetail,
+    usa_comandas_cocina: !isRetail,
+    usa_domicilios: true,
+    usa_recetas_insumos: !isRetail,
+    usa_codigo_barras: true,
+    usa_stock_directo: true,
+    usa_pedidos_web: true,
+    usa_finanzas_gastos: true,
+    usa_conciliacion_transferencias: true,
+    usa_clientes: true,
+    usa_creditos: true,
+  };
+}
 
 export const SUBSCRIPTION_STATUS_META: Record<
   SubscriptionStatus,

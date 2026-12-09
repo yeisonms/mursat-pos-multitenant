@@ -11,6 +11,7 @@ import { Loader2, Users, ShieldAlert, Plus, Pencil, CheckCircle2, XCircle, Mail,
 import { toast } from "sonner";
 import { UserFormDialog } from "@/components/admin/UserFormDialog";
 import { ResetUserPasswordDialog } from "@/components/admin/ResetUserPasswordDialog";
+import { SAAS_PLANS, getPlanMaxUsers, type PlanCode } from "@/lib/themes";
 
 const roleMeta: Record<string, { label: string; className: string }> = {
   admin: { label: "Admin", className: "bg-destructive text-destructive-foreground" },
@@ -73,8 +74,21 @@ export default function TeamPage() {
   if (role !== "admin" && role !== "subadmin") return null;
 
   const selectedUser = members?.find((m) => m.id === selectedUserId);
+  const currentPlanCode = (
+    tenant?.plan_code && tenant.plan_code in SAAS_PLANS ? tenant.plan_code : "pro"
+  ) as PlanCode;
+  const currentPlanName = SAAS_PLANS[currentPlanCode].name;
+  const maxUsers = getPlanMaxUsers(tenant?.plan_code);
+  const currentUsersCount = members?.length ?? 0;
+  const isAtUserLimit = maxUsers !== null && currentUsersCount >= maxUsers;
 
   const handleOpenCreate = () => {
+    if (isAtUserLimit) {
+      toast.warning(
+        `Alcanzaste el límite de ${maxUsers} usuarios de tu ${currentPlanName}. Actualiza tu plan para crear más accesos.`
+      );
+      return;
+    }
     setDialogMode("create");
     setIsDialogOpen(true);
   };
@@ -120,13 +134,31 @@ export default function TeamPage() {
             <Users className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Gestión de Usuarios</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight">Gestión de Usuarios</h1>
+              <Badge
+                variant="outline"
+                className={
+                  isAtUserLimit
+                    ? "border-amber-300 bg-amber-50 text-amber-800 text-xs"
+                    : "text-xs"
+                }
+              >
+                {maxUsers !== null
+                  ? `${currentUsersCount} / ${maxUsers} usuarios (${currentPlanName})`
+                  : `${currentUsersCount} usuarios · Ilimitados (${currentPlanName})`}
+              </Badge>
+            </div>
             <p className="text-sm text-muted-foreground">Administra los accesos al sistema</p>
           </div>
         </div>
-        <Button onClick={handleOpenCreate} className="bg-black text-white hover:bg-black/90 transition-colors w-full sm:w-auto">
+        <Button
+          onClick={handleOpenCreate}
+          disabled={isAtUserLimit}
+          className="bg-black text-white hover:bg-black/90 transition-colors w-full sm:w-auto"
+        >
           <Plus className="h-4 w-4 mr-2" />
-          Nuevo Usuario
+          {isAtUserLimit ? `Límite alcanzado (${maxUsers}/${maxUsers})` : "Nuevo Usuario"}
         </Button>
       </div>
 
