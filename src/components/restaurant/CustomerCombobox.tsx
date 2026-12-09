@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Check, ChevronsUpDown, Plus, UserX, Pencil } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, UserX, Pencil, X, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -19,6 +19,12 @@ interface Props {
   /** Si es false, solo permite elegir un cliente registrado o crear uno nuevo (obligatorio en Créditos). */
   allowUnregistered?: boolean;
   placeholder?: string;
+  /** Tamaño compacto para barras superiores como Caja Rápida. */
+  compact?: boolean;
+  /** Muestra un botón × rápido para limpiar la selección actual. */
+  clearable?: boolean;
+  /** Nombre sugerido inicial para agilizar búsqueda o creación cuando aún no hay cliente registrado. */
+  defaultSearch?: string;
 }
 
 export function CustomerCombobox({
@@ -26,6 +32,9 @@ export function CustomerCombobox({
   onChange,
   allowUnregistered = true,
   placeholder = "Seleccionar cliente...",
+  compact = false,
+  clearable = false,
+  defaultSearch,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -41,9 +50,12 @@ export function CustomerCombobox({
 
   useEffect(() => {
     if (open) {
+      if (!value.customer && defaultSearch && !search) {
+        setSearch(defaultSearch);
+      }
       setTimeout(() => inputRef.current?.focus(), 50);
     }
-  }, [open]);
+  }, [open, value.customer, defaultSearch]);
 
   const handleSelect = (customer: Customer) => {
     onChange({ customer, displayName: customer.name });
@@ -80,15 +92,33 @@ export function CustomerCombobox({
               variant="outline"
               role="combobox"
               aria-expanded={open}
-              className="flex-1 justify-between font-normal min-w-0"
+              className={cn(
+                "flex-1 justify-between font-normal min-w-0",
+                compact && "h-8 text-xs px-2.5 bg-background",
+                value.customer && "border-primary/40 bg-primary/5 font-medium"
+              )}
             >
-              <span className="truncate">
-                {value.displayName || placeholder}
+              <span className="truncate flex items-center gap-1.5">
+                {compact && (
+                  <UserRound
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0",
+                      value.customer ? "text-primary" : "text-muted-foreground"
+                    )}
+                  />
+                )}
+                <span className="truncate">{value.displayName || placeholder}</span>
               </span>
-              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+              <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+          <PopoverContent
+            className={cn(
+              "p-0",
+              compact ? "w-72 sm:w-80" : "w-[--radix-popover-trigger-width]"
+            )}
+            align={compact ? "end" : "start"}
+          >
             <div className="p-2 border-b border-border">
               <Input
                 ref={inputRef}
@@ -169,11 +199,29 @@ export function CustomerCombobox({
             type="button"
             variant="outline"
             size="icon"
-            className="shrink-0"
+            className={cn("shrink-0", compact && "h-8 w-8")}
             onClick={handleOpenEditDialog}
             title="Editar nombre, teléfono o dirección del cliente"
           >
-            <Pencil className="h-4 w-4" />
+            <Pencil className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
+          </Button>
+        )}
+        {clearable && (value.customer || value.displayName.trim()) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "shrink-0 text-muted-foreground hover:text-destructive",
+              compact ? "h-8 w-8" : "h-9 w-9"
+            )}
+            onClick={() => {
+              onChange({ customer: null, displayName: "" });
+              setSearch("");
+            }}
+            title="Quitar cliente (usar Cliente Mostrador)"
+          >
+            <X className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
           </Button>
         )}
       </div>

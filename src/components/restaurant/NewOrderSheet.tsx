@@ -1,22 +1,21 @@
 import { useState, useEffect } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { BookOpenCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCreateOrder, useCreateExpressSale } from "@/hooks/useOrders";
+import { useCustomerCreditBalance } from "@/hooks/useCredits";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useToast } from "@/hooks/use-toast";
 import { OrderStep1 } from "./OrderStep1";
 import { OrderStep2 } from "./OrderStep2";
+import { CustomerCombobox, type CustomerSelection } from "./CustomerCombobox";
 import { CheckoutDialog, type CheckoutConfirmData } from "./CheckoutDialog";
 import { printSaleReceiptSmart } from "@/lib/printService";
-import type { OrderItem, Customer } from "@/types/database";
+import type { OrderItem } from "@/types/database";
 
 export interface CartItem extends Omit<OrderItem, "id" | "order_id"> {}
-
-interface CustomerSelection {
-  customer: Customer | null;
-  displayName: string;
-}
 
 interface Props {
   open: boolean;
@@ -27,6 +26,8 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
   const { user, tenant, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressMode = !usesKitchen;
+  const customersEnabled = hasModule("usa_clientes");
+  const creditsEnabled = hasModule("usa_creditos");
 
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = isExpressMode ? 0 : restaurantInfo?.default_tip_percentage ?? 0;
@@ -43,6 +44,9 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
   const [notes, setNotes] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [expressCheckoutOpen, setExpressCheckoutOpen] = useState(false);
+  const { data: expressCustomerDebt = 0 } = useCustomerCreditBalance(
+    creditsEnabled && isExpressMode ? customerSelection.customer?.id : null
+  );
 
   useEffect(() => {
     if (open) {
@@ -220,15 +224,37 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
                 : "Seleccionar Productos"}
             </SheetTitle>
             {isExpressMode && (
-              <div className="pt-1">
-                <Input
-                  placeholder="Nombre del cliente (opcional)..."
-                  value={customerSelection.displayName}
-                  onChange={(e) =>
-                    setCustomerSelection({ customer: null, displayName: e.target.value })
-                  }
-                  className="h-8 text-xs"
-                />
+              <div className="pt-1.5 space-y-1.5">
+                {customersEnabled ? (
+                  <CustomerCombobox
+                    value={customerSelection}
+                    onChange={setCustomerSelection}
+                    allowUnregistered
+                    compact
+                    clearable
+                    placeholder="Cliente (opcional)..."
+                  />
+                ) : (
+                  <Input
+                    placeholder="Nombre del cliente (opcional)..."
+                    value={customerSelection.displayName}
+                    onChange={(e) =>
+                      setCustomerSelection({ customer: null, displayName: e.target.value })
+                    }
+                    className="h-8 text-xs"
+                  />
+                )}
+                {creditsEnabled && customerSelection.customer && expressCustomerDebt > 0 && (
+                  <div className="flex items-center justify-end">
+                    <Badge
+                      variant="outline"
+                      className="h-6 px-2 text-[11px] font-semibold border-amber-300 bg-amber-50 text-amber-800 gap-1"
+                    >
+                      <BookOpenCheck className="h-3 w-3" />
+                      Saldo fiado actual: ${Math.round(expressCustomerDebt).toLocaleString("es-CO")}
+                    </Badge>
+                  </div>
+                )}
               </div>
             )}
           </SheetHeader>
@@ -265,7 +291,11 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         open={expressCheckoutOpen}
         onOpenChange={setExpressCheckoutOpen}
         title="Cobrar y Cerrar Venta"
-        subtitle={customerSelection.displayName || "Venta Directa de Mostrador"}
+        subtitle={
+          customerSelection.customer?.name ||
+          customerSelection.displayName.trim() ||
+          "Venta Directa de Mostrador"
+        }
         consumedTotal={total}
         closing={createExpressSale.isPending}
         tipRate={tipRate}
@@ -273,6 +303,9 @@ export function NewOrderSheet({ open, onOpenChange }: Props) {
         showPrintOption
         defaultPrintReceipt={isExpressMode}
         initialCustomerId={customerSelection.customer?.id}
+        initialCustomerName={
+          !customerSelection.customer ? customerSelection.displayName : undefined
+        }
         onConfirm={handleConfirmExpressPayment}
       />
     </>

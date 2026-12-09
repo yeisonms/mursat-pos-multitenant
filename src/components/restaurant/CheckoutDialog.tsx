@@ -140,6 +140,8 @@ interface CheckoutDialogProps {
   hideTipSection?: boolean;
   /** Cliente ya vinculado al pedido (si existe) para precargarlo cuando se cobra a Crédito */
   initialCustomerId?: string | null;
+  /** Nombre escrito/asociado al pedido cuando aún no hay customer_id, para sugerirlo al registrar */
+  initialCustomerName?: string | null;
   onConfirm: (data: CheckoutConfirmData) => void;
 }
 
@@ -158,6 +160,7 @@ export function CheckoutDialog({
   defaultPrintReceipt = false,
   hideTipSection = false,
   initialCustomerId,
+  initialCustomerName,
   onConfirm,
 }: CheckoutDialogProps) {
   const { tenantId, hasModule } = useAuth();
@@ -560,6 +563,14 @@ export function CheckoutDialog({
             onChange={setCreditCustomerSel}
             allowUnregistered={false}
             placeholder="Buscar o crear cliente..."
+            defaultSearch={
+              initialCustomerName?.trim() &&
+              !["cliente mostrador", "venta directa de mostrador"].includes(
+                initialCustomerName.trim().toLowerCase()
+              )
+                ? initialCustomerName.trim()
+                : undefined
+            }
           />
 
           {creditCustomerSel.customer ? (

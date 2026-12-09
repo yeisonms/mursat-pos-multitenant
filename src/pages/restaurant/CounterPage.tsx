@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { Search, Plus, Loader2, ShoppingBag, ChevronRight, ScanBarcode, UserRound } from "lucide-react";
+import { Search, Plus, Loader2, ShoppingBag, ChevronRight, ScanBarcode, UserRound, BookOpenCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useOrders, useCreateExpressSale } from "@/hooks/useOrders";
 import { useOrderItems } from "@/hooks/useOrderItems";
+import { useCustomerCreditBalance } from "@/hooks/useCredits";
 import { useAuth } from "@/contexts/AuthContext";
 import { NewOrderSheet, type CartItem } from "@/components/restaurant/NewOrderSheet";
+import { CustomerCombobox, type CustomerSelection } from "@/components/restaurant/CustomerCombobox";
 import { OrderStep2 } from "@/components/restaurant/OrderStep2";
 import { WebOrderInboxCard } from "@/components/restaurant/WebOrderInboxCard";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
@@ -37,6 +40,8 @@ export default function CounterPage() {
   const { user, tenant, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
   const isExpressRetail = !usesKitchen;
+  const customersEnabled = hasModule("usa_clientes");
+  const creditsEnabled = hasModule("usa_creditos");
 
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = isExpressRetail ? 0 : restaurantInfo?.default_tip_percentage ?? 0;
@@ -48,9 +53,15 @@ export default function CounterPage() {
 
   // Estado embebido de Caja Rápida (POS Express en 1 paso cuando usa_comandas_cocina = false)
   const [expressCart, setExpressCart] = useState<CartItem[]>([]);
-  const [expressClientName, setExpressClientName] = useState("");
+  const [expressCustomer, setExpressCustomer] = useState<CustomerSelection>({
+    customer: null,
+    displayName: "",
+  });
   const [expressCheckoutOpen, setExpressCheckoutOpen] = useState(false);
   const createExpressSale = useCreateExpressSale();
+  const { data: expressCustomerDebt = 0 } = useCustomerCreditBalance(
+    creditsEnabled ? expressCustomer.customer?.id : null
+  );
 
   const [checkoutOrder, setCheckoutOrder] = useState<Order | null>(null);
   const [closing, setClosing] = useState(false);
@@ -109,7 +120,8 @@ export default function CounterPage() {
     try {
       const closed = await createExpressSale.mutateAsync({
         waiterId: user?.id || null,
-        clientName: expressClientName.trim() || "Cliente Mostrador",
+        clientName: expressCustomer.displayName.trim() || "Cliente Mostrador",
+        customerId: expressCustomer.customer?.id || null,
         items: cartSnapshot,
         subtotal: expressTotal,
         tipAmount: data.tipAmount,
@@ -161,7 +173,7 @@ export default function CounterPage() {
       }
 
       setExpressCart([]);
-      setExpressClientName("");
+      setExpressCustomer({ customer: null, displayName: "" });
       setExpressCheckoutOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Error al cobrar la venta");
@@ -266,6 +278,8 @@ export default function CounterPage() {
             general_notes: nextNotes,
             closed_at: closedAt,
             payment_method: data.paymentMethod,
+            customer_id: data.creditCustomer?.id ?? orderSnapshot.customer_id,
+            client_name: data.creditCustomer?.name ?? orderSnapshot.client_name,
           },
           items: itemsSnapshot,
           staffName: waiterName || user?.email || "Caja",
@@ -432,6 +446,7 @@ export default function CounterPage() {
           closing={closing}
           tipRate={tipRate}
           initialCustomerId={checkoutOrder?.customer_id}
+          initialCustomerName={checkoutOrder?.client_name}
           onConfirm={handleCheckout}
         />
       </div>
@@ -665,17 +680,44 @@ export default function CounterPage() {
             />
           ) : isExpressRetail ? (
             <>
-              <div className="px-4 py-2.5 border-b border-border/60 bg-secondary/20 flex items-center justify-between gap-3">
+              <div className="px-4 py-2.5 border-b border-border/60 bg-secondary/20 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
                   <ScanBarcode className="h-4 w-4" />
                   Caja Rápida (Escanear + Cobrar)
                 </span>
-                <Input
-                  placeholder="Cliente (opcional)..."
-                  value={expressClientName}
-                  onChange={(e) => setExpressClientName(e.target.value)}
-                  className="h-8 w-52 text-xs bg-background"
-                />
+                <div className="flex items-center gap-2 min-w-0">
+                  {creditsEnabled && expressCustomer.customer && expressCustomerDebt > 0 && (
+                    <Badge
+                      variant="outline"
+                      className="h-7 px-2 text-[11px] font-semibold border-amber-300 bg-amber-50 text-amber-800 gap-1 shrink-0"
+                      title="Saldo pendiente actual del cliente en Créditos"
+                    >
+                      <BookOpenCheck className="h-3 w-3" />
+                      Fiado: ${Math.round(expressCustomerDebt).toLocaleString("es-CO")}
+                    </Badge>
+                  )}
+                  {customersEnabled ? (
+                    <div className="w-60 sm:w-64">
+                      <CustomerCombobox
+                        value={expressCustomer}
+                        onChange={setExpressCustomer}
+                        allowUnregistered
+                        compact
+                        clearable
+                        placeholder="Cliente (opcional)..."
+                      />
+                    </div>
+                  ) : (
+                    <Input
+                      placeholder="Cliente (opcional)..."
+                      value={expressCustomer.displayName}
+                      onChange={(e) =>
+                        setExpressCustomer({ customer: null, displayName: e.target.value })
+                      }
+                      className="h-8 w-52 text-xs bg-background"
+                    />
+                  )}
+                </div>
               </div>
               <div className="flex-1 overflow-hidden">
                 <OrderStep2
@@ -725,6 +767,7 @@ export default function CounterPage() {
         closing={closing}
         tipRate={tipRate}
         initialCustomerId={checkoutOrder?.customer_id}
+        initialCustomerName={checkoutOrder?.client_name}
         onConfirm={handleCheckout}
       />
 
@@ -732,13 +775,19 @@ export default function CounterPage() {
         open={expressCheckoutOpen}
         onOpenChange={setExpressCheckoutOpen}
         title="Cobrar y Cerrar Venta"
-        subtitle={expressClientName.trim() || "Cliente Mostrador"}
+        subtitle={
+          expressCustomer.customer?.name ||
+          expressCustomer.displayName.trim() ||
+          "Cliente Mostrador"
+        }
         consumedTotal={expressTotal}
         closing={createExpressSale.isPending}
         tipRate={tipRate}
         hideTipSection={isExpressRetail}
         showPrintOption
         defaultPrintReceipt={isExpressRetail}
+        initialCustomerId={expressCustomer.customer?.id}
+        initialCustomerName={!expressCustomer.customer ? expressCustomer.displayName : undefined}
         onConfirm={handleExpressConfirmPayment}
       />
     </div>
