@@ -476,14 +476,41 @@ export default function CounterPage() {
                 </p>
               </div>
             </div>
-            <div className="relative w-64">
-              <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                placeholder="Cliente (opcional)..."
-                value={expressClientName}
-                onChange={(e) => setExpressClientName(e.target.value)}
-                className="h-9 pl-8 text-xs bg-background"
-              />
+            <div className="flex items-center gap-2 min-w-0">
+              {creditsEnabled && expressCustomer.customer && expressCustomerDebt > 0 && (
+                <Badge
+                  variant="outline"
+                  className="h-8 px-2.5 text-xs font-semibold border-amber-300 bg-amber-50 text-amber-800 gap-1 shrink-0"
+                  title="Saldo pendiente actual del cliente en Créditos"
+                >
+                  <BookOpenCheck className="h-3.5 w-3.5" />
+                  Fiado: ${Math.round(expressCustomerDebt).toLocaleString("es-CO")}
+                </Badge>
+              )}
+              {customersEnabled ? (
+                <div className="w-64 sm:w-72">
+                  <CustomerCombobox
+                    value={expressCustomer}
+                    onChange={setExpressCustomer}
+                    allowUnregistered
+                    compact
+                    clearable
+                    placeholder="Cliente (opcional)..."
+                  />
+                </div>
+              ) : (
+                <div className="relative w-64">
+                  <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    placeholder="Cliente (opcional)..."
+                    value={expressCustomer.displayName}
+                    onChange={(e) =>
+                      setExpressCustomer({ customer: null, displayName: e.target.value })
+                    }
+                    className="h-9 pl-8 text-xs bg-background"
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -512,13 +539,21 @@ export default function CounterPage() {
           open={expressCheckoutOpen}
           onOpenChange={setExpressCheckoutOpen}
           title="Cobrar y Cerrar Venta"
-          subtitle={expressClientName.trim() || "Cliente Mostrador"}
+          subtitle={
+            expressCustomer.customer?.name ||
+            expressCustomer.displayName.trim() ||
+            "Cliente Mostrador"
+          }
           consumedTotal={expressTotal}
           closing={createExpressSale.isPending}
           tipRate={tipRate}
           hideTipSection={isExpressRetail}
           showPrintOption
           defaultPrintReceipt={isExpressRetail}
+          initialCustomerId={expressCustomer.customer?.id}
+          initialCustomerName={
+            !expressCustomer.customer ? expressCustomer.displayName : undefined
+          }
           onConfirm={handleExpressConfirmPayment}
         />
       </div>
