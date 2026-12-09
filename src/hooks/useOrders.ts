@@ -4,7 +4,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { Order, OrderItem } from "@/types/database";
 import { printComanda } from "@/lib/printService";
 
-export function useOrders(statuses: string[]) {
+export function useOrders(
+  statuses: string[],
+  options?: { refetchIntervalInBackground?: boolean }
+) {
   const { tenantId } = useAuth();
   return useQuery<Order[]>({
     queryKey: ["orders", tenantId ?? "none", statuses],
@@ -21,6 +24,7 @@ export function useOrders(statuses: string[]) {
       return data as Order[];
     },
     refetchInterval: 10000,
+    refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }
 

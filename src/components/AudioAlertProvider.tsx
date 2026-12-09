@@ -1,5 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrders } from "@/hooks/useOrders";
 import { useAudioStore } from "@/hooks/useAudioStore";
@@ -8,6 +10,7 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
     const [isBlocked, setIsBlocked] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const location = useLocation();
+    const queryClient = useQueryClient();
     const { user, tenantId } = useAuth();
 
     // Disable audio & order polling on public storefronts, login pages, password reset, superadmin, or when no active tenant
@@ -20,10 +23,52 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
         location.pathname.startsWith("/superadmin");
     const shouldSkipAudio = isNonPosRoute || !user || !tenantId;
 
-    // Bind strictly to the global React Query state so that it updates instantly
-    // the moment the CounterPage finishes accepting/rejecting the order and invalidates the cache.
-    const { data: inboxOrders = [] } = useOrders(shouldSkipAudio ? [] : ["pendiente_online"]);
+    // Bind strictly to the global React Query state (with background polling enabled)
+    // so alerts still fire even if the cashier is currently in another browser tab.
+    const { data: inboxOrders = [] } = useOrders(
+        shouldSkipAudio ? [] : ["pendiente_online"],
+        { refetchIntervalInBackground: !shouldSkipAudio }
+    );
     const { silencedIds } = useAudioStore();
+
+    // Instant Supabase Realtime trigger scoped strictly to the active tenant_id
+    useEffect(() => {
+        if (shouldSkipAudio || !tenantId || typeof supabase.channel !== "function") {
+            return;
+        }
+
+        const channel = supabase
+            .channel(`online-orders-audio-${tenantId}`)
+            .on(
+                "postgres_changes",
+                {
+                    event: "*",
+                    schema: "public",
+                    table: "orders",
+                    filter: `tenant_id=eq.${tenantId}`,
+                },
+                (payload) => {
+                    const nextRow = payload.new as { tenant_id?: string; status?: string } | null;
+                    const prevRow = payload.old as { tenant_id?: string; status?: string } | null;
+                    const rowTenantId = nextRow?.tenant_id ?? prevRow?.tenant_id;
+                    if (rowTenantId && rowTenantId !== tenantId) return;
+
+                    if (
+                        nextRow?.status === "pendiente_online" ||
+                        prevRow?.status === "pendiente_online"
+                    ) {
+                        queryClient.invalidateQueries({ queryKey: ["orders", tenantId] });
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            if (typeof supabase.removeChannel === "function") {
+                supabase.removeChannel(channel);
+            }
+        };
+    }, [shouldSkipAudio, tenantId, queryClient]);
 
     // Filter out orders that the user has immediately acknowledged (silenced)
     // but haven't yet been fully processed with WhatsApp timings.
