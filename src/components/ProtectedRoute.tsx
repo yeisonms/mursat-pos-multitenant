@@ -49,11 +49,16 @@ export default function ProtectedRoute({
   }
 
   if (!session) {
-    return <Navigate to="/auth" replace />;
+    return <Navigate to={requireSuperadmin ? "/admin-muvendi" : "/auth"} replace />;
   }
 
   if (isActive === false) {
-    return <Navigate to="/auth?inactive=true" replace />;
+    return (
+      <Navigate
+        to={requireSuperadmin ? "/admin-muvendi?inactive=true" : "/auth?inactive=true"}
+        replace
+      />
+    );
   }
 
   // Si la ruta exige Superadmin (Consola Mursat Solutions)

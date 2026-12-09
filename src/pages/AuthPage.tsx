@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -50,7 +50,8 @@ interface PublicBrandInfo {
   subscription_status?: string;
 }
 
-export default function AuthPage() {
+export default function AuthPage({ mode = "portal" }: { mode?: "portal" | "console" }) {
+  const isConsoleMode = mode === "console";
   const { slug } = useParams<{ slug?: string }>();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -62,8 +63,6 @@ export default function AuthPage() {
   const [passwordUpdatedBanner, setPasswordUpdatedBanner] = useState(false);
   const [inactiveAlert, setInactiveAlert] = useState(false);
   const [wrongTenantAlert, setWrongTenantAlert] = useState<string | null>(null);
-  const [storeSlugInput, setStoreSlugInput] = useState("");
-  const [showStoreSlugBox, setShowStoreSlugBox] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -168,11 +167,15 @@ export default function AuthPage() {
     }
 
     if (isSuperadmin && !isSupportMode) {
-      navigate("/superadmin", { replace: true });
+      if (isConsoleMode) {
+        navigate("/superadmin", { replace: true });
+      }
       return;
     }
     if (!tenantId && role === "admin") {
-      navigate("/superadmin", { replace: true });
+      if (isConsoleMode) {
+        navigate("/superadmin", { replace: true });
+      }
       return;
     }
     const dest =
@@ -187,6 +190,7 @@ export default function AuthPage() {
     tenantId,
     isSuperadmin,
     isSupportMode,
+    isConsoleMode,
     modules,
     profileLoading,
     isPasswordRecovery,
@@ -675,11 +679,18 @@ export default function AuthPage() {
 
         <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-xl p-7 sm:p-10">
           <div className="mb-7">
+            {isConsoleMode && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-[#0052CC] border border-blue-200 mb-3">
+                Consola Privada Superadmin
+              </span>
+            )}
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
               {isForgotPassword
                 ? "Recuperar Contraseña"
                 : isSignUp
                 ? "Crear cuenta inicial"
+                : isConsoleMode
+                ? "Acceso Administración"
                 : "Iniciar Sesión"}
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
@@ -687,9 +698,41 @@ export default function AuthPage() {
                 ? "Te enviaremos un enlace a tu correo para asignar una nueva contraseña."
                 : isSignUp
                 ? `Registro en plataforma ${BRAND.productName}`
-                : "Accede a tu consola de administración o al punto de venta de tu negocio."}
+                : isConsoleMode
+                ? "Ingresa con tu cuenta de administración para gestionar negocios, planes y módulos."
+                : "Ingresa con tu correo y contraseña para abrir el punto de venta y panel de tu negocio."}
             </p>
           </div>
+
+          {!isConsoleMode && session && isSuperadmin && !isSupportMode && !isForgotPassword && (
+            <div className="mb-5 rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-slate-800 space-y-2">
+              <p className="leading-relaxed">
+                Tienes sesión de administración activa (<strong>{user?.email}</strong>). Puedes ir a
+                tu consola o iniciar sesión aquí con la cuenta de cualquier comercio.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate("/superadmin")}
+                  className="h-7 text-[11px] bg-[#0066FF] hover:bg-[#0052CC] text-white"
+                >
+                  Ir a Consola {BRAND.productName}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    await signOut();
+                  }}
+                  className="h-7 text-[11px] bg-white"
+                >
+                  Cerrar sesión
+                </Button>
+              </div>
+            </div>
+          )}
 
           {passwordUpdatedBanner && !isForgotPassword && (
             <Alert className="mb-6 rounded-2xl border-emerald-200 bg-emerald-50 text-emerald-950">
@@ -860,49 +903,19 @@ export default function AuthPage() {
                     {isSignUp ? "Iniciar sesión" : "Crear cuenta"}
                   </button>
                 </div>
-              ) : !showStoreSlugBox ? (
-                <div className="text-center text-xs text-slate-500">
-                  <span>¿Tienes enlace exclusivo de tienda?</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowStoreSlugBox(true)}
-                    className="text-blue-600 font-bold hover:underline ml-1.5"
-                  >
-                    Ir al portal de mi negocio
-                  </button>
-                </div>
               ) : (
-                <div className="space-y-2">
-                  <Label htmlFor="store-slug-jump" className="text-[11px] font-semibold text-slate-600">
-                    Identificador de tu negocio (slug)
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="store-slug-jump"
-                      placeholder="ej: aura-cosmeticos"
-                      value={storeSlugInput}
-                      onChange={(e) => setStoreSlugInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          const clean = storeSlugInput.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
-                          if (clean) navigate(`/login/${clean}`);
-                        }
-                      }}
-                      className="h-9 text-xs rounded-xl"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        const clean = storeSlugInput.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
-                        if (clean) navigate(`/login/${clean}`);
-                      }}
-                      className="h-9 px-3 text-xs rounded-xl shrink-0"
-                    >
-                      Entrar
-                    </Button>
-                  </div>
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+                  <span>
+                    {isConsoleMode
+                      ? "Portal exclusivo de administración"
+                      : "Te llevamos directo a tu negocio al entrar."}
+                  </span>
+                  <Link
+                    to="/home"
+                    className="text-[#0066FF] font-semibold hover:underline shrink-0"
+                  >
+                    ← Volver a muvendi.app
+                  </Link>
                 </div>
               )}
             </div>

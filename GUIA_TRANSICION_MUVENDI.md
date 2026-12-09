@@ -72,7 +72,7 @@ La plataforma distingue automáticamente a dónde enviar a cada persona al inici
 
 | Tipo de usuario | Cómo está en `profiles` | URL recomendada de ingreso | A dónde lo lleva |
 | :--- | :--- | :--- | :--- |
-| **Dueño de plataforma (Tú)** | `is_superadmin = true`, `tenant_id = null` | `https://muvendi.app/auth` | Consola SaaS **Muvendi** (`/superadmin`) |
+| **Dueño de plataforma (Tú)** | `is_superadmin = true`, `tenant_id = null` | `https://muvendi.app/admin-muvendi` *(guarda este enlace en favoritos; también funciona `/auth`)* | Consola SaaS **Muvendi** (`/superadmin`) |
 | **Admin / Cajero / Mesero / Domiciliario de un negocio** | `is_superadmin = false`, `tenant_id = <ID del negocio>` | `https://muvendi.app/login/<slug>` *(con logo y color del local)* **o** `https://muvendi.app/auth` | Directo al módulo asignado a su rol dentro de su negocio (`/admin/...` o `/restaurant/...`) |
 | **Cliente final (comprador)** | Sin cuenta (`anon`) | `https://muvendi.app/t/<slug>` | Tienda pública 100% marca blanca del comercio (y se instala en el celular con el nombre/logo del comercio) |
 
@@ -90,8 +90,8 @@ La plataforma distingue automáticamente a dónde enviar a cada persona al inici
 
 ## Paso 6 — Checklist de prueba final tras conectar dominio y correo
 
-- [ ] Entrar a `/auth`: se ve el logo completo **Muvendi · Vende fácil. Controla todo** sin rastro del nombre anterior.
-- [ ] Iniciar sesión con tu cuenta Superadmin: la barra superior muestra el isotipo azul **Muvendi** y **Consola Central Multi-Negocio**.
+- [ ] Entrar a `/auth`: portal limpio para cualquier comercio (y si estás en `/admin-muvendi`, acceso directo a la Consola Muvendi).
+- [ ] Iniciar sesión con tu cuenta Superadmin en `/admin-muvendi`: la barra superior muestra el isotipo azul **Muvendi** y **Consola Central Multi-Negocio**.
 - [ ] Entrar en **Modo Soporte** a un negocio: el cintillo superior dice **Modo Soporte Muvendi** y **Volver a Consola Muvendi**.
 - [ ] Probar **«¿Olvidaste tu contraseña?»** en `/login/<slug>`: llega el correo firmado por **Muvendi**, abre `/reset-password?slug=<slug>` y al guardar redirige al login del negocio sin errores.
 - [ ] Abrir `/t/<slug>` en el celular: al instalar / agregar a inicio toma el **nombre y logo del comercio**, no el de Muvendi.

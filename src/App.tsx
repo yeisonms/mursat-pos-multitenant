@@ -131,9 +131,10 @@ const App = () => {
                   <Route path="/menu" element={<StorePage />} />
                   <Route path="/menu/checkout" element={<CheckoutPage />} />
 
-                  {/* PORTAL 2 (Login): Corporativo (/auth), Marca Blanca (/login/:slug) y Recuperación */}
-                  <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/login/:slug" element={<AuthPage />} />
+                  {/* PORTAL 2 (Login): Universal Comercios (/auth), Marca Blanca (/login/:slug), Consola (/admin-muvendi) y Recuperación */}
+                  <Route path="/auth" element={<AuthPage mode="portal" />} />
+                  <Route path="/admin-muvendi" element={<AuthPage mode="console" />} />
+                  <Route path="/login/:slug" element={<AuthPage mode="portal" />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                   {/* PORTAL 1: Consola Master de Mursat Solutions (/superadmin) */}

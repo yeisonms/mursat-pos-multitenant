@@ -20,6 +20,7 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
         location.pathname.startsWith("/t/") ||
         location.pathname.startsWith("/login/") ||
         location.pathname.startsWith("/auth") ||
+        location.pathname.startsWith("/admin-muvendi") ||
         location.pathname.startsWith("/reset-password") ||
         location.pathname.startsWith("/superadmin");
     const shouldSkipAudio = isNonPosRoute || !user || !tenantId;

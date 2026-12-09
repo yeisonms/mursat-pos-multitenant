@@ -24,7 +24,7 @@ export default function SuperadminLayout() {
 
   const handleLogout = async () => {
     await signOut();
-    navigate("/auth", { replace: true });
+    navigate("/admin-muvendi", { replace: true });
   };
 
   return (
