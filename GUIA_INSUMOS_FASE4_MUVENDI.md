@@ -139,11 +139,11 @@ Copia este bloque, llena lo que ya tengas (no tienes que tener todo al tiempo; p
 INSUMOS FASE 4 — MUVENDI
 
 1. Tienda Online Demo pública:
-   - Slug principal: /t/______________________
+   - Slug principal: /t/aura-cosmeticos____________________
    - (Opcional) Segundo slug: /t/______________________
 
 2. Capturas reales:
-   - ¿Ya las subiste al chat o a public/landing/real/? [ Sí / Pendiente ]
+   - ¿Ya las subiste al chat o a public/landing/real/? [ Sí]
 
 3. Video demo:
    - Enlace de YouTube o ruta del MP4: ______________________

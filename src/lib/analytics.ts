@@ -2,6 +2,7 @@ declare global {
   interface Window {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
+    fbq?: (...args: unknown[]) => void;
   }
 }
 
@@ -15,8 +16,9 @@ export type MuvendiAnalyticsEvent =
   | "view_real_screenshot";
 
 /**
- * Envía eventos de conversión a Google Tag / GA4 (`GTM-N6TV925Z`) de forma segura
- * sin lanzar errores en entornos de prueba, SSR o bloqueadores de anuncios.
+ * Envía eventos de conversión a Google Tag / GA4 (`GTM-N6TV925Z`) y Meta Pixel
+ * (`2260180094560501`) de forma segura sin lanzar errores en entornos de prueba
+ * o bloqueadores de anuncios.
  */
 export function trackEvent(
   eventName: MuvendiAnalyticsEvent,
@@ -24,12 +26,32 @@ export function trackEvent(
 ): void {
   if (typeof window === "undefined") return;
   try {
+    // 1. Google Tag / GA4
     if (typeof window.gtag === "function") {
       window.gtag("event", eventName, params ?? {});
-      return;
-    }
-    if (Array.isArray(window.dataLayer)) {
+    } else if (Array.isArray(window.dataLayer)) {
       window.dataLayer.push({ event: eventName, ...(params ?? {}) });
+    }
+
+    // 2. Meta Pixel (Facebook / Instagram Ads)
+    if (typeof window.fbq === "function") {
+      if (eventName === "generate_lead") {
+        window.fbq("track", "Lead", {
+          content_name: String(params?.plan_label || "Demo Muvendi"),
+          ...(params ?? {}),
+        });
+      } else if (eventName === "view_comparison_table") {
+        window.fbq("track", "ViewContent", {
+          content_name: "Comparativa de Planes Muvendi",
+          ...(params ?? {}),
+        });
+      } else if (eventName === "open_demo_store") {
+        window.fbq("trackCustom", "OpenDemoStore", params ?? {});
+      } else if (eventName === "demo_pos_checkout") {
+        window.fbq("trackCustom", "DemoPosCheckout", params ?? {});
+      } else if (eventName === "plan_recommender_used") {
+        window.fbq("trackCustom", "PlanRecommenderUsed", params ?? {});
+      }
     }
   } catch {
     // Nunca interrumpir la interacción del usuario si analytics está bloqueado.
