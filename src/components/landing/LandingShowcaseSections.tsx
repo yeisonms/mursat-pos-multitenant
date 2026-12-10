@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RealScreenShowcase } from "@/components/landing/RealScreenShowcase";
 import { BRAND } from "@/config/brand";
+import { trackEvent } from "@/lib/analytics";
 
 export const DEMO_STORE_SLUG = "aura-cosmeticos";
 export const DEMO_STORE_PATH = `/t/${DEMO_STORE_SLUG}`;
@@ -90,6 +91,7 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                     href={DEMO_STORE_PATH}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent("open_demo_store", { source: "qr_card" })}
                     className="inline-flex items-center gap-1 text-xs font-extrabold text-[#0B1F4B] hover:text-[#0065FF] transition-colors"
                   >
                     Abrir ahora
@@ -131,7 +133,12 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                 asChild
                 className="h-11 px-5 rounded-xl text-[15px] font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2"
               >
-                <a href={DEMO_STORE_PATH} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={DEMO_STORE_PATH}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent("open_demo_store", { source: "pillar_cta" })}
+                >
                   Probar tienda demo en vivo
                   <ExternalLink className="h-4 w-4" />
                 </a>
@@ -436,6 +443,7 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                 href={DEMO_STORE_PATH}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackEvent("open_demo_store", { source: "bento_card" })}
                 className="rounded-xl bg-[#F1F6FC] hover:bg-[#0065FF]/10 px-3 py-2 flex items-center justify-between text-xs font-bold text-[#0B1F4B] transition-colors"
               >
                 <span className="truncate">Probar {DEMO_STORE_PATH}</span>

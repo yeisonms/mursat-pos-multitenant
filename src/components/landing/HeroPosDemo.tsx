@@ -9,6 +9,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
+import { trackEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 
 interface DemoProduct {
@@ -107,6 +108,11 @@ export function HeroPosDemo() {
       total: soldTotal,
       method: payMethod,
       units: soldUnits,
+    });
+    trackEvent("demo_pos_checkout", {
+      total_cop: soldTotal,
+      units: soldUnits,
+      payment_method: payMethod,
     });
   };
 

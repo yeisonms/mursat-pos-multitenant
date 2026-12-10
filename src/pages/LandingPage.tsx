@@ -27,6 +27,7 @@ import {
 import { BRAND } from "@/config/brand";
 import { SAAS_PLANS, type PlanCode } from "@/lib/themes";
 import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
+import { trackEvent } from "@/lib/analytics";
 import { HeroPosDemo } from "@/components/landing/HeroPosDemo";
 import {
   IndustryPreviewCard,
@@ -265,6 +266,15 @@ export default function LandingPage() {
     const contextText = planLabel
       ? `¡Hola! 👋 Quiero solicitar una demo de *Muvendi* y conocer más sobre el *${planLabel}* (${cycleLabel}).`
       : "¡Hola! 👋 Quiero solicitar una demo de *Muvendi* para mi negocio.";
+
+    trackEvent("generate_lead", {
+      plan_label: planLabel || "Demo General",
+      billing_cycle: cycleLabel,
+    });
+    trackEvent("click_demo_whatsapp", {
+      plan_label: planLabel || "Demo General",
+      billing_cycle: cycleLabel,
+    });
 
     if (commercialWaPhone) {
       window.open(

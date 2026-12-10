@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { trackEvent } from "@/lib/analytics";
 
 interface RealScreenShowcaseProps {
   src: string;
@@ -35,6 +36,11 @@ export function RealScreenShowcase({
 }: RealScreenShowcaseProps) {
   const [zoomOpen, setZoomOpen] = useState(false);
 
+  const handleOpenZoom = () => {
+    setZoomOpen(true);
+    trackEvent("view_real_screenshot", { screen_title: title });
+  };
+
   return (
     <>
       <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xl shadow-[#0B1F4B]/10 overflow-hidden group">
@@ -51,7 +57,7 @@ export function RealScreenShowcase({
             </span>
             <button
               type="button"
-              onClick={() => setZoomOpen(true)}
+              onClick={handleOpenZoom}
               className="inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-2 py-1 text-[10px] font-bold text-white transition-colors"
               aria-label={`Ampliar captura: ${title}`}
             >
@@ -64,7 +70,7 @@ export function RealScreenShowcase({
         {/* Imagen real clicable para ampliar */}
         <button
           type="button"
-          onClick={() => setZoomOpen(true)}
+          onClick={handleOpenZoom}
           className={`relative block w-full ${aspectClassName} bg-[#F1F6FC] overflow-hidden text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0065FF]`}
           aria-label={`Ver en pantalla completa: ${title}`}
         >

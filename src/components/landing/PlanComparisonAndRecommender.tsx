@@ -12,6 +12,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { SAAS_PLANS, type PlanCode } from "@/lib/themes";
+import { trackEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -276,7 +277,14 @@ export function PlanComparisonAndRecommender({ billingCycle, onRequestDemo }: Pr
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setBusinessType(opt.id)}
+                      onClick={() => {
+                        setBusinessType(opt.id);
+                        const nextRec = computeRecommendedPlan(opt.id, selectedNeeds);
+                        trackEvent("plan_recommender_used", {
+                          business_type: opt.id,
+                          recommended_plan: nextRec.planCode,
+                        });
+                      }}
                       className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left text-sm font-bold transition-all ${
                         active
                           ? "border-[#0065FF] bg-[#F1F6FC] text-[#0B1F4B] ring-1 ring-[#0065FF]"
@@ -377,7 +385,15 @@ export function PlanComparisonAndRecommender({ billingCycle, onRequestDemo }: Pr
       >
         <button
           type="button"
-          onClick={() => setShowComparisonTable((v) => !v)}
+          onClick={() =>
+            setShowComparisonTable((v) => {
+              const next = !v;
+              if (next) {
+                trackEvent("view_comparison_table", { billing_cycle: billingCycle });
+              }
+              return next;
+            })
+          }
           className="w-full px-6 py-4 flex items-center justify-between gap-3 bg-[#F1F6FC]/70 hover:bg-[#F1F6FC] transition-colors text-left"
         >
           <div>
