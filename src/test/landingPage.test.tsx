@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import LandingPage from "@/pages/LandingPage";
 import { SAAS_PLANS, getPlanMaxUsers, getRecommendedModulesForPlan } from "@/lib/themes";
+import { computeRecommendedPlan } from "@/components/landing/PlanComparisonAndRecommender";
 
 describe("LandingPage comercial y planes oficiales de Muvendi", () => {
   it("define límites de usuarios y módulos recomendados para Plan Esencial y Plan Pro", () => {
@@ -38,22 +39,58 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     );
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Vende fácil/i);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Controla todo/i);
+    expect(screen.getByText(/Desde \$59\.900 al mes/i)).toBeInTheDocument();
     expect(screen.getByText("Plan Esencial")).toBeInTheDocument();
-    expect(screen.getByText("Plan Pro")).toBeInTheDocument();
+    expect(screen.getAllByText("Plan Pro").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Plan Empresarial")).toBeInTheDocument();
 
-    // Cambiar de industria
-    fireEvent.click(screen.getByRole("button", { name: /Restaurantes & Cafés/i }));
+    // Probar el simulador POS interactivo del Hero (cobra la venta precargada y descuenta stock)
+    expect(screen.getByText("Stock: 8")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Cobrar venta/i));
+    expect(screen.getByText(/Venta #1048 cobrada/i)).toBeInTheDocument();
+    expect(screen.getByText("Stock: 7")).toBeInTheDocument();
+
+    // Cambiar de industria y verificar vista visual del módulo correspondiente
+    fireEvent.click(screen.getByText(/Restaurantes & Cafés/i));
     expect(
       screen.getByText(/Salas, mesas, comandas en cocina y domicilios sin enredos/i)
     ).toBeInTheDocument();
+    expect(screen.getByText(/Comanda #42 enviada a Cocina/i)).toBeInTheDocument();
+
+    // Verificar los 3 pilares diferenciales y el Bento Grid
+    expect(screen.getByText(/Tu negocio abierto, incluso cuando cierras/i)).toBeInTheDocument();
+    expect(screen.getByText(/Vender mucho no siempre significa ganar mucho/i)).toBeInTheDocument();
+    expect(screen.getByText(/Que tu inventario no vuelva a ser una sorpresa/i)).toBeInTheDocument();
+    expect(screen.getByText(/Todo tu negocio conectado/i)).toBeInTheDocument();
 
     // Cambiar a facturación trimestral (-12%)
-    fireEvent.click(screen.getByRole("button", { name: /Trimestral/i }));
+    fireEvent.click(screen.getByText(/^Trimestral$/i));
     expect(screen.getAllByText(/Facturado trimestralmente/i).length).toBe(3);
 
     // Cambiar a facturación anual (-20%)
-    fireEvent.click(screen.getByRole("button", { name: /Pago Anual/i }));
+    fireEvent.click(screen.getByText(/Pago Anual/i));
     expect(screen.getAllByText(/Facturado anualmente/i).length).toBe(3);
+
+    // Verificar sección de Confianza, argumento $1.000/día, comparador, recomendador y 10 FAQs
+    expect(screen.getByText(/Tu negocio merece tecnología en la que puedas confiar/i)).toBeInTheDocument();
+    expect(screen.getByText(/\$1\.000 adicionales al día/i)).toBeInTheDocument();
+    expect(screen.getByText(/Comparativa detallada entre planes/i)).toBeInTheDocument();
+    expect(screen.getByText(/Descubre qué plan es ideal para ti/i)).toBeInTheDocument();
+    expect(screen.getByText(/¿Muvendi incluye facturación electrónica DIAN\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tu negocio ya tiene suficiente trabajo/i)).toBeInTheDocument();
+
+    // Probar recomendador interactivo en UI (Tienda sin extras -> Esencial; marcar alto flujo -> Empresarial)
+    expect(screen.getByText("Muvendi Esencial")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Más de 8 usuarios, múltiples impresoras o alto flujo/i));
+    expect(screen.getByText("Muvendi Empresarial")).toBeInTheDocument();
+  }, 15000);
+
+  it("recomienda el plan correcto según tipo de negocio y necesidades reales", () => {
+    expect(computeRecommendedPlan("retail", []).planCode).toBe("emprendedor");
+    expect(computeRecommendedPlan("retail", ["online_store"]).planCode).toBe("pro");
+    expect(computeRecommendedPlan("heladeria", []).planCode).toBe("pro");
+    expect(computeRecommendedPlan("retail", ["credits_suppliers"]).planCode).toBe("pro");
+    expect(computeRecommendedPlan("restaurante", ["high_volume"]).planCode).toBe("empresarial");
   });
 });
