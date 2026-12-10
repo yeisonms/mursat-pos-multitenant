@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,7 +7,7 @@ import {
   BookOpenCheck,
   Building2,
   CheckCircle2,
-  MessageCircle,
+  ExternalLink,
   Package,
   Printer,
   QrCode,
@@ -17,83 +18,83 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RealScreenShowcase } from "@/components/landing/RealScreenShowcase";
+import { BRAND } from "@/config/brand";
+
+export const DEMO_STORE_SLUG = "aura-cosmeticos";
+export const DEMO_STORE_PATH = `/t/${DEMO_STORE_SLUG}`;
+export const DEMO_STORE_URL = `${BRAND.companyWebsite}${DEMO_STORE_PATH}`;
 
 interface LandingShowcaseSectionsProps {
   onRequestDemo: (context?: string) => void;
 }
 
 /**
- * Fase 2:
- * 1) Tres pilares diferenciales orientados a beneficio real (Tienda QR, Finanzas/Fiados/Proveedores, Inventario Inteligente).
+ * Fase 2 + Fase 4:
+ * 1) Tres pilares diferenciales con capturas reales del software (click-to-zoom),
+ *    tienda demo pública en vivo (/t/aura-cosmeticos) y código QR escaneable.
  * 2) Cuadrícula Bento moderna con mini-visualizaciones reales de la interfaz Muvendi.
  */
 export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectionsProps) {
+  const [financeTab, setFinanceTab] = useState<"pg" | "proveedores">("pg");
+
   return (
     <section id="funciones" className="py-16 sm:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20 sm:space-y-24">
         {/* ─── PILAR 1: TIENDA ONLINE CON CÓDIGO QR ─── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          <div className="lg:col-span-6 order-2 lg:order-1">
-            <div className="rounded-3xl border border-slate-200/90 bg-gradient-to-br from-[#F1F6FC] via-white to-[#00C9C4]/10 p-5 sm:p-7 shadow-xl shadow-[#0B1F4B]/5 space-y-4">
-              {/* Mockup de tienda móvil marca blanca */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                <div className="sm:col-span-7 rounded-2xl border border-slate-200 bg-white shadow-md overflow-hidden">
-                  <div className="bg-[#0B1F4B] text-white px-3.5 py-2.5 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-extrabold">Tu Marca Aquí</p>
-                      <p className="text-[10px] text-[#00C9C4]">muvendi.app/t/tu-negocio</p>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-300">
-                      Abierto
-                    </span>
-                  </div>
-                  <div className="p-3 space-y-2">
-                    {[
-                      { name: "Combo Especial Destacado", price: "$28.000", tag: "Popular" },
-                      { name: "Producto Catálogo QR", price: "$42.000", tag: "Disponible" },
-                    ].map((p) => (
-                      <div
-                        key={p.name}
-                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#F1F6FC]/60 px-2.5 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#0B1F4B] truncate">{p.name}</p>
-                          <p className="text-[11px] font-extrabold text-[#0065FF]">{p.price}</p>
-                        </div>
-                        <span className="w-6 h-6 rounded-full bg-[#0065FF] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                          +
-                        </span>
-                      </div>
-                    ))}
-                    <div className="rounded-xl bg-[#0065FF] text-white text-center py-2 text-xs font-bold">
-                      Hacer pedido · $70.000
-                    </div>
-                  </div>
+          <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
+            <RealScreenShowcase
+              src="/landing/real/captura-tienda-qr.webp"
+              alt="Captura real de la tienda online marca blanca Aura Cosméticos funcionando en Muvendi"
+              title="Aura Cosméticos · Tienda Online Marca Blanca"
+              badgeText="Demo real en vivo"
+              caption="Catálogo público con el logo, colores y dominio de tu comercio. Tus clientes arman el pedido desde el celular y llega directo al POS."
+              icon={<Smartphone className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+              aspectClassName="aspect-[16/10]"
+            />
+
+            {/* Tarjeta QR real escaneable -> https://muvendi.app/t/aura-cosmeticos */}
+            <div className="rounded-2xl border border-[#00C9C4]/40 bg-gradient-to-r from-[#F1F6FC] via-white to-[#00C9C4]/10 p-4 shadow-md shadow-[#0B1F4B]/5 flex flex-col sm:flex-row items-center gap-4">
+              <div className="shrink-0 rounded-xl bg-white p-2.5 border border-slate-200 shadow-sm">
+                <QRCodeSVG
+                  value={DEMO_STORE_URL}
+                  size={88}
+                  level="M"
+                  fgColor="#0B1F4B"
+                  bgColor="#FFFFFF"
+                  aria-label="Código QR escaneable de la tienda demo Aura Cosméticos"
+                />
+              </div>
+              <div className="space-y-1.5 text-center sm:text-left min-w-0 flex-1">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0B1F4B] text-[#00C9C4] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide">
+                  <QrCode className="h-3 w-3" />
+                  Escanea desde tu celular
                 </div>
-
-                {/* Tarjeta QR + Alerta en POS */}
-                <div className="sm:col-span-5 space-y-3">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center space-y-2 shadow-sm">
-                    <div className="w-16 h-16 mx-auto rounded-2xl bg-[#0B1F4B] text-[#00C9C4] flex items-center justify-center">
-                      <QrCode className="h-9 w-9" />
-                    </div>
-                    <p className="text-xs font-extrabold text-[#0B1F4B]">Código QR listo</p>
-                    <p className="text-[11px] text-slate-500 leading-snug">
-                      Compártelo en Instagram, WhatsApp o mesas. Sin comisiones.
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-[#00C9C4]/50 bg-white p-3 shadow-sm space-y-1">
-                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#0B1F4B]">
-                      <Bell className="h-3.5 w-3.5 text-[#00C9C4]" />
-                      Pedido Web #105
-                    </div>
-                    <p className="text-[11px] text-slate-600">
-                      Suena en caja y confirmas por WhatsApp en 1 clic.
-                    </p>
-                  </div>
+                <p className="text-sm font-extrabold text-[#0B1F4B]">
+                  Prueba nuestra tienda demo en vivo
+                </p>
+                <p className="text-xs text-slate-600 leading-snug">
+                  Explora el catálogo real de{" "}
+                  <strong className="text-[#0B1F4B]">Aura Cosméticos</strong> exactamente como lo
+                  verán tus clientes.
+                </p>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+                  <span className="text-[11px] font-mono font-bold text-[#0065FF] bg-[#0065FF]/10 px-2 py-0.5 rounded-md">
+                    muvendi.app/t/aura-cosmeticos
+                  </span>
+                  <a
+                    href={DEMO_STORE_PATH}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-extrabold text-[#0B1F4B] hover:text-[#0065FF] transition-colors"
+                  >
+                    Abrir ahora
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
                 </div>
               </div>
             </div>
@@ -125,13 +126,22 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                 </li>
               ))}
             </ul>
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button
+                asChild
+                className="h-11 px-5 rounded-xl text-[15px] font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2"
+              >
+                <a href={DEMO_STORE_PATH} target="_blank" rel="noopener noreferrer">
+                  Probar tienda demo en vivo
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              </Button>
               <Button
                 variant="outline"
                 onClick={() => onRequestDemo("Tienda Online con Código QR")}
-                className="h-11 px-5 rounded-xl text-[15px] font-bold border-[#0065FF]/35 text-[#0065FF] hover:bg-[#F1F6FC] gap-2"
+                className="h-11 px-5 rounded-xl text-[15px] font-bold border-[#0B1F4B]/20 text-[#0B1F4B] hover:bg-[#F1F6FC] gap-2"
               >
-                Conocer una tienda de demostración
+                Quiero mi tienda con QR
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </div>
@@ -177,129 +187,96 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
             </div>
           </div>
 
-          <div className="lg:col-span-6">
-            <div className="rounded-3xl border border-slate-200/90 bg-gradient-to-br from-[#F1F6FC] via-white to-[#0065FF]/5 p-5 sm:p-7 shadow-xl shadow-[#0B1F4B]/5 space-y-4">
-              {/* Mini panel financiero */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-[#0B1F4B] text-white p-4 space-y-1">
-                  <p className="text-[11px] font-semibold text-slate-300">Utilidad Neta del Mes</p>
-                  <p className="text-2xl font-extrabold text-white">$6.420.000</p>
-                  <p className="text-[11px] font-bold text-[#00C9C4] flex items-center gap-1">
-                    <TrendingUp className="h-3.5 w-3.5" />
-                    Margen neto 34% · P&amp;G real
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-1 shadow-sm">
-                  <p className="text-[11px] font-semibold text-slate-500">Arqueo de Caja Hoy</p>
-                  <p className="text-2xl font-extrabold text-[#0B1F4B]">$1.850.000</p>
-                  <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Cuadrado al peso · transferYA
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2 shadow-sm">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-[#0B1F4B] flex items-center gap-1.5">
-                      <BookOpenCheck className="h-4 w-4 text-[#0065FF]" />
-                      Fiados por cobrar
-                    </span>
-                    <span className="text-[11px] font-bold text-amber-700">$485.000</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] bg-[#F1F6FC] rounded-lg px-2.5 py-1.5">
-                    <span className="font-semibold text-slate-700">Daniela Castro</span>
-                    <span className="font-bold text-emerald-700 flex items-center gap-1">
-                      <MessageCircle className="h-3 w-3" /> Cobrar WA
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2 shadow-sm">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-[#0B1F4B] flex items-center gap-1.5">
-                      <Building2 className="h-4 w-4 text-[#00C9C4]" />
-                      Proveedores
-                    </span>
-                    <span className="text-[11px] font-bold text-rose-600">1 vence pronto</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] bg-amber-50 rounded-lg px-2.5 py-1.5">
-                    <span className="font-semibold text-slate-700 truncate">Dist. Aromas</span>
-                    <span className="font-bold text-amber-800 shrink-0">Vence en 3d</span>
-                  </div>
-                </div>
-              </div>
+          <div className="lg:col-span-6 space-y-3">
+            {/* Selector de capturas reales: P&G vs Proveedores */}
+            <div className="inline-flex rounded-xl bg-[#F1F6FC] p-1 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setFinanceTab("pg")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  financeTab === "pg"
+                    ? "bg-[#0B1F4B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0B1F4B]"
+                }`}
+              >
+                <TrendingUp className="h-3.5 w-3.5" />
+                Rentabilidad (P&amp;G)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFinanceTab("proveedores")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  financeTab === "proveedores"
+                    ? "bg-[#0B1F4B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0B1F4B]"
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                Proveedores y Facturas
+              </button>
             </div>
+
+            {financeTab === "pg" ? (
+              <RealScreenShowcase
+                src="/landing/real/captura-finanzas-creditos.webp"
+                alt="Captura real del Estado de Resultados P&G y Ganancia Neta Real en Muvendi"
+                title="Estado de Resultados (P&G) y Punto de Equilibrio"
+                badgeText="Cálculo en vivo"
+                caption="Ventas netas menos costo real de inventario, mermas y gastos operativos. Sabe exactamente cuánto te queda libre y en qué día superas tu punto de equilibrio."
+                icon={<TrendingUp className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+                aspectClassName="aspect-[16/9]"
+                footer={
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-600">
+                      Ventas netas · Costo Kardex · Gastos fijos · Punto de equilibrio
+                    </span>
+                    <span className="font-bold text-emerald-700">Exportable a Excel</span>
+                  </div>
+                }
+              />
+            ) : (
+              <RealScreenShowcase
+                src="/landing/real/captura-proveedores.webp"
+                alt="Captura real del módulo de Proveedores y Cuentas por Pagar en Muvendi"
+                title="Proveedores y Cuentas por Pagar"
+                badgeText="Semáforo de facturas"
+                caption="Controla cuánto debes a cada proveedor, fechas de vencimiento, abonos parciales y búsqueda inversa para saber quién te surte cada producto."
+                icon={<Building2 className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+                aspectClassName="aspect-[16/9]"
+                footer={
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-600">
+                      Directorio por producto · Abonos parciales · Saldos al día
+                    </span>
+                    <span className="font-bold text-[#0065FF]">Vinculado a Gastos</span>
+                  </div>
+                }
+              />
+            )}
           </div>
         </div>
 
         {/* ─── PILAR 3: INVENTARIO INTELIGENTE ─── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           <div className="lg:col-span-6 order-2 lg:order-1">
-            <div className="rounded-3xl border border-slate-200/90 bg-gradient-to-br from-[#F1F6FC] via-white to-[#00C9C4]/10 p-5 sm:p-7 shadow-xl shadow-[#0B1F4B]/5 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F4B] flex items-center gap-1.5">
-                  <Package className="h-4 w-4 text-[#0065FF]" />
-                  Kardex, Stock y Proveedores
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#00C9C4]/15 text-[#0B1F4B] text-[11px] font-extrabold">
-                  CPP automático
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {[
-                  {
-                    name: "Loción Vainilla 100ml",
-                    detail: "Compra Factura #FE-410 (+24 und)",
-                    metric: "Stock: 34 und",
-                    sub: "Costo CPP: $34.200",
-                    tone: "ok",
-                  },
-                  {
-                    name: "Protector Solar SPF50",
-                    detail: "Mínimo configurado: 5 und",
-                    metric: "Quedan 2 und",
-                    sub: "Alerta stock bajo",
-                    tone: "low",
-                  },
-                  {
-                    name: "Helado Artesanal (Receta)",
-                    detail: "Descuenta gramos, conos y empaques",
-                    metric: "Kardex en vivo",
-                    sub: "Sin fugas de merma",
-                    tone: "blue",
-                  },
-                ].map((row) => (
-                  <div
-                    key={row.name}
-                    className="rounded-2xl bg-white border border-slate-200/90 px-4 py-3 flex items-center justify-between gap-3 shadow-sm"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-[#0B1F4B] truncate">
-                        {row.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">{row.detail}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          row.tone === "low"
-                            ? "bg-amber-100 text-amber-800"
-                            : row.tone === "blue"
-                            ? "bg-[#0065FF]/10 text-[#0065FF]"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {row.metric}
-                      </span>
-                      <p className="text-[10px] text-slate-500 mt-0.5">{row.sub}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <RealScreenShowcase
+              src="/landing/real/captura-heladeria-recetas.webp"
+              alt="Captura real de Inventario Inteligente, Recetas y Márgenes Brutos en Muvendi"
+              title="Recetas, Escandallos e Inventario Inteligente"
+              badgeText="CPP automático"
+              caption="Vincula ingredientes, empaques y sabores a cada producto o usa stock directo 1 a 1 con alertas tempranas antes de quedarte sin mercancía."
+              icon={<Package className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+              aspectClassName="aspect-[16/9]"
+              footer={
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#0B1F4B]">
+                    <Bell className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />
+                    Kardex en vivo · Alertas de mínimo · Etiquetas de barras
+                  </span>
+                  <span className="font-bold text-[#0065FF]">Importa desde Excel</span>
+                </div>
+              }
+            />
           </div>
 
           <div className="lg:col-span-6 order-1 lg:order-2 space-y-5">
@@ -455,10 +432,15 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                   WhatsApp.
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F1F6FC] px-3 py-2 flex items-center justify-between text-xs font-bold text-[#0B1F4B]">
-                <span className="truncate">/t/tu-negocio</span>
-                <QrCode className="h-4 w-4 text-[#0065FF] shrink-0" />
-              </div>
+              <a
+                href={DEMO_STORE_PATH}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl bg-[#F1F6FC] hover:bg-[#0065FF]/10 px-3 py-2 flex items-center justify-between text-xs font-bold text-[#0B1F4B] transition-colors"
+              >
+                <span className="truncate">Probar {DEMO_STORE_PATH}</span>
+                <ExternalLink className="h-4 w-4 text-[#0065FF] shrink-0" />
+              </a>
             </div>
 
             {/* Bento 5 (4 cols): Control de fiados y proveedores */}

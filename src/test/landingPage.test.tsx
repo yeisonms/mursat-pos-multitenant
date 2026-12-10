@@ -51,16 +51,28 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(screen.getByText(/Venta #1048 cobrada/i)).toBeInTheDocument();
     expect(screen.getByText("Stock: 7")).toBeInTheDocument();
 
-    // Cambiar de industria y verificar vista visual del módulo correspondiente
+    // Cambiar de industria y verificar captura real del módulo correspondiente
     fireEvent.click(screen.getByText(/Restaurantes & Cafés/i));
     expect(
       screen.getByText(/Salas, mesas, comandas en cocina y domicilios sin enredos/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Comanda #42 enviada a Cocina/i)).toBeInTheDocument();
+    expect(screen.getByText(/Comanda térmica 80 mm auto/i)).toBeInTheDocument();
+    expect(
+      screen.getByAltText(/Captura real del mapa de salas y mesas en Muvendi/i)
+    ).toHaveAttribute("src", "/landing/real/captura-restaurante-mesas.webp");
 
-    // Verificar los 3 pilares diferenciales y el Bento Grid
+    // Verificar los 3 pilares diferenciales, tienda demo pública + QR y Bento Grid
     expect(screen.getByText(/Tu negocio abierto, incluso cuando cierras/i)).toBeInTheDocument();
+    const demoStoreLink = screen.getByRole("link", { name: /Probar tienda demo en vivo/i });
+    expect(demoStoreLink).toHaveAttribute("href", "/t/aura-cosmeticos");
+    expect(
+      screen.getByLabelText(/Código QR escaneable de la tienda demo Aura Cosméticos/i)
+    ).toBeInTheDocument();
     expect(screen.getByText(/Vender mucho no siempre significa ganar mucho/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Proveedores y Facturas/i));
+    expect(
+      screen.getByAltText(/Captura real del módulo de Proveedores y Cuentas por Pagar/i)
+    ).toHaveAttribute("src", "/landing/real/captura-proveedores.webp");
     expect(screen.getByText(/Que tu inventario no vuelva a ser una sorpresa/i)).toBeInTheDocument();
     expect(screen.getByText(/Todo tu negocio conectado/i)).toBeInTheDocument();
 
