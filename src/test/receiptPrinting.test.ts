@@ -8,6 +8,11 @@ import {
 } from "@/lib/printService";
 import { DEFAULT_TENANT_MODULES } from "@/types/database";
 import { getRecommendedModulesForPlan } from "@/lib/themes";
+import {
+  buildBarcodeLabelsHtml,
+  loadBarcodeLabelPreferences,
+  saveBarcodeLabelPreferences,
+} from "@/lib/barcodeLabels";
 
 describe("printService — Recibos de venta 80mm y reutilización de cola print_jobs", () => {
   beforeEach(() => {
@@ -102,5 +107,65 @@ describe("printService — Recibos de venta 80mm y reutilización de cola print_
     expect(text).toContain("DESCUENTO");
     expect(text).toContain("TOTAL: $ 50.000");
     expect(text).toContain("Nequi: $ 20.000");
+  });
+});
+
+describe("barcodeLabels — Etiquetas 50x25, 32x25, 80mm y switches de visibilidad", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("evita solapamiento con flex-shrink:0, margin:0 y respeta los switches de nombre/precio/SKU", () => {
+    const htmlWithAll = buildBarcodeLabelsHtml({
+      businessName: "Aura Cosméticos",
+      productName: "Agua Micelar Bifásica 400ml",
+      code: "7702004003584",
+      price: 29000,
+      sku: "COS-SKN-02",
+      quantity: 2,
+      format: "thermal_50x25",
+      showBusinessName: true,
+      showPrice: true,
+      showSku: true,
+    });
+    expect(htmlWithAll).toContain("size: 50mm 25mm");
+    expect(htmlWithAll).toContain("margin: 0;");
+    expect(htmlWithAll).toContain("flex-shrink: 0;");
+    expect(htmlWithAll).toContain("Aura Cosméticos");
+    expect(htmlWithAll).toContain("$29.000");
+    expect(htmlWithAll).toContain("COS-SKN-02");
+
+    const htmlMinimal = buildBarcodeLabelsHtml({
+      businessName: "Aura Cosméticos",
+      productName: "Agua Micelar Bifásica 400ml",
+      code: "7702004003584",
+      price: 29000,
+      sku: "COS-SKN-02",
+      quantity: 1,
+      format: "thermal_80mm",
+      showBusinessName: false,
+      showPrice: false,
+      showSku: false,
+    });
+    expect(htmlMinimal).toContain("size: 80mm auto");
+    expect(htmlMinimal).not.toContain('<div class="biz">');
+    expect(htmlMinimal).not.toContain('<div class="price">');
+    expect(htmlMinimal).not.toContain("COS-SKN-02");
+  });
+
+  it("persiste preferencias de etiquetas por tenant_id", () => {
+    saveBarcodeLabelPreferences("t-aura", {
+      format: "thermal_32x25",
+      showBusinessName: false,
+      showPrice: true,
+      showSku: true,
+    });
+    const loaded = loadBarcodeLabelPreferences("t-aura");
+    expect(loaded).toEqual({
+      format: "thermal_32x25",
+      showBusinessName: false,
+      showPrice: true,
+      showSku: true,
+    });
   });
 });

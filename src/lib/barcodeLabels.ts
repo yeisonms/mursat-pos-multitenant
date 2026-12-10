@@ -61,7 +61,6 @@ export function renderCode128BSvg(
   const height = options.height ?? 44;
   const barWidth = options.barWidth ?? 1.5;
 
-  // Normalizar caracteres fuera de ASCII imprimible (32..126)
   const clean = String(rawValue || "")
     .trim()
     .replace(/[^\x20-\x7E]/g, "");
@@ -104,7 +103,7 @@ export function renderCode128BSvg(
   const totalWidth = (x + quietModules) * barWidth;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth.toFixed(
     2
-  )} ${height}" width="100%" height="${height}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges">${rects.join(
+  )} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges">${rects.join(
     ""
   )}</svg>`;
 }
@@ -118,7 +117,76 @@ function escapeHtml(val: string | number | null | undefined): string {
     .replace(/'/g, "&#39;");
 }
 
-export type BarcodeLabelFormat = "thermal_50x25" | "sheet_a4";
+export type BarcodeLabelFormat =
+  | "thermal_50x25"
+  | "thermal_32x25"
+  | "thermal_80mm"
+  | "sheet_a4";
+
+export interface BarcodeLabelPreferences {
+  format: BarcodeLabelFormat;
+  showBusinessName: boolean;
+  showPrice: boolean;
+  showSku: boolean;
+}
+
+export const DEFAULT_BARCODE_LABEL_PREFS: BarcodeLabelPreferences = {
+  format: "thermal_50x25",
+  showBusinessName: true,
+  showPrice: true,
+  showSku: false,
+};
+
+export function getBarcodeLabelPrefsKey(tenantId?: string | null): string {
+  return tenantId ? `muvendi_barcode_label_prefs_${tenantId}` : "muvendi_barcode_label_prefs";
+}
+
+export function loadBarcodeLabelPreferences(tenantId?: string | null): BarcodeLabelPreferences {
+  if (typeof window === "undefined") return DEFAULT_BARCODE_LABEL_PREFS;
+  try {
+    const raw = window.localStorage.getItem(getBarcodeLabelPrefsKey(tenantId));
+    if (!raw) return DEFAULT_BARCODE_LABEL_PREFS;
+    const parsed = JSON.parse(raw) as Partial<BarcodeLabelPreferences>;
+    const validFormats: BarcodeLabelFormat[] = [
+      "thermal_50x25",
+      "thermal_32x25",
+      "thermal_80mm",
+      "sheet_a4",
+    ];
+    return {
+      format:
+        parsed.format && validFormats.includes(parsed.format)
+          ? parsed.format
+          : DEFAULT_BARCODE_LABEL_PREFS.format,
+      showBusinessName:
+        typeof parsed.showBusinessName === "boolean"
+          ? parsed.showBusinessName
+          : DEFAULT_BARCODE_LABEL_PREFS.showBusinessName,
+      showPrice:
+        typeof parsed.showPrice === "boolean"
+          ? parsed.showPrice
+          : DEFAULT_BARCODE_LABEL_PREFS.showPrice,
+      showSku:
+        typeof parsed.showSku === "boolean"
+          ? parsed.showSku
+          : DEFAULT_BARCODE_LABEL_PREFS.showSku,
+    };
+  } catch {
+    return DEFAULT_BARCODE_LABEL_PREFS;
+  }
+}
+
+export function saveBarcodeLabelPreferences(
+  tenantId: string | null | undefined,
+  prefs: BarcodeLabelPreferences
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getBarcodeLabelPrefsKey(tenantId), JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface BarcodeLabelPrintParams {
   businessName: string;
@@ -128,30 +196,86 @@ export interface BarcodeLabelPrintParams {
   sku?: string | null;
   quantity: number;
   format: BarcodeLabelFormat;
+  showBusinessName?: boolean;
+  showPrice?: boolean;
+  showSku?: boolean;
 }
 
 export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string {
   const qty = Math.max(1, Math.min(200, Math.round(params.quantity || 1)));
+  const showBusinessName = params.showBusinessName ?? true;
+  const showPrice = params.showPrice ?? true;
+  const showSku = params.showSku ?? false;
+
+  const is50x25 = params.format === "thermal_50x25";
+  const is32x25 = params.format === "thermal_32x25";
+  const is80mm = params.format === "thermal_80mm";
+  const isSticker = is50x25 || is32x25;
+
+  const extraHeaderLines = (showBusinessName ? 1 : 0) + (showPrice ? 1 : 0);
+
+  // Altura del bloque de barras en milímetros garantizando que jamás se monte el texto
+  const barcodeHeightMm = is32x25
+    ? extraHeaderLines === 2
+      ? 7.2
+      : extraHeaderLines === 1
+      ? 9.2
+      : 11.5
+    : is50x25
+    ? extraHeaderLines === 2
+      ? 7.8
+      : extraHeaderLines === 1
+      ? 10.2
+      : 12.5
+    : is80mm
+    ? 12
+    : 12;
+
   const svg = renderCode128BSvg(params.code, {
-    height: params.format === "thermal_50x25" ? 36 : 42,
+    height: 44,
     barWidth: 1.5,
   });
+
   const priceText = `$${Math.round(Number(params.price || 0)).toLocaleString("es-CO")}`;
-  const isThermal = params.format === "thermal_50x25";
+  const codeFooter =
+    showSku && params.sku && params.sku.trim() && params.sku.trim() !== params.code.trim()
+      ? `${params.code} · ${params.sku.trim()}`
+      : params.code;
 
   const labelMarkup = `
     <div class="label">
-      <div class="biz">${escapeHtml(params.businessName)}</div>
+      ${showBusinessName ? `<div class="biz">${escapeHtml(params.businessName)}</div>` : ""}
       <div class="prod">${escapeHtml(params.productName)}</div>
-      <div class="price">${escapeHtml(priceText)}</div>
+      ${showPrice ? `<div class="price">${escapeHtml(priceText)}</div>` : ""}
       <div class="barcode">${svg}</div>
-      <div class="code">${escapeHtml(params.code)}${
-        params.sku && params.sku !== params.code ? ` · ${escapeHtml(params.sku)}` : ""
-      }</div>
+      <div class="code">${escapeHtml(codeFooter)}</div>
     </div>
   `;
 
   const labels = Array.from({ length: qty }, () => labelMarkup).join("");
+
+  const pageSizeCss = is50x25
+    ? "50mm 25mm"
+    : is32x25
+    ? "32mm 25mm"
+    : is80mm
+    ? "80mm auto"
+    : "A4 portrait";
+
+  const pageMarginCss = isSticker ? "0" : is80mm ? "2mm" : "8mm";
+
+  const labelBoxCss = is50x25
+    ? "width: 50mm; height: 25mm; padding: 1.2mm 2mm; page-break-after: always; break-after: page;"
+    : is32x25
+    ? "width: 32mm; height: 25mm; padding: 1mm 1.5mm; page-break-after: always; break-after: page;"
+    : is80mm
+    ? "width: 74mm; margin: 0 auto 3mm auto; padding: 2.5mm 3mm; border-bottom: 1px dashed #999; break-inside: avoid;"
+    : "border: 1px dashed #ccc; border-radius: 3px; padding: 3mm; break-inside: avoid; height: 34mm;";
+
+  const bizFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : "7.5pt";
+  const prodFontPt = is32x25 ? "6.2pt" : is50x25 ? "6.8pt" : "8.5pt";
+  const priceFontPt = is32x25 ? "7.5pt" : is50x25 ? "8.5pt" : "10pt";
+  const codeFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : "7.5pt";
 
   return `<!doctype html>
 <html lang="es">
@@ -160,37 +284,96 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
   <title>Etiquetas - ${escapeHtml(params.productName)}</title>
   <style>
     @page {
-      size: ${isThermal ? "50mm 25mm" : "A4 portrait"};
-      margin: ${isThermal ? "1mm" : "8mm"};
+      size: ${pageSizeCss};
+      margin: ${pageMarginCss};
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+    html, body {
       font-family: Arial, Helvetica, sans-serif;
       color: #000;
       background: #fff;
+      width: 100%;
     }
     .grid {
       ${
-        isThermal
+        isSticker || is80mm
           ? "display: block;"
           : "display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm;"
       }
     }
     .label {
-      ${
-        isThermal
-          ? "width: 48mm; height: 23mm; page-break-after: always; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1mm;"
-          : "border: 1px dashed #ccc; border-radius: 3px; padding: 3mm; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; break-inside: avoid; height: 34mm;"
-      }
+      ${labelBoxCss}
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: ${isSticker ? "0.5mm" : "1mm"};
+      text-align: center;
+      overflow: hidden;
     }
-    .label:last-child { page-break-after: auto; }
-    .biz { font-size: ${isThermal ? "6.5pt" : "7.5pt"}; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #333; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .prod { font-size: ${isThermal ? "7.5pt" : "8.5pt"}; font-weight: 700; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 0.5mm; }
-    .price { font-size: ${isThermal ? "9pt" : "10pt"}; font-weight: 800; margin: 0.5mm 0; }
-    .barcode { width: 100%; max-width: ${isThermal ? "44mm" : "56mm"}; line-height: 0; }
-    .code { font-family: 'Courier New', monospace; font-size: ${isThermal ? "6.5pt" : "7.5pt"}; font-weight: 700; margin-top: 0.5mm; letter-spacing: 0.5px; }
+    .label:last-child {
+      page-break-after: auto;
+      break-after: auto;
+      ${is80mm ? "border-bottom: none;" : ""}
+    }
+    .biz {
+      flex-shrink: 0;
+      font-size: ${bizFontPt};
+      line-height: 1.15;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      color: #222;
+      width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .prod {
+      flex-shrink: 0;
+      font-size: ${prodFontPt};
+      line-height: 1.15;
+      font-weight: 700;
+      width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .price {
+      flex-shrink: 0;
+      font-size: ${priceFontPt};
+      line-height: 1.1;
+      font-weight: 800;
+    }
+    .barcode {
+      flex-shrink: 0;
+      width: 100%;
+      max-width: ${is32x25 ? "29mm" : is50x25 ? "45mm" : "60mm"};
+      height: ${barcodeHeightMm}mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+    }
+    .barcode svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .code {
+      flex-shrink: 0;
+      font-family: 'Courier New', monospace;
+      font-size: ${codeFontPt};
+      line-height: 1.1;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
     @media print {
-      .label { ${isThermal ? "border: none;" : "border-color: #ddd;"} }
+      .label { ${isSticker ? "border: none;" : ""} }
     }
   </style>
 </head>

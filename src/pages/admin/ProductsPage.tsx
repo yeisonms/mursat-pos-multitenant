@@ -66,7 +66,10 @@ import {
   generateInternalEan13,
   renderCode128BSvg,
   printBarcodeLabels,
+  loadBarcodeLabelPreferences,
+  saveBarcodeLabelPreferences,
   type BarcodeLabelFormat,
+  type BarcodeLabelPreferences,
 } from "@/lib/barcodeLabels";
 import {
   useSupplyItems,
@@ -191,7 +194,24 @@ export default function ProductsPage() {
   // Modal de impresión de etiquetas de código de barras (Retail)
   const [labelTarget, setLabelTarget] = useState<Product | null>(null);
   const [labelQty, setLabelQty] = useState(4);
-  const [labelFormat, setLabelFormat] = useState<BarcodeLabelFormat>("thermal_50x25");
+  const [labelPrefs, setLabelPrefs] = useState<BarcodeLabelPreferences>(() =>
+    loadBarcodeLabelPreferences(tenant?.id)
+  );
+
+  useEffect(() => {
+    setLabelPrefs(loadBarcodeLabelPreferences(tenant?.id));
+  }, [tenant?.id]);
+
+  const updateLabelPref = <K extends keyof BarcodeLabelPreferences>(
+    key: K,
+    value: BarcodeLabelPreferences[K]
+  ) => {
+    setLabelPrefs((prev) => {
+      const next = { ...prev, [key]: value };
+      saveBarcodeLabelPreferences(tenant?.id, next);
+      return next;
+    });
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1299,27 +1319,68 @@ export default function ProductsPage() {
 
           {labelTarget && (() => {
             const printableCode = (labelTarget.barcode || labelTarget.sku || "").trim();
-            const svgMarkup = renderCode128BSvg(printableCode, { height: 46, barWidth: 1.6 });
+            const svgMarkup = renderCode128BSvg(printableCode, { height: 44, barWidth: 1.5 });
+            const footerPreview =
+              labelPrefs.showSku &&
+              labelTarget.sku &&
+              labelTarget.sku.trim() !== printableCode
+                ? `${printableCode} · ${labelTarget.sku.trim()}`
+                : printableCode;
+
             return (
               <div className="space-y-4 py-1">
-                {/* Vista previa de la etiqueta */}
-                <div className="rounded-xl border border-dashed border-border bg-white p-4 flex flex-col items-center justify-center text-center shadow-inner">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    {tenant?.name || BRAND.productName}
-                  </p>
-                  <p className="text-xs font-bold text-slate-900 mt-0.5 line-clamp-1">
+                {/* Vista previa fiel de la etiqueta */}
+                <div className="rounded-xl border border-dashed border-border bg-white p-4 flex flex-col items-center justify-center gap-1 text-center shadow-inner">
+                  {labelPrefs.showBusinessName && (
+                    <p className="text-[10px] leading-tight font-bold uppercase tracking-wider text-slate-600 max-w-full truncate">
+                      {tenant?.name || BRAND.productName}
+                    </p>
+                  )}
+                  <p className="text-xs leading-tight font-bold text-slate-900 max-w-full truncate">
                     {labelTarget.name}
                   </p>
-                  <p className="text-sm font-extrabold text-slate-900 my-0.5">
-                    ${Number(labelTarget.price || 0).toLocaleString("es-CO")}
-                  </p>
+                  {labelPrefs.showPrice && (
+                    <p className="text-sm leading-tight font-extrabold text-slate-900">
+                      ${Number(labelTarget.price || 0).toLocaleString("es-CO")}
+                    </p>
+                  )}
                   <div
-                    className="w-full max-w-[230px] my-1"
+                    className="w-full max-w-[230px] h-11 flex items-center justify-center"
                     dangerouslySetInnerHTML={{ __html: svgMarkup }}
                   />
-                  <p className="font-mono text-[11px] font-bold text-slate-800 tracking-wider">
-                    {printableCode}
+                  <p className="font-mono text-[11px] leading-tight font-bold text-slate-800 tracking-wider max-w-full truncate">
+                    {footerPreview}
                   </p>
+                </div>
+
+                {/* Switches de personalización de la etiqueta */}
+                <div className="rounded-xl border bg-muted/25 p-3 space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Qué incluir en la etiqueta
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className="flex items-center justify-between gap-2 rounded-lg border bg-background px-2.5 py-2 cursor-pointer">
+                      <span className="text-xs font-medium">Nombre del local</span>
+                      <Switch
+                        checked={labelPrefs.showBusinessName}
+                        onCheckedChange={(v) => updateLabelPref("showBusinessName", v)}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border bg-background px-2.5 py-2 cursor-pointer">
+                      <span className="text-xs font-medium">Precio ($)</span>
+                      <Switch
+                        checked={labelPrefs.showPrice}
+                        onCheckedChange={(v) => updateLabelPref("showPrice", v)}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border bg-background px-2.5 py-2 cursor-pointer">
+                      <span className="text-xs font-medium">Mostrar SKU</span>
+                      <Switch
+                        checked={labelPrefs.showSku}
+                        onCheckedChange={(v) => updateLabelPref("showSku", v)}
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -1353,14 +1414,16 @@ export default function ProductsPage() {
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold">Formato de papel</Label>
                     <Select
-                      value={labelFormat}
-                      onValueChange={(v) => setLabelFormat(v as BarcodeLabelFormat)}
+                      value={labelPrefs.format}
+                      onValueChange={(v) => updateLabelPref("format", v as BarcodeLabelFormat)}
                     >
                       <SelectTrigger className="text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="thermal_50x25">Térmica 50×25 mm</SelectItem>
+                        <SelectItem value="thermal_50x25">Etiquetadora 50×25 mm</SelectItem>
+                        <SelectItem value="thermal_32x25">Etiquetadora 32×25 mm</SelectItem>
+                        <SelectItem value="thermal_80mm">Térmica recibos 80 mm</SelectItem>
                         <SelectItem value="sheet_a4">Hoja A4 / Carta (3 col)</SelectItem>
                       </SelectContent>
                     </Select>
@@ -1385,7 +1448,10 @@ export default function ProductsPage() {
                   price: labelTarget.price,
                   sku: labelTarget.sku,
                   quantity: labelQty,
-                  format: labelFormat,
+                  format: labelPrefs.format,
+                  showBusinessName: labelPrefs.showBusinessName,
+                  showPrice: labelPrefs.showPrice,
+                  showSku: labelPrefs.showSku,
                 });
                 if (!ok) {
                   toast({
