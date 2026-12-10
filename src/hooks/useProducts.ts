@@ -175,12 +175,68 @@ export function useUpdateProduct() {
   });
 }
 
+export interface FormattedDeleteError {
+  title: string;
+  description: string;
+  isFk: boolean;
+}
+
+/**
+ * Traduce errores técnicos de PostgreSQL (especialmente clave foránea 23503) al intentar
+ * eliminar un producto a mensajes claros para el usuario final.
+ */
+export function formatProductDeleteError(err: unknown): FormattedDeleteError {
+  const e = err as { code?: string; message?: string; details?: string } | null;
+  const raw = `${e?.message || ""} ${e?.details || ""}`.toLowerCase();
+  const isFk = e?.code === "23503" || raw.includes("foreign key constraint");
+
+  if (isFk) {
+    if (raw.includes("order_items")) {
+      return {
+        isFk: true,
+        title: "Este producto no se puede eliminar",
+        description:
+          "Ya tiene ventas registradas en tu historial. Para no dañar tus reportes de ventas, arqueos ni tu rentabilidad (P&G), te recomendamos desactivarlo para ocultarlo del POS y de la Tienda Online.",
+      };
+    }
+    if (raw.includes("inventory_movements") || raw.includes("supplier_invoice_items")) {
+      return {
+        isFk: true,
+        title: "Este producto no se puede eliminar",
+        description:
+          "Tiene movimientos de inventario o compras registradas en Kardex. Para conservar la trazabilidad de tus costos y existencias, desactívalo para ocultarlo del catálogo.",
+      };
+    }
+    return {
+      isFk: true,
+      title: "Este producto no se puede eliminar",
+      description:
+        "Tiene registros históricos asociados en el sistema. Para conservar tus reportes intactos, desactívalo para ocultarlo del POS y de la Tienda Online.",
+    };
+  }
+
+  return {
+    isFk: false,
+    title: "No se pudo eliminar el producto",
+    description: e?.message || "Ocurrió un error inesperado al intentar eliminar el producto.",
+  };
+}
+
 export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from("products").delete().eq("id", id);
-      if (error) throw error;
+      if (error) {
+        const formatted = formatProductDeleteError(error);
+        const friendly = new Error(formatted.description) as Error & {
+          title?: string;
+          isFk?: boolean;
+        };
+        friendly.title = formatted.title;
+        friendly.isFk = formatted.isFk;
+        throw friendly;
+      }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
   });

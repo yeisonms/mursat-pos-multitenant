@@ -45,12 +45,39 @@ export function useUpdateCategory() {
   });
 }
 
+export function formatCategoryDeleteError(err: unknown): {
+  title: string;
+  description: string;
+} {
+  const e = err as { code?: string; message?: string; details?: string } | null;
+  const raw = `${e?.message || ""} ${e?.details || ""}`.toLowerCase();
+  const isFk = e?.code === "23503" || raw.includes("foreign key constraint");
+
+  if (isFk) {
+    return {
+      title: "Esta categoría no se puede eliminar",
+      description:
+        "Tiene productos o registros asociados. Cambia primero la categoría de esos productos o desactiva su visibilidad en el catálogo.",
+    };
+  }
+
+  return {
+    title: "No se pudo eliminar la categoría",
+    description: e?.message || "Ocurrió un error inesperado al eliminar la categoría.",
+  };
+}
+
 export function useDeleteCategory() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from("categories").delete().eq("id", id);
-      if (error) throw error;
+      if (error) {
+        const formatted = formatCategoryDeleteError(error);
+        const friendly = new Error(formatted.description) as Error & { title?: string };
+        friendly.title = formatted.title;
+        throw friendly;
+      }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["categories"] }),
   });

@@ -8,7 +8,8 @@ import {
 } from "@/lib/stockValidation";
 import { DEFAULT_TENANT_MODULES, type Product } from "@/types/database";
 import { getRecommendedModulesForPlan } from "@/lib/themes";
-import { filterLowStockProducts } from "@/hooks/useProducts";
+import { filterLowStockProducts, formatProductDeleteError } from "@/hooks/useProducts";
+import { formatCategoryDeleteError } from "@/hooks/useCategories";
 
 const BROCHAS_PRODUCT: StockTrackedProduct = {
   id: "prod-brochas",
@@ -152,5 +153,23 @@ describe("stockValidation — Control de stock en POS y Tienda Online", () => {
 
     const alerts = filterLowStockProducts(items);
     expect(alerts.map((a) => a.id)).toEqual(["p-neg", "p-zero", "p-low"]);
+  });
+
+  it("formatea errores 23503 al eliminar productos con ventas o categorías con productos en español claro", () => {
+    const prodSalesErr = formatProductDeleteError({
+      code: "23503",
+      message:
+        'update or delete on table "products" violates foreign key constraint "order_items_product_id_fkey" on table "order_items"',
+    });
+    expect(prodSalesErr.isFk).toBe(true);
+    expect(prodSalesErr.title).toContain("no se puede eliminar");
+    expect(prodSalesErr.description).toContain("ventas registradas");
+
+    const catErr = formatCategoryDeleteError({
+      code: "23503",
+      message: 'violates foreign key constraint "products_category_id_fkey"',
+    });
+    expect(catErr.title).toContain("categoría no se puede eliminar");
+    expect(catErr.description).toContain("productos");
   });
 });

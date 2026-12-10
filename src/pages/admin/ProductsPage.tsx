@@ -194,6 +194,11 @@ export default function ProductsPage() {
   // Modal de impresión de etiquetas de código de barras (Retail)
   const [labelTarget, setLabelTarget] = useState<Product | null>(null);
   const [labelQty, setLabelQty] = useState(4);
+  const [deleteBlockedTarget, setDeleteBlockedTarget] = useState<{
+    product: Product;
+    title: string;
+    description: string;
+  } | null>(null);
   const [labelPrefs, setLabelPrefs] = useState<BarcodeLabelPreferences>(() =>
     loadBarcodeLabelPreferences(tenant?.id)
   );
@@ -404,12 +409,47 @@ export default function ProductsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (p: Product) => {
     try {
-      await deleteProduct.mutateAsync(id);
+      await deleteProduct.mutateAsync(p.id);
       toast({ title: "Producto eliminado" });
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      if (e?.isFk) {
+        setDeleteBlockedTarget({
+          product: p,
+          title: e.title || "Este producto no se puede eliminar",
+          description: e.message,
+        });
+        return;
+      }
+      toast({
+        title: e?.title || "No se pudo eliminar el producto",
+        description: e?.message || "Inténtalo de nuevo.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDeactivateBlockedProduct = async () => {
+    if (!deleteBlockedTarget) return;
+    const target = deleteBlockedTarget.product;
+    try {
+      await updateProduct.mutateAsync({
+        id: target.id,
+        is_available: false,
+        is_visible_online: false,
+      });
+      toast({
+        title: "Producto desactivado",
+        description: `"${target.name}" ya no aparecerá en caja ni en tu Tienda Online, conservando todo su historial.`,
+      });
+      setDeleteBlockedTarget(null);
+    } catch (e: any) {
+      toast({
+        title: "No se pudo desactivar el producto",
+        description: e?.message || "Inténtalo de nuevo.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -829,7 +869,7 @@ export default function ProductsPage() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => handleDelete(p.id)}
+                            onClick={() => handleDelete(p)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -1466,6 +1506,46 @@ export default function ProductsPage() {
               <Printer className="h-4 w-4" />
               Imprimir {labelQty} Etiqueta{labelQty === 1 ? "" : "s"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Diálogo amigable cuando un producto no se puede eliminar por historial de ventas/Kardex */}
+      <Dialog
+        open={!!deleteBlockedTarget}
+        onOpenChange={(v) => {
+          if (!v) setDeleteBlockedTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-foreground">
+              <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0" />
+              {deleteBlockedTarget?.title}
+            </DialogTitle>
+            <DialogDescription className="pt-1 text-sm leading-relaxed">
+              <strong>{deleteBlockedTarget?.product.name}</strong>:{" "}
+              {deleteBlockedTarget?.description}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="gap-2 sm:gap-2 pt-2">
+            <Button variant="outline" onClick={() => setDeleteBlockedTarget(null)}>
+              Entendido
+            </Button>
+            {deleteBlockedTarget &&
+              (deleteBlockedTarget.product.is_available ||
+                deleteBlockedTarget.product.is_visible_online !== false) && (
+                <Button
+                  onClick={handleDeactivateBlockedProduct}
+                  disabled={updateProduct.isPending}
+                >
+                  {updateProduct.isPending && (
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                  )}
+                  Desactivar y ocultar ahora
+                </Button>
+              )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

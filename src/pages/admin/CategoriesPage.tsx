@@ -112,7 +112,11 @@ export default function CategoriesPage() {
       await deleteCategory.mutateAsync(id);
       toast({ title: "Categoría eliminada" });
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      toast({
+        title: e?.title || "No se pudo eliminar la categoría",
+        description: e?.message || "Inténtalo de nuevo.",
+        variant: "destructive",
+      });
     }
   };
 
