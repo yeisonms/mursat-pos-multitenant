@@ -108,6 +108,7 @@ export default function ProductsPage() {
   const { tenant, hasModule } = useAuth();
   const usesRecipes = hasModule("usa_recetas_insumos");
   const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
+  const canViewValuation = hasModule("usa_control_empresarial");
   const defaultInvMode: ProductInventoryMode = !usesRecipes && usesDirectStock ? "direct" : "recipe";
 
   const { data: products = [], isLoading: loadingProducts, refetch: refetchProducts } = useProducts();
@@ -615,7 +616,7 @@ export default function ProductsPage() {
 
           {activeTab === "catalog" && (
             <div className="space-y-3">
-              {hasDirectProducts && inventoryValuation.trackedProductsCount > 0 && (
+              {canViewValuation && hasDirectProducts && inventoryValuation.trackedProductsCount > 0 && (
                 <div className="rounded-2xl border border-border/60 bg-secondary/25 p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
                     <div className="rounded-xl bg-background/90 border border-border/50 px-3.5 py-2.5">

@@ -93,6 +93,7 @@ export default function ArqueosTab() {
   const { user, tenant, tenantId, hasModule } = useAuth();
   const canUseTransferReconcile =
     hasModule("usa_conciliacion_transferencias") || Boolean(tenant?.transferya_merchant_id);
+  const canViewShiftComparison = hasModule("usa_control_empresarial");
   const { info: restaurantInfo } = useRestaurantInfo();
   const queryClient = useQueryClient();
 
@@ -704,7 +705,7 @@ export default function ArqueosTab() {
               </div>
             </div>
 
-            {registers.length > 0 && (
+            {canViewShiftComparison && registers.length > 0 && (
               <Button
                 type="button"
                 variant={showComparison ? "default" : "outline"}
@@ -762,7 +763,7 @@ export default function ArqueosTab() {
         </div>
 
         {/* Comparativo de Arqueos por Cajero y Turno */}
-        {showComparison && shiftComparison.rows.length > 0 && (
+        {canViewShiftComparison && showComparison && shiftComparison.rows.length > 0 && (
           <div className="border-b border-border bg-secondary/20 px-4 py-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">

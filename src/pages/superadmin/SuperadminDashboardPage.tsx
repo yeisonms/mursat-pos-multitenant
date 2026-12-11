@@ -208,6 +208,11 @@ const MODULE_OPTIONS: { key: TenantModuleKey; label: string; hint: string }[] = 
     label: "Bloquear Venta sin Stock (Inventario Directo)",
     hint: "Encendido impide vender más unidades de las disponibles; apagado permite vender con advertencia de stock negativo",
   },
+  {
+    key: "usa_control_empresarial",
+    label: "Control Empresarial (Auditoría, Valorización y Turnos)",
+    hint: "Activa la pestaña de Auditoría de anulaciones, la valorización de inventario ($ CPP vs. venta) y el comparativo de arqueos por cajero",
+  },
 ];
 
 interface TenantUserRow {

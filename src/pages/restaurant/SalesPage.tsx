@@ -9,17 +9,19 @@ import ProfitabilityTab from "./ProfitabilityTab";
 import VoidAuditTab from "./VoidAuditTab";
 
 export default function SalesPage() {
-  const { role } = useAuth();
+  const { role, hasModule } = useAuth();
   const canViewProfitability = hasAllowedRole(
     role,
     ROUTE_ROLE_GROUPS.CATALOG_AND_FINANCE
   );
+  const canViewAudit = canViewProfitability && hasModule("usa_control_empresarial");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const isAllowedTab = (tab: string) =>
     tab === "ventas" ||
     tab === "arqueos" ||
-    ((tab === "rentabilidad" || tab === "auditoria") && canViewProfitability);
+    (tab === "rentabilidad" && canViewProfitability) ||
+    (tab === "auditoria" && canViewAudit);
 
   const tabParam = searchParams.get("tab") || "ventas";
   const [activeTab, setActiveTab] = useState(
@@ -31,12 +33,12 @@ export default function SalesPage() {
     if (param && isAllowedTab(param)) {
       setActiveTab(param);
     } else if (
-      (activeTab === "rentabilidad" || activeTab === "auditoria") &&
-      !canViewProfitability
+      (activeTab === "rentabilidad" && !canViewProfitability) ||
+      (activeTab === "auditoria" && !canViewAudit)
     ) {
       setActiveTab("ventas");
     }
-  }, [searchParams, canViewProfitability]);
+  }, [searchParams, canViewProfitability, canViewAudit]);
 
   const handleTabChange = (value: string) => {
     if (!isAllowedTab(value)) return;
@@ -74,7 +76,7 @@ export default function SalesPage() {
               Rentabilidad (P&amp;G)
             </TabsTrigger>
           )}
-          {canViewProfitability && (
+          {canViewAudit && (
             <TabsTrigger
               value="auditoria"
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-5 text-sm font-medium"
@@ -95,7 +97,7 @@ export default function SalesPage() {
           <ProfitabilityTab />
         </TabsContent>
       )}
-      {canViewProfitability && (
+      {canViewAudit && (
         <TabsContent value="auditoria" className="flex-1 mt-0 overflow-hidden">
           <VoidAuditTab />
         </TabsContent>

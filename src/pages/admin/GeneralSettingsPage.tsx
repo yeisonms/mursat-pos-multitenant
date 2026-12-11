@@ -98,6 +98,11 @@ const MODULE_DESCRIPTIONS: {
     title: "Bloquear Venta sin Stock (Inventario Directo)",
     description: "Encendido (recomendado): impide vender más unidades de las disponibles en stock. Apagado: permite vender en negativo mostrando alerta visual al cajero.",
   },
+  {
+    key: "usa_control_empresarial",
+    title: "Control Empresarial (Auditoría, Valorización y Turnos)",
+    description: "Habilita la pestaña de Auditoría de anulaciones en Ventas, la valorización total de inventario en Productos y el comparativo por cajero en Arqueos (incluido en Plan Empresarial).",
+  },
 ];
 
 export default function GeneralSettingsPage() {

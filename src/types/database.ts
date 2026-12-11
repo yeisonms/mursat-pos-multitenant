@@ -15,6 +15,7 @@ export interface TenantModules {
   usa_proveedores: boolean;
   auto_impresion_recibo: boolean;
   bloquear_venta_sin_stock: boolean;
+  usa_control_empresarial: boolean;
 }
 
 export type TenantModuleKey = keyof TenantModules;
@@ -34,6 +35,7 @@ export const DEFAULT_TENANT_MODULES: TenantModules = {
   usa_proveedores: false,
   auto_impresion_recibo: false,
   bloquear_venta_sin_stock: true,
+  usa_control_empresarial: false,
 };
 
 export interface Tenant {

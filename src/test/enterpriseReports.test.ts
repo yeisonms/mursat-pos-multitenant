@@ -4,8 +4,9 @@ import {
   computeProductInventoryValuation,
   computeCashierShiftComparison,
 } from "@/lib/enterpriseReports";
+import { getRecommendedModulesForPlan } from "@/lib/themes";
 import type { CashRegisterBreakdown, CashRegisterRecord } from "@/lib/cashRegister";
-import type { Order, Product } from "@/types/database";
+import { DEFAULT_TENANT_MODULES, type Order, type Product } from "@/types/database";
 
 function makeOrder(overrides: Partial<Order>): Order {
   return {
@@ -285,5 +286,14 @@ describe("enterpriseReports — Plan Empresarial ($159.900)", () => {
       shortagesCount: 1,
       avgSalesPerShift: 350000,
     });
+  });
+
+  it("mantiene usa_control_empresarial apagado en Esencial y Pro, y encendido solo en Empresarial", () => {
+    expect(DEFAULT_TENANT_MODULES.usa_control_empresarial).toBe(false);
+    expect(getRecommendedModulesForPlan("emprendedor", "retail").usa_control_empresarial).toBe(false);
+    expect(getRecommendedModulesForPlan("pro", "retail").usa_control_empresarial).toBe(false);
+    expect(getRecommendedModulesForPlan("pro", "heladeria").usa_control_empresarial).toBe(false);
+    expect(getRecommendedModulesForPlan("empresarial", "retail").usa_control_empresarial).toBe(true);
+    expect(getRecommendedModulesForPlan("empresarial", "restaurante").usa_control_empresarial).toBe(true);
   });
 });
