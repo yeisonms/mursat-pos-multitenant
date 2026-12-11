@@ -2,10 +2,11 @@ import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
-import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle } from "lucide-react";
+import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle, ArrowLeftRight } from "lucide-react";
 import { exportSalesToExcel } from "@/lib/salesExport";
 import { printSaleReceiptSmart } from "@/lib/printService";
 import { voidOrderCreditCharges } from "@/lib/creditUtils";
+import { ChangePaymentMethodDialog } from "@/components/restaurant/ChangePaymentMethodDialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,7 @@ export default function SalesTab() {
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
+  const [changePaymentOpen, setChangePaymentOpen] = useState(false);
   const now = new Date();
   const [hourFilter, setHourFilter] = useState("hora_cierre");
   const [turnoFilter, setTurnoFilter] = useState("all");
@@ -225,17 +227,17 @@ export default function SalesTab() {
     enabled: !!selectedOrderId,
   });
 
-  const { data: orderPayments = [] } = useQuery<{ id: string; method: string; amount: number }[]>({
+  const { data: orderPayments = [] } = useQuery<{ id: string; method: string; amount: number; cash_register_id: string | null }[]>({
     queryKey: ["sales-order-payments", selectedOrderId],
     queryFn: async () => {
       if (!selectedOrderId) return [];
       const { data, error } = await supabase
         .from("payments")
-        .select("id, method, amount")
+        .select("id, method, amount, cash_register_id")
         .eq("order_id", selectedOrderId)
         .order("created_at", { ascending: true });
       if (error) throw error;
-      return (data ?? []) as { id: string; method: string; amount: number }[];
+      return (data ?? []) as { id: string; method: string; amount: number; cash_register_id: string | null }[];
     },
     enabled: !!selectedOrderId,
   });
@@ -542,19 +544,31 @@ export default function SalesTab() {
           <span className="text-base font-bold text-foreground">${selectedOrder.total_amount.toLocaleString()}</span>
         </div>
         {canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setVoidReason("");
-              setVoidDialogOpen(true);
-            }}
-            className="w-full h-8 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Anular Venta / Devolución
-          </Button>
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setChangePaymentOpen(true)}
+              className="w-full h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Cambiar Método de Pago
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setVoidReason("");
+                setVoidDialogOpen(true);
+              }}
+              className="w-full h-8 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Anular Venta / Devolución
+            </Button>
+          </div>
         )}
       </div>
     </>
@@ -808,6 +822,15 @@ export default function SalesTab() {
           </SheetContent>
         </Sheet>
       )}
+      {/* Modal de cambio de método de pago */}
+      <ChangePaymentMethodDialog
+        open={changePaymentOpen}
+        onOpenChange={setChangePaymentOpen}
+        order={selectedOrder ?? null}
+        existingPayments={orderPayments}
+        paymentMethods={paymentMethods}
+      />
+
       {/* Modal de confirmación de anulación / devolución */}
       <Dialog open={voidDialogOpen} onOpenChange={(o) => { if (!voiding) setVoidDialogOpen(o); }}>
         <DialogContent className="sm:max-w-md">
