@@ -187,22 +187,23 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
             ))}
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center gap-2.5">
+          <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
             <Button
               type="button"
               size="lg"
               onClick={() => onRequestDemo(`Muvendi para ${activeNiche.name}`)}
-              className="min-h-11 h-auto py-2.5 px-5 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2 whitespace-normal text-left sm:text-center"
+              className="h-11 px-5 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2 whitespace-nowrap w-full sm:w-auto"
             >
               <MessageCircle className="h-4 w-4 shrink-0" />
-              Quiero una demo para mi negocio
+              Solicitar demo gratis
             </Button>
 
             <Link
               to={`/pos/${activeNiche.slug}`}
-              className="inline-flex items-center justify-center gap-1.5 min-h-11 py-2.5 px-4 rounded-xl border border-[#0B1F4B]/15 bg-white hover:bg-[#F1F6FC] text-xs sm:text-sm font-bold text-[#0B1F4B] transition-colors text-center"
+              aria-label={`Ver página de ${activeNiche.shortName}`}
+              className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl border border-[#0B1F4B]/15 bg-[#F1F6FC]/70 hover:bg-[#F1F6FC] text-sm font-bold text-[#0B1F4B] transition-colors whitespace-nowrap w-full sm:w-auto"
             >
-              <span>Ver página de {activeNiche.shortName}</span>
+              <span>Ver solución completa</span>
               <ExternalLink className="h-3.5 w-3.5 text-[#0065FF] shrink-0" />
             </Link>
           </div>
@@ -212,11 +213,19 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
           <RealScreenShowcase
             src={activeNiche.screenshotSrc}
             alt={`Captura real del módulo de ${activeNiche.name} en Muvendi`}
-            title={activeNiche.screenshotTitle}
-            badgeText="Vista real del sistema"
+            title={activeNiche.name}
+            badgeText="En vivo"
             caption={activeNiche.screenshotCaption}
             icon={<Monitor className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
             aspectClassName="aspect-[16/9]"
+            footer={
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-600 truncate">
+                  {activeNiche.screenshotTitle}
+                </span>
+                <span className="font-bold text-[#0065FF] shrink-0">Clic para ampliar</span>
+              </div>
+            }
           />
         </div>
       </div>
