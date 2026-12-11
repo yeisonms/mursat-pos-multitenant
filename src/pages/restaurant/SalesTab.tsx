@@ -24,7 +24,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -462,7 +461,7 @@ export default function SalesTab() {
   /* ---- Detail panel content (shared between desktop sidebar and mobile sheet) ---- */
   const detailContent = selectedOrder ? (
     <>
-      <ScrollArea className="flex-1">
+      <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="p-4 space-y-4">
           <div className="space-y-2">
             {[
@@ -536,7 +535,7 @@ export default function SalesTab() {
             )}
           </div>
         </div>
-      </ScrollArea>
+      </div>
       <div className="border-t border-border px-4 py-3 space-y-2.5 bg-muted/30">
         <div className="flex justify-between items-center">
           <span className="text-xs text-muted-foreground">Total:</span>
@@ -560,7 +559,7 @@ export default function SalesTab() {
       </div>
     </>
   ) : (
-    <div className="flex-1 flex items-center justify-center">
+    <div className="flex-1 flex items-center justify-center py-12 px-4">
       <p className="text-xs text-muted-foreground">Selecciona una venta</p>
     </div>
   );
@@ -728,12 +727,26 @@ export default function SalesTab() {
       </div>
 
       {/* Desktop detail panel */}
-      <div className="hidden md:flex w-72 border-l border-border flex-col shrink-0 bg-card">
+      <div className="hidden md:flex w-80 border-l border-border flex-col shrink-0 bg-card sticky top-0 self-start max-h-[calc(100vh-9.5rem)] shadow-sm">
         <div className="flex items-center justify-between px-4 py-2 bg-primary">
           <h2 className="text-sm font-bold uppercase tracking-wide text-primary-foreground">
             {selectedOrder ? `Venta #${selectedOrder.order_number}` : "Venta"}
           </h2>
           <div className="flex items-center gap-0.5">
+            {selectedOrder && canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Anular Venta / Devolución"
+                onClick={() => {
+                  setVoidReason("");
+                  setVoidDialogOpen(true);
+                }}
+                className="h-7 w-7 text-primary-foreground hover:bg-white/15"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            )}
             {selectedOrder && (
               <Button
                 variant="ghost"
@@ -766,6 +779,20 @@ export default function SalesTab() {
               </Button>
               <h2 className="text-sm font-bold uppercase tracking-wide text-primary-foreground">Venta #{selectedOrder?.order_number}</h2>
               <div className="flex items-center gap-0.5">
+                {selectedOrder && canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="Anular Venta / Devolución"
+                    onClick={() => {
+                      setVoidReason("");
+                      setVoidDialogOpen(true);
+                    }}
+                    className="h-7 w-7 text-primary-foreground hover:bg-white/15"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
