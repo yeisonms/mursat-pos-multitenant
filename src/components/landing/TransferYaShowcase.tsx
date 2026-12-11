@@ -136,7 +136,7 @@ export function TransferYaShowcase({ onRequestDemo }: TransferYaShowcaseProps) {
               "Cruce automático 1 a 1 por monto, hora exacta y referencia bancaria",
               "Alerta instantánea si una venta marcada como transferencia no tiene respaldo",
               "Funciona en mostrador, mesas, domicilios y abonos de créditos",
-              "Conexión segura por Merchant ID: sin entregar claves de tus cuentas",
+              "100% seguro: se conecta sin pedirte jamás las claves de tu banco ni de Nequi",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-4 w-4 text-[#00C9C4] mt-0.5 shrink-0" />

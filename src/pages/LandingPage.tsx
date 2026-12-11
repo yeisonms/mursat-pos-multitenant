@@ -36,6 +36,7 @@ import {
 import { LandingShowcaseSections } from "@/components/landing/LandingShowcaseSections";
 import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
 import { BusinessNichesDirectory } from "@/components/landing/BusinessNichesDirectory";
+import { FloatingWhatsAppButton } from "@/components/landing/FloatingWhatsAppButton";
 import { PlanComparisonAndRecommender } from "@/components/landing/PlanComparisonAndRecommender";
 import { LegalDialogs, type LegalModalType } from "@/components/landing/LegalDialogs";
 import { Button } from "@/components/ui/button";
@@ -82,9 +83,9 @@ const INDUSTRY_TABS: IndustryTab[] = [
     ],
     recommendedModules: [
       "Caja Rápida (1 Paso)",
-      "Código de Barras / SKU",
+      "Código de Barras",
       "Stock Directo",
-      "Clientes y Créditos",
+      "Clientes y Fiados",
       "Tienda Online QR",
     ],
   },
@@ -98,7 +99,7 @@ const INDUSTRY_TABS: IndustryTab[] = [
     highlights: [
       "Mapa interactivo de salas y mesas con traslado y división de cuenta",
       "Impresión térmica automática de comandas por estación (cocina, barra, caja)",
-      "Modificadores de productos (término, adiciones, salsas, sin ingredientes)",
+      "Adiciones y notas claras en cada pedido (término, salsas, sin ingredientes)",
       "Despacho de domicilios y cuadre exacto de efectivo con cada repartidor",
     ],
     recommendedModules: [
@@ -106,7 +107,7 @@ const INDUSTRY_TABS: IndustryTab[] = [
       "Comandas Cocina",
       "Recetas e Insumos",
       "Domicilios",
-      "Arqueos y P&G",
+      "Arqueo y Ganancias",
     ],
   },
   {
@@ -115,39 +116,39 @@ const INDUSTRY_TABS: IndustryTab[] = [
     icon: IceCreamCone,
     headline: "Descuenta gramos, conos, vasos y toppings en cada venta.",
     description:
-      "Calcula el costo real de cada copa o ensalada usando recetas vinculadas a materias primas y costo promedio ponderado (CPP).",
+      "Calcula automáticamente cuánto te cuesta preparar cada copa o ensalada y cuánto te deja de ganancia real.",
     highlights: [
-      "Recetas por producto y por adición (descuenta insumos automáticamente)",
-      "Costo promedio ponderado (CPP) para conocer tu margen real por producto",
+      "Recetas por producto y por sabor (descuenta ingredientes automáticamente)",
+      "Calcula el costo real de compra y tu ganancia por cada producto vendido",
       "Catálogo web con código QR para pedidos para recoger o a domicilio",
       "Alertas sonoras instantáneas cuando llega un pedido online",
     ],
     recommendedModules: [
       "Recetas e Insumos",
-      "Modificadores",
+      "Sabores y Adiciones",
       "Tienda Online QR",
       "Alertas en Tiempo Real",
-      "Finanzas P&G",
+      "Ganancias Reales",
     ],
   },
   {
     id: "mixto",
     label: "Negocios Mixtos",
     icon: Sparkles,
-    headline: "Activa solo los módulos que usas, todo en una sola plataforma.",
+    headline: "Activa solo lo que tu negocio usa, todo en una sola pantalla.",
     description:
-      "¿Vendes productos empacados con código de barras y además atiendes mesas o pedidos por WhatsApp? Muvendi se adapta con interruptores modulares.",
+      "¿Vendes productos con código de barras y además atiendes mesas o pedidos por WhatsApp? Prendes o apagas cada función en segundos.",
     highlights: [
-      "Combina stock directo 1 a 1 con recetas de preparación en el mismo catálogo",
-      "Enciende o apaga Mesas, Domicilios, Clientes, Créditos o Tienda Web cuando quieras",
-      "Roles y permisos granulares para administradores, cajeros, meseros y repartidores",
+      "Combina control unitario (1 a 1) con recetas de preparación en el mismo catálogo",
+      "Enciende o apaga Mesas, Domicilios, Clientes, Fiados o Tienda Web cuando quieras",
+      "Permisos exactos por empleado (administrador, cajero, mesero o repartidor)",
       "Un solo arqueo de caja consolidado: efectivo, transferencias, datáfono y abonos",
     ],
     recommendedModules: [
-      "Módulos 100% Personalizables",
-      "Multi-Rol",
+      "Funciones a la Medida",
+      "Permisos por Empleado",
       "Conciliación transferYA",
-      "Créditos y Cartera",
+      "Fiados y Cartera",
     ],
   },
 ];
@@ -202,31 +203,31 @@ const FAQ_ITEMS = [
   },
   {
     q: "¿Muvendi funciona si se cae el internet del local?",
-    a: "Muvendi es una plataforma 100% en la nube para mantener sincronizados tu inventario, tu arqueo, tus usuarios y tu tienda online en tiempo real. Si se cae el Wi-Fi del local, puedes seguir vendiendo al instante compartiendo datos desde un celular o ingresando desde la app móvil PWA.",
+    a: "Muvendi funciona en la nube para que tu inventario, tu caja, tus empleados y tu tienda online estén siempre al día. Si se cae el Wi-Fi del local, puedes seguir vendiendo al instante compartiendo datos desde un celular o entrando directo desde el navegador móvil.",
   },
   {
     q: "¿Puedo importar los productos que ya tengo en Excel?",
-    a: "Sí. Todos los planes incluyen importación y exportación masiva desde Excel para subir productos, precios, costos, códigos de barras e inventario inicial en minutos, sin digitar uno por uno.",
+    a: "Sí. Todos los planes te permiten subir y descargar tu lista de productos en Excel (precios, costos, códigos de barras e inventario inicial) en pocos minutos, sin digitar uno por uno.",
   },
   {
     q: "¿Muvendi incluye facturación electrónica DIAN?",
-    a: "Muvendi emite comprobantes y tirillas POS 80/58 mm personalizadas con tu logo, NIT, régimen y pie de página para control comercial diario. Actualmente no actúa como proveedor tecnológico de facturación electrónica DIAN, por lo que se complementa perfectamente si llevas tu facturación tributaria aparte.",
+    a: "Muvendi imprime tirillas y recibos POS de 80/58 mm personalizados con tu logo, NIT y datos de tu negocio para tus ventas diarias. No funciona como proveedor de facturación electrónica DIAN, por lo que si ya usas un facturador tributario puedes complementarlos sin problema.",
   },
   {
     q: "¿Puedo activar solo las funciones que necesita mi negocio?",
-    a: "Sí. Muvendi es 100% modular: en una tienda retail trabajas con Caja Rápida, Código de Barras y Stock Directo sin pantallas de cocina; y en un restaurante o heladería activas Mesas, Comandas, Recetas e Insumos. También puedes encender o apagar Clientes, Créditos, Proveedores y Tienda Online cuando quieras.",
+    a: "Sí. Solo enciendes lo que tu negocio usa: en una tienda trabajas directo con Caja Rápida, Código de Barras y Stock sin pantallas de cocina; y en un restaurante o heladería activas Mesas, Comandas y Recetas. También puedes prender o apagar Clientes, Fiados, Proveedores y Tienda Online cuando quieras.",
   },
   {
     q: "¿Cómo funciona la Tienda Online y el Código QR?",
-    a: "Cada negocio recibe su enlace exclusivo (/t/tu-negocio) y código QR descargable con tu logo y tus colores. Tus clientes piden desde el celular sin descargar apps, a ti te suena una alerta instantánea en caja y con un clic confirmas por WhatsApp.",
+    a: "Cada negocio recibe su propio enlace web y código QR descargable con su logo y colores. Tus clientes piden desde el celular sin descargar aplicaciones pesadas, a ti te suena una alerta instantánea en caja y con un clic confirmas por WhatsApp.",
   },
   {
     q: "¿Cómo se controlan la caja, los créditos (fiados) y los proveedores?",
-    a: "El arqueo separa automáticamente efectivo físico en gaveta, transferencias (con cruce transferYA si lo tienes activo), gastos y abonos de cartera. Además, puedes llevar el directorio de clientes con sus fiados y el módulo de Proveedores y Cuentas por Pagar con semáforo de vencimientos.",
+    a: "El cierre de caja separa automáticamente efectivo físico en cajón, transferencias (con cruce transferYA si lo tienes activo), gastos y abonos de fiados. Además, llevas el control de tus clientes y las facturas por pagar a proveedores con aviso de fechas de vencimiento.",
   },
   {
     q: "¿Cómo funciona la conciliación con transferYA y qué costo tiene?",
-    a: "Muvendi se conecta mediante tu Merchant ID (sin pedir claves bancarias) con transferYA para cruzar 1 a 1 cada pago por Nequi, Daviplata o banco contra las notificaciones reales recibidas. En Plan Esencial funciona con cuenta transferYA aparte; en Plan Pro puedes sumarlo en combo por solo +$20.000/mes; y en Plan Empresarial viene incluido sin costo adicional.",
+    a: "Se conecta de forma 100% segura (sin pedir jamás claves de tu banco ni de Nequi) para cruzar 1 a 1 cada venta por transferencia contra las notificaciones reales de dinero recibido. En Plan Esencial va con cuenta transferYA aparte; en Plan Pro puedes sumarlo en combo por solo +$20.000/mes; y en Plan Empresarial viene incluido gratis.",
   },
   {
     q: "¿La implementación tiene algún costo adicional y cuánto tarda?",
@@ -460,7 +461,7 @@ export default function LandingPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-[#00C9C4] shrink-0" />
-                  Acompañamiento inicial
+                  Demo gratis en 15 min · Listo el mismo día
                 </span>
               </div>
             </div>
@@ -481,7 +482,7 @@ export default function LandingPage() {
               {
                 icon: Smartphone,
                 title: "PC, tablet y celular",
-                sub: "App ligera en la nube (PWA)",
+                sub: "Desde el navegador, sin instalaciones",
               },
               {
                 icon: Printer,
@@ -522,7 +523,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-3xl mx-auto space-y-3">
             <Badge className="bg-white text-[#0065FF] hover:bg-white border border-[#0065FF]/20 px-3.5 py-1 text-xs font-extrabold shadow-sm">
-              Arquitectura 100% Modular
+              Solo ves lo que tu negocio usa
             </Badge>
             <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0B1F4B]">
               Diferentes negocios. Una sola solución.
@@ -1199,6 +1200,9 @@ export default function LandingPage() {
       </footer>
 
       <LegalDialogs openType={legalModal} onClose={() => setLegalModal(null)} />
+      <FloatingWhatsAppButton
+        onClick={() => handleRequestDemo("Consulta desde botón flotante")}
+      />
 
       {/* Fallback Demo Modal when BRAND.supportWhatsapp is not yet configured */}
       <Dialog open={!!demoDialogPlan} onOpenChange={(v) => !v && setDemoDialogPlan(null)}>

@@ -20,6 +20,7 @@ import { NicheIcon } from "@/components/landing/NicheIcon";
 import { RealScreenShowcase } from "@/components/landing/RealScreenShowcase";
 import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
 import { DEMO_STORE_PATH } from "@/components/landing/LandingShowcaseSections";
+import { FloatingWhatsAppButton } from "@/components/landing/FloatingWhatsAppButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -401,6 +402,11 @@ export default function IndustryLandingPage() {
           </div>
         </div>
       </footer>
+
+      <FloatingWhatsAppButton
+        label={`Preguntar por ${niche.shortName}`}
+        onClick={() => handleRequestDemo(`Consulta flotante: ${niche.name}`)}
+      />
     </div>
   );
 }

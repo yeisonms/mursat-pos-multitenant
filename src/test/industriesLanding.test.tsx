@@ -36,7 +36,7 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
 
     fireEvent.click(screen.getByRole("button", { name: /Ferreterías y Repuestos/i }));
     expect(
-      screen.getByText(/Controla miles de SKU, tus facturas a proveedores y tu capital en bodega/i)
+      screen.getByText(/Controla miles de referencias, facturas a proveedores y tu dinero en bodega/i)
     ).toBeInTheDocument();
 
     const detailLink = screen.getByRole("link", {
@@ -57,7 +57,7 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
 
     expect(
       screen.getByRole("heading", { level: 1 })
-    ).toHaveTextContent(/Controla miles de SKU, tus facturas a proveedores/i);
+    ).toHaveTextContent(/Controla miles de referencias, facturas a proveedores/i);
     expect(screen.getByText(/Plan Pro — Restaurantes, Heladerías y Web/i)).toBeInTheDocument();
     expect(screen.getByText(/\$89\.900/i)).toBeInTheDocument();
 

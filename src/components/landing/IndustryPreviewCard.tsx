@@ -76,8 +76,8 @@ export function IndustryPreviewCard({ industry }: IndustryPreviewCardProps) {
     return (
       <RealScreenShowcase
         src="/landing/real/captura-heladeria-recetas.webp"
-        alt="Captura real de Recetas y Escandallos en Muvendi calculando costo real y margen bruto automático por producto"
-        title="Recetas, Insumos y Margen Real (CPP)"
+        alt="Captura real de Recetas e Insumos en Muvendi calculando costo real y ganancia automática por producto"
+        title="Recetas, Insumos y Ganancia Real"
         badgeText="Descuento automático"
         caption="Cada bola de helado, topping, vaso y servilleta se descuenta de tu inventario y calcula tu margen bruto real por receta."
         icon={<IceCreamCone className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
@@ -100,7 +100,7 @@ export function IndustryPreviewCard({ industry }: IndustryPreviewCardProps) {
       <div className="bg-[#0B1F4B] text-white px-4 py-2.5 flex items-center justify-between text-xs">
         <span className="font-bold flex items-center gap-1.5">
           <SlidersHorizontal className="h-3.5 w-3.5 text-[#00C9C4]" />
-          Interruptores Modulares Muvendi
+          Activa solo lo que tu negocio usa
         </span>
         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#00C9C4]/20 text-[#00C9C4]">
           100% adaptable
@@ -110,7 +110,7 @@ export function IndustryPreviewCard({ industry }: IndustryPreviewCardProps) {
         {[
           { label: "Caja Rápida + Código de Barras", on: true },
           { label: "Stock Directo 1 a 1 + Recetas", on: true },
-          { label: "Tienda Online Marca Blanca (/t/:slug)", on: true },
+          { label: "Tu Tienda Online con tu Logo y QR", on: true },
           { label: "Clientes, Fiados y Proveedores", on: true },
           { label: "Mapa de Mesas y Comandas Cocina", on: false },
         ].map((mod) => (

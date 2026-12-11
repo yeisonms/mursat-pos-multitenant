@@ -62,7 +62,7 @@ export function computeRecommendedPlan(
   return {
     planCode: "emprendedor",
     reason:
-      "Ideal para empezar a digitalizar tus ventas con Caja Rápida, lector de código de barras, stock 1 a 1, rentabilidad P&G y transferYA hasta 3 usuarios.",
+      "Ideal para empezar a digitalizar tus ventas con Caja Rápida, lector de código de barras, stock 1 a 1 y reporte real de ganancias hasta 3 usuarios.",
   };
 }
 
@@ -99,7 +99,7 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     empresarial: true,
   },
   {
-    feature: "Recetas, insumos, empaques y costo CPP",
+    feature: "Recetas, insumos, empaques y costo real",
     emprendedor: false,
     pro: true,
     empresarial: true,
@@ -111,8 +111,8 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     empresarial: true,
   },
   {
-    feature: "Tienda Online Marca Blanca (/t/:slug) + Código QR",
-    emprendedor: "Add-on opcional",
+    feature: "Tu Tienda Online con tu logo y Código QR",
+    emprendedor: "Activación opcional",
     pro: true,
     empresarial: true,
   },
@@ -135,7 +135,7 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     empresarial: true,
   },
   {
-    feature: "Arqueo de caja, gastos y Rentabilidad (P&G) real",
+    feature: "Arqueo de caja, gastos y ganancias netas reales",
     emprendedor: true,
     pro: true,
     empresarial: true,
@@ -153,7 +153,7 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     empresarial: true,
   },
   {
-    feature: "Valorización total de inventario ($ costo CPP vs. venta)",
+    feature: "Valorización total de inventario (inversión vs. venta)",
     emprendedor: false,
     pro: "Insumos",
     empresarial: true,

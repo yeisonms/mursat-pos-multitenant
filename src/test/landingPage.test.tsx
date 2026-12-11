@@ -104,6 +104,7 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(screen.getByText(/Descubre qué plan es ideal para ti/i)).toBeInTheDocument();
     expect(screen.getByText(/¿Muvendi incluye facturación electrónica DIAN\?/i)).toBeInTheDocument();
     expect(screen.getByText(/Tu negocio ya tiene suficiente trabajo/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /¿Dudas\? Escríbenos/i })).toBeInTheDocument();
 
     // Probar recomendador interactivo en UI (Tienda sin extras -> Esencial; marcar alto flujo -> Empresarial)
     expect(screen.getByText("Muvendi Esencial")).toBeInTheDocument();

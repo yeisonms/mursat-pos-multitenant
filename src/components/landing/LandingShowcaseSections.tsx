@@ -120,8 +120,8 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
               {[
                 "Alerta sonora inmediata en el POS sin importar la pestaña en la que estés",
                 "Acepta pedidos y envía confirmación o «Pedido en camino» por WhatsApp en 1 clic",
-                "Control de stock automático en tu catálogo online para evitar ventas agotadas",
-                "Instalable en el celular de tus clientes como app con la marca de tu negocio",
+                "Control automático de existencias en tu catálogo online para evitar ventas sin stock",
+                "Tus clientes la guardan en su celular con el nombre y logo de tu negocio",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <CheckCircle2 className="h-5 w-5 text-[#00C9C4] mt-0.5 shrink-0" />
@@ -172,10 +172,10 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
             </p>
             <ul className="space-y-3 text-[15px] text-slate-700">
               {[
-                "Arqueo de caja exacto: separa efectivo en gaveta, transferencias, gastos y abonos",
-                "Control de fiados (créditos): ventas a crédito únicas o mixtas y cobro amigable por WhatsApp",
-                "Proveedores y Cuentas por Pagar: semáforo de facturas vencidas, próximas y abonos",
-                "Conciliación bancaria transferYA y Estado de Resultados (P&G) real automático",
+                "Arqueo de caja exacto: separa efectivo en cajón, transferencias, gastos y abonos",
+                "Control de fiados: ventas a crédito únicas o mixtas y cobro amigable por WhatsApp",
+                "Proveedores y Cuentas por Pagar: aviso de facturas vencidas, próximas y abonos",
+                "Cruce automático con transferYA y reporte real de ganancias y gastos",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <CheckCircle2 className="h-5 w-5 text-[#0065FF] mt-0.5 shrink-0" />
@@ -208,7 +208,7 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                 }`}
               >
                 <TrendingUp className="h-3.5 w-3.5" />
-                Rentabilidad (P&amp;G)
+                Ganancias Reales
               </button>
               <button
                 type="button"
@@ -227,16 +227,16 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
             {financeTab === "pg" ? (
               <RealScreenShowcase
                 src="/landing/real/captura-finanzas-creditos.webp"
-                alt="Captura real del Estado de Resultados P&G y Ganancia Neta Real en Muvendi"
-                title="Estado de Resultados (P&G) y Punto de Equilibrio"
+                alt="Captura real de Ventas, Gastos y Ganancia Neta Real en Muvendi"
+                title="Ventas, Gastos y Ganancia Neta Real"
                 badgeText="Cálculo en vivo"
-                caption="Ventas netas menos costo real de inventario, mermas y gastos operativos. Sabe exactamente cuánto te queda libre y en qué día superas tu punto de equilibrio."
+                caption="Ventas netas menos costo real de inventario, desperdicios y gastos fijos. Sabe exactamente cuánto te queda libre y en qué día cubres tus gastos del mes."
                 icon={<TrendingUp className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
                 aspectClassName="aspect-[16/9]"
                 footer={
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="font-semibold text-slate-600">
-                      Ventas netas · Costo Kardex · Gastos fijos · Punto de equilibrio
+                      Ventas · Costo real · Gastos fijos · Punto de equilibrio
                     </span>
                     <span className="font-bold text-emerald-700">Exportable a Excel</span>
                   </div>
@@ -269,17 +269,17 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
           <div className="lg:col-span-6 order-2 lg:order-1">
             <RealScreenShowcase
               src="/landing/real/captura-heladeria-recetas.webp"
-              alt="Captura real de Inventario Inteligente, Recetas y Márgenes Brutos en Muvendi"
-              title="Recetas, Escandallos e Inventario Inteligente"
-              badgeText="CPP automático"
-              caption="Vincula ingredientes, empaques y sabores a cada producto o usa stock directo 1 a 1 con alertas tempranas antes de quedarte sin mercancía."
+              alt="Captura real de Inventario Inteligente, Recetas y Ganancias en Muvendi"
+              title="Recetas, Insumos e Inventario en Vivo"
+              badgeText="Costo real automático"
+              caption="Vincula ingredientes, empaques y sabores a cada producto o usa control unitario 1 a 1 con alertas tempranas antes de quedarte sin mercancía."
               icon={<Package className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
               aspectClassName="aspect-[16/9]"
               footer={
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-[#0B1F4B]">
                     <Bell className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />
-                    Kardex en vivo · Alertas de mínimo · Etiquetas de barras
+                    Historial de entradas y salidas · Alertas de mínimo · Etiquetas
                   </span>
                   <span className="font-bold text-[#0065FF]">Importa desde Excel</span>
                 </div>
@@ -301,8 +301,8 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
             </p>
             <ul className="space-y-3 text-[15px] text-slate-700">
               {[
-                "Stock directo 1 a 1 con bloqueo opcional de venta sin stock para evitar descuadres",
-                "Recetas de insumos y empaques con cálculo automático de Costo Promedio Ponderado (CPP)",
+                "Stock directo 1 a 1 con bloqueo opcional si no hay unidades para evitar descuadres",
+                "Recetas de insumos y empaques calculando el costo real promedio de compra",
                 "Búsqueda inversa de proveedores: escribe «lociones» o «sandalias» y sabe quién te surte",
                 "Generación e impresión de etiquetas de código de barras (50×25 mm, 32×25 mm, 80 mm y A4)",
               ].map((item) => (
@@ -413,7 +413,7 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                   Finanzas claras
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Arqueo de caja, gastos, rentabilidad P&amp;G real y conexión transferYA.
+                  Arqueo de caja, gastos, cuánto te queda libre cada mes y conexión transferYA.
                 </p>
               </div>
               <div className="space-y-2">
