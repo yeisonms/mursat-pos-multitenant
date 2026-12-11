@@ -176,22 +176,22 @@ export function TransferYaShowcase({
             </p>
           </div>
 
-          <div className="pt-1 flex flex-col sm:flex-row flex-wrap gap-2.5">
+          <div className="pt-1 flex flex-wrap items-center gap-2.5">
             <Button
               size="lg"
               onClick={() => onRequestDemo("Combo Muvendi + transferYA")}
-              className="h-11 px-5 rounded-xl text-sm sm:text-[15px] font-bold bg-[#00C9C4] hover:bg-[#00b5b0] text-[#0B1F4B] shadow-lg shadow-[#00C9C4]/25 gap-2"
+              className="min-h-11 h-auto py-2.5 px-5 rounded-xl text-sm sm:text-[15px] font-bold bg-[#00C9C4] hover:bg-[#00b5b0] text-[#0B1F4B] shadow-lg shadow-[#00C9C4]/25 gap-2"
             >
               Activar Muvendi + transferYA
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Button>
             {!hideLearnMoreLink && (
               <Link
                 to="/transferya"
-                className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold text-white transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 py-2.5 px-4 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold text-white transition-colors text-center"
               >
-                Conoce cómo funciona transferYA
-                <ExternalLink className="h-3.5 w-3.5 text-[#00C9C4]" />
+                <span>Conoce cómo funciona transferYA</span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />
               </Link>
             )}
           </div>

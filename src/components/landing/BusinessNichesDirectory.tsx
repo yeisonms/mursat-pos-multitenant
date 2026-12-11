@@ -187,23 +187,23 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
             ))}
           </div>
 
-          <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+          <div className="pt-2 flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
               size="lg"
               onClick={() => onRequestDemo(`Muvendi para ${activeNiche.name}`)}
-              className="h-11 px-5 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2"
+              className="min-h-11 h-auto py-2.5 px-5 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2 whitespace-normal text-left sm:text-center"
             >
-              <MessageCircle className="h-4 w-4" />
-              Quiero una demo para mi {activeNiche.shortName}
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              Quiero una demo para mi negocio
             </Button>
 
             <Link
               to={`/pos/${activeNiche.slug}`}
-              className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl border border-[#0B1F4B]/15 bg-white hover:bg-[#F1F6FC] text-xs sm:text-sm font-bold text-[#0B1F4B] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 min-h-11 py-2.5 px-4 rounded-xl border border-[#0B1F4B]/15 bg-white hover:bg-[#F1F6FC] text-xs sm:text-sm font-bold text-[#0B1F4B] transition-colors text-center"
             >
-              Ver página de {activeNiche.shortName}
-              <ExternalLink className="h-3.5 w-3.5 text-[#0065FF]" />
+              <span>Ver página de {activeNiche.shortName}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-[#0065FF] shrink-0" />
             </Link>
           </div>
         </div>
