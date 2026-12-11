@@ -84,7 +84,7 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     feature: "Dispositivos simultáneos (PC, tablet, celular)",
     emprendedor: "Ilimitados (1 sede)",
     pro: "Ilimitados (1 sede)",
-    empresarial: "Ilimitados + multi-caja",
+    empresarial: "Ilimitados (multi-estación)",
   },
   {
     feature: "Caja Rápida 1 paso + Lector código de barras",
@@ -138,6 +138,24 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     feature: "Arqueo de caja, gastos, P&G y conciliación transferYA",
     emprendedor: true,
     pro: true,
+    empresarial: true,
+  },
+  {
+    feature: "Auditoría de anulaciones y devoluciones",
+    emprendedor: false,
+    pro: false,
+    empresarial: true,
+  },
+  {
+    feature: "Valorización total de inventario ($ costo CPP vs. venta)",
+    emprendedor: false,
+    pro: "Insumos",
+    empresarial: true,
+  },
+  {
+    feature: "Comparativo de arqueos por cajero y turno",
+    emprendedor: false,
+    pro: false,
     empresarial: true,
   },
   {

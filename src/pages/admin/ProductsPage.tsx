@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,6 +19,8 @@ import {
   Package,
   Wand2,
   Printer,
+  TrendingUp,
+  Download,
 } from "lucide-react";
 import {
   useProducts,
@@ -62,6 +64,10 @@ import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
 import { ProductRecipeEditor } from "@/components/admin/ProductRecipeEditor";
 import { ProductKardexPanel } from "@/components/admin/ProductKardexPanel";
 import { BRAND } from "@/config/brand";
+import {
+  computeProductInventoryValuation,
+  exportInventoryValuationToExcel,
+} from "@/lib/enterpriseReports";
 import {
   generateInternalEan13,
   renderCode128BSvg,
@@ -457,6 +463,10 @@ export default function ProductsPage() {
   const hasDirectProducts =
     usesDirectStock ||
     products.some((p) => p.inventory_mode === "direct" && p.track_inventory !== false);
+  const inventoryValuation = useMemo(
+    () => computeProductInventoryValuation(products),
+    [products]
+  );
 
   const filtered = products.filter((p) => {
     const q = search.trim().toLowerCase();
@@ -604,7 +614,73 @@ export default function ProductsPage() {
           </div>
 
           {activeTab === "catalog" && (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="space-y-3">
+              {hasDirectProducts && inventoryValuation.trackedProductsCount > 0 && (
+                <div className="rounded-2xl border border-border/60 bg-secondary/25 p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+                    <div className="rounded-xl bg-background/90 border border-border/50 px-3.5 py-2.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Capital en Bodega (Costo CPP)
+                      </p>
+                      <p className="text-lg font-extrabold text-foreground mt-0.5 tabular-nums">
+                        ${Math.round(inventoryValuation.totalCostValue).toLocaleString("es-CO")}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {inventoryValuation.totalUnits.toLocaleString("es-CO")} und en{" "}
+                        {inventoryValuation.trackedProductsCount} productos
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-background/90 border border-border/50 px-3.5 py-2.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Valor Potencial de Venta
+                      </p>
+                      <p className="text-lg font-extrabold text-primary mt-0.5 tabular-nums">
+                        ${Math.round(inventoryValuation.totalRetailValue).toLocaleString("es-CO")}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Ingreso bruto al vender existencias
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                        <TrendingUp className="h-3 w-3" />
+                        Ganancia Proyectada
+                      </p>
+                      <p className="text-lg font-extrabold text-emerald-700 mt-0.5 tabular-nums">
+                        ${Math.round(inventoryValuation.projectedProfit).toLocaleString("es-CO")}
+                      </p>
+                      <p className="text-[11px] font-medium text-emerald-800/80">
+                        Margen promedio {inventoryValuation.projectedMarginPercent.toFixed(1)}%
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row xl:flex-col items-start sm:items-center xl:items-end justify-between gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        exportInventoryValuationToExcel(inventoryValuation, tenant?.name)
+                      }
+                      className="h-9 rounded-xl gap-1.5 text-xs font-semibold border-emerald-600/40 text-emerald-700 hover:bg-emerald-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Exportar Valorización (.xlsx)
+                    </Button>
+                    {inventoryValuation.missingCostCount > 0 && (
+                      <span className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        {inventoryValuation.missingCostCount} producto(s) con stock sin costo
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <div className="relative flex-1 max-w-sm">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -643,6 +719,7 @@ export default function ProductsPage() {
                   </span>
                 </Button>
               )}
+              </div>
             </div>
           )}
         </div>

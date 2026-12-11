@@ -3,7 +3,15 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
-import { format, startOfDay, endOfDay, differenceInMinutes } from "date-fns";
+import {
+  format,
+  startOfDay,
+  endOfDay,
+  differenceInMinutes,
+  subDays,
+  startOfMonth,
+  endOfMonth,
+} from "date-fns";
 import {
   CalendarIcon,
   Loader2,
@@ -14,9 +22,13 @@ import {
   CreditCard,
   CheckCircle2,
   AlertTriangle,
+  Users,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
 import { printCashRegisterSummary } from "@/lib/printableSummary";
+import { computeCashierShiftComparison } from "@/lib/enterpriseReports";
 import {
   computeCashRegisterBreakdown,
   computeCashDifference,
@@ -77,6 +89,7 @@ export default function ArqueosTab() {
   const [openTime, setOpenTime] = useState(format(now, "HH:mm:ss"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showReconcileDialog, setShowReconcileDialog] = useState(false);
+  const [showComparisonOverride, setShowComparisonOverride] = useState<boolean | null>(null);
   const { user, tenant, tenantId, hasModule } = useAuth();
   const canUseTransferReconcile =
     hasModule("usa_conciliacion_transferencias") || Boolean(tenant?.transferya_merchant_id);
@@ -293,6 +306,12 @@ export default function ArqueosTab() {
 
     return { count, totalCashSales, totalNonCashSales, totalReal, totalDiff };
   }, [registers, breakdownById]);
+
+  const shiftComparison = useMemo(
+    () => computeCashierShiftComparison(registers, breakdownById, profileMap),
+    [registers, breakdownById, profileMap]
+  );
+  const showComparison = showComparisonOverride ?? registers.length >= 2;
 
   const selectedRegister = registers.find((r) => r.id === selectedId);
   const selectedBreakdown = selectedRegister
@@ -605,41 +624,103 @@ export default function ArqueosTab() {
 
         {/* Filters */}
         <div className="border-b border-border bg-card px-4 py-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-muted-foreground">Desde:</span>
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="h-7 text-xs gap-1">
-                  <CalendarIcon className="h-3 w-3" />
-                  {format(dateFrom, "dd/MM/yy")}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs text-muted-foreground">Desde:</span>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1">
+                    <CalendarIcon className="h-3 w-3" />
+                    {format(dateFrom, "dd/MM/yy")}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={dateFrom}
+                    onSelect={(d) => d && setDateFrom(startOfDay(d))}
+                    className="p-3 pointer-events-auto"
+                  />
+                </PopoverContent>
+              </Popover>
+              <span className="text-xs text-muted-foreground">Hasta:</span>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1">
+                    <CalendarIcon className="h-3 w-3" />
+                    {format(dateTo, "dd/MM/yy")}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={dateTo}
+                    onSelect={(d) => d && setDateTo(endOfDay(d))}
+                    className="p-3 pointer-events-auto"
+                  />
+                </PopoverContent>
+              </Popover>
+
+              <div className="flex items-center gap-1 ml-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-[11px] font-semibold"
+                  onClick={() => {
+                    const today = new Date();
+                    setDateFrom(startOfDay(today));
+                    setDateTo(endOfDay(today));
+                  }}
+                >
+                  Hoy
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="start">
-                <Calendar
-                  mode="single"
-                  selected={dateFrom}
-                  onSelect={(d) => d && setDateFrom(startOfDay(d))}
-                  className="p-3 pointer-events-auto"
-                />
-              </PopoverContent>
-            </Popover>
-            <span className="text-xs text-muted-foreground">Hasta:</span>
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="h-7 text-xs gap-1">
-                  <CalendarIcon className="h-3 w-3" />
-                  {format(dateTo, "dd/MM/yy")}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-[11px] font-semibold"
+                  onClick={() => {
+                    const today = new Date();
+                    setDateFrom(startOfDay(subDays(today, 6)));
+                    setDateTo(endOfDay(today));
+                  }}
+                >
+                  7 días
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="start">
-                <Calendar
-                  mode="single"
-                  selected={dateTo}
-                  onSelect={(d) => d && setDateTo(endOfDay(d))}
-                  className="p-3 pointer-events-auto"
-                />
-              </PopoverContent>
-            </Popover>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-[11px] font-semibold"
+                  onClick={() => {
+                    const today = new Date();
+                    setDateFrom(startOfMonth(today));
+                    setDateTo(endOfMonth(today));
+                  }}
+                >
+                  Este mes
+                </Button>
+              </div>
+            </div>
+
+            {registers.length > 0 && (
+              <Button
+                type="button"
+                variant={showComparison ? "default" : "outline"}
+                size="sm"
+                onClick={() => setShowComparisonOverride(!showComparison)}
+                className="h-7 text-xs gap-1.5 rounded-lg"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Comparativo por Cajero ({shiftComparison.rows.length})
+                {showComparison ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -679,6 +760,92 @@ export default function ArqueosTab() {
             </div>
           </div>
         </div>
+
+        {/* Comparativo de Arqueos por Cajero y Turno */}
+        {showComparison && shiftComparison.rows.length > 0 && (
+          <div className="border-b border-border bg-secondary/20 px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-primary" />
+                Rendimiento y Cuadres por Cajero / Turno
+              </h2>
+              <span className="text-[11px] text-muted-foreground">
+                {shiftComparison.totalShifts} turno(s) · Diferencia neta{" "}
+                <strong
+                  className={cn(
+                    shiftComparison.totalNetDifference === 0
+                      ? "text-emerald-700"
+                      : shiftComparison.totalNetDifference > 0
+                      ? "text-blue-700"
+                      : "text-rose-600"
+                  )}
+                >
+                  {shiftComparison.totalNetDifference > 0 ? "+" : ""}
+                  {formatMoney(shiftComparison.totalNetDifference)}
+                </strong>
+              </span>
+            </div>
+            <div className="rounded-xl border border-border bg-card overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="text-[11px]">
+                    <TableHead className="pl-3">Cajero</TableHead>
+                    <TableHead className="text-center">Turnos</TableHead>
+                    <TableHead className="text-right">Ventas Totales</TableHead>
+                    <TableHead className="text-right">Efectivo</TableHead>
+                    <TableHead className="text-right">Transf./Créd.</TableHead>
+                    <TableHead className="text-right">Egresos</TableHead>
+                    <TableHead className="text-right">Prom./Turno</TableHead>
+                    <TableHead className="text-right pr-3">Diferencia Acum.</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shiftComparison.rows.map((row) => (
+                    <TableRow key={row.cashierId} className="text-xs">
+                      <TableCell className="pl-3 font-semibold">{row.cashierName}</TableCell>
+                      <TableCell className="text-center tabular-nums">
+                        {row.shiftsCount}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-bold">
+                        {formatMoney(row.totalSales)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-emerald-700">
+                        {formatMoney(row.cashSales)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-violet-700">
+                        {formatMoney(row.nonCashSales)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatMoney(row.totalExpenses)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">
+                        {formatMoney(row.avgSalesPerShift)}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          "text-right pr-3 tabular-nums font-bold",
+                          row.netDifference === 0
+                            ? "text-emerald-700"
+                            : row.netDifference > 0
+                            ? "text-blue-700"
+                            : "text-rose-600"
+                        )}
+                      >
+                        {row.netDifference > 0 ? "+" : ""}
+                        {formatMoney(row.netDifference)}
+                        {row.shortagesCount > 0 && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-rose-600">
+                            ({row.shortagesCount} falt.)
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        )}
 
         {/* Table */}
         <div className="flex-1 overflow-auto">

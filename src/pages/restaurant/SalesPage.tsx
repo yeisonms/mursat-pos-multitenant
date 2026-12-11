@@ -6,6 +6,7 @@ import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
 import SalesTab from "./SalesTab";
 import ArqueosTab from "./ArqueosTab";
 import ProfitabilityTab from "./ProfitabilityTab";
+import VoidAuditTab from "./VoidAuditTab";
 
 export default function SalesPage() {
   const { role } = useAuth();
@@ -18,7 +19,7 @@ export default function SalesPage() {
   const isAllowedTab = (tab: string) =>
     tab === "ventas" ||
     tab === "arqueos" ||
-    (tab === "rentabilidad" && canViewProfitability);
+    ((tab === "rentabilidad" || tab === "auditoria") && canViewProfitability);
 
   const tabParam = searchParams.get("tab") || "ventas";
   const [activeTab, setActiveTab] = useState(
@@ -29,7 +30,10 @@ export default function SalesPage() {
     const param = searchParams.get("tab");
     if (param && isAllowedTab(param)) {
       setActiveTab(param);
-    } else if (activeTab === "rentabilidad" && !canViewProfitability) {
+    } else if (
+      (activeTab === "rentabilidad" || activeTab === "auditoria") &&
+      !canViewProfitability
+    ) {
       setActiveTab("ventas");
     }
   }, [searchParams, canViewProfitability]);
@@ -70,6 +74,14 @@ export default function SalesPage() {
               Rentabilidad (P&amp;G)
             </TabsTrigger>
           )}
+          {canViewProfitability && (
+            <TabsTrigger
+              value="auditoria"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-5 text-sm font-medium"
+            >
+              Auditoría
+            </TabsTrigger>
+          )}
         </TabsList>
       </div>
       <TabsContent value="ventas" className="flex-1 mt-0 overflow-hidden">
@@ -81,6 +93,11 @@ export default function SalesPage() {
       {canViewProfitability && (
         <TabsContent value="rentabilidad" className="flex-1 mt-0 overflow-hidden">
           <ProfitabilityTab />
+        </TabsContent>
+      )}
+      {canViewProfitability && (
+        <TabsContent value="auditoria" className="flex-1 mt-0 overflow-hidden">
+          <VoidAuditTab />
         </TabsContent>
       )}
     </Tabs>

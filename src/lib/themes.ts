@@ -178,14 +178,16 @@ export const SAAS_PLANS: Record<PlanCode, SaasPlanDefinition> = {
     quarterlyCop: 422000,
     annualCop: 1535000,
     maxUsers: null,
-    tagline: "Usuarios ilimitados, permisos granulares, múltiples impresoras, Excel masivo y soporte VIP.",
+    tagline:
+      "Auditoría de anulaciones, valorización de inventario, comparativo de turnos y usuarios ilimitados.",
     features: [
       "Usuarios ilimitados + permisos granulares por rol",
       "Todo Plan Pro sin límites de módulos",
+      "Auditoría de anulaciones y devoluciones con motivo, responsable y Excel",
+      "Valorización total de inventario ($ costo CPP vs. venta y ganancia proyectada)",
+      "Comparativo de arqueos por cajero y turno (diferencias y rendimiento)",
       "Múltiples impresoras térmicas por estación (Cocina, Barra, Caja)",
-      "Importación y exportación masiva Excel (Catálogo, Insumos y Ventas)",
-      "Conciliación bancaria transferYA + Créditos y Cartera completos",
-      `Soporte VIP ${BRAND.productName} + carga inicial acompañada`,
+      "Importación y exportación masiva Excel + Soporte VIP con carga acompañada",
     ],
   },
 };
