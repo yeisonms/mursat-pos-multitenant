@@ -3,7 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
 import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { exportSalesToExcel } from "@/lib/salesExport";
+import {
+  computeSalesPaymentBreakdown,
+  exportSalesToExcel,
+  type OrderPaymentSlice,
+} from "@/lib/salesExport";
 import { printSaleReceiptSmart } from "@/lib/printService";
 import { voidOrderCreditCharges } from "@/lib/creditUtils";
 import { ChangePaymentMethodDialog } from "@/components/restaurant/ChangePaymentMethodDialog";
@@ -32,7 +36,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
-import { classifyPaymentMethod, getPaymentBadgeClasses } from "@/lib/deliveryUtils";
+import { getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import type { Order, OrderItem } from "@/types/database";
 
 type PeriodType = "diario" | "semanal" | "mensual" | "rango";
@@ -160,6 +164,38 @@ export default function SalesTab() {
     },
   });
 
+  const orderIds = useMemo(() => orders.map((o) => o.id), [orders]);
+
+  const { data: ordersPayments = [] } = useQuery<OrderPaymentSlice[]>({
+    queryKey: ["sales-orders-payments", tenantId ?? "none", orderIds],
+    enabled: !!tenantId && orderIds.length > 0,
+    queryFn: async () => {
+      const results: OrderPaymentSlice[] = [];
+      for (let i = 0; i < orderIds.length; i += 200) {
+        const chunk = orderIds.slice(i, i + 200);
+        const { data, error } = await supabase
+          .from("payments")
+          .select("order_id, method, amount")
+          .in("order_id", chunk);
+        if (error) throw error;
+        results.push(...((data ?? []) as OrderPaymentSlice[]));
+      }
+      return results;
+    },
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
+
+  const paymentsByOrderId = useMemo(() => {
+    const grouped: Record<string, OrderPaymentSlice[]> = {};
+    for (const p of ordersPayments) {
+      if (!p.order_id) continue;
+      if (!grouped[p.order_id]) grouped[p.order_id] = [];
+      grouped[p.order_id].push(p);
+    }
+    return grouped;
+  }, [ordersPayments]);
+
   const profileMap = useMemo(() => Object.fromEntries(profiles.map((p) => [p.id, p.full_name])), [profiles]);
   const tableMap = useMemo(() => Object.fromEntries(tables.map((t) => [t.id, t.name])), [tables]);
 
@@ -179,24 +215,27 @@ export default function SalesTab() {
         (o) => o.delivery_person_id === waiterFilter || o.waiter_id === waiterFilter
       );
     }
-    if (paymentFilter !== "all") result = result.filter((o) => o.payment_method?.toLowerCase() === paymentFilter.toLowerCase());
+    if (paymentFilter !== "all") {
+      const needle = paymentFilter.toLowerCase();
+      result = result.filter((o) => {
+        const orderSplits = paymentsByOrderId[o.id];
+        if (orderSplits && orderSplits.length > 0) {
+          return orderSplits.some((p) => p.method?.toLowerCase() === needle);
+        }
+        return o.payment_method?.toLowerCase() === needle;
+      });
+    }
     return result;
-  }, [orders, statusFilter, typeFilter, waiterFilter, paymentFilter]);
+  }, [orders, statusFilter, typeFilter, waiterFilter, paymentFilter, paymentsByOrderId]);
 
   const kpis = useMemo(() => {
     const count = filtered.length;
     const totalMoney = filtered.reduce((s, o) => s + o.total_amount, 0);
     const totalPeople = filtered.reduce((s, o) => s + (o.diner_count ?? 0), 0);
-    let efectivo = 0;
-    let transferencia = 0;
-    let credito = 0;
-    for (const o of filtered) {
-      if (!["cerrado", "entregado"].includes(o.status)) continue;
-      const cat = classifyPaymentMethod(o.payment_method);
-      if (cat === "efectivo") efectivo += o.total_amount;
-      else if (cat === "credito") credito += o.total_amount;
-      else transferencia += o.total_amount;
-    }
+    const { efectivo, transferencia, credito } = computeSalesPaymentBreakdown(
+      filtered,
+      paymentsByOrderId
+    );
     return {
       count,
       avgSale: count ? totalMoney / count : 0,
@@ -207,7 +246,7 @@ export default function SalesTab() {
       credito,
       total: totalMoney,
     };
-  }, [filtered]);
+  }, [filtered, paymentsByOrderId]);
 
   const selectedOrder = filtered.find((o) => o.id === selectedOrderId);
 
@@ -271,6 +310,7 @@ export default function SalesTab() {
 
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["sales-orders"] }),
+        qc.invalidateQueries({ queryKey: ["sales-orders-payments"] }),
         qc.invalidateQueries({ queryKey: ["sales-order-payments"] }),
         qc.invalidateQueries({ queryKey: ["orders"] }),
         qc.invalidateQueries({ queryKey: ["products"] }),
@@ -698,6 +738,7 @@ export default function SalesTab() {
                   periodLabel,
                   businessName: restaurantInfo?.restaurant_name || tenant?.name,
                   businessSlug: tenant?.slug,
+                  paymentsByOrderId,
                 });
                 toast.success(`Exportadas ${filtered.length} venta(s) a Excel`);
               }}

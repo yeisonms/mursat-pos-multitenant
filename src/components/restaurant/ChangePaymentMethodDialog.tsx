@@ -156,6 +156,7 @@ export function ChangePaymentMethodDialog({
 
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["sales-orders"] }),
+        qc.invalidateQueries({ queryKey: ["sales-orders-payments"] }),
         qc.invalidateQueries({ queryKey: ["sales-order-payments"] }),
         qc.invalidateQueries({ queryKey: ["orders"] }),
         qc.invalidateQueries({ queryKey: ["cash-registers"] }),

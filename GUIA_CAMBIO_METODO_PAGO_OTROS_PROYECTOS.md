@@ -19,8 +19,20 @@ Cuando cambias una venta de **Transferencia → Efectivo** (o viceversa / **Pago
 
 1. **`src/lib/paymentAdjustment.ts`** — Validación, notas de auditoría y función `applyOrderPaymentMethodChange(...)`.
 2. **`src/components/restaurant/ChangePaymentMethodDialog.tsx`** — Modal de UI con modo **Pago Único**, **Pago Mixto (2 medios)** y motivo obligatorio.
-3. **`src/pages/restaurant/SalesTab.tsx`** — Botón **"Cambiar Método de Pago"** en el panel de detalle (solo para roles `admin` / `subadmin` en ventas `cerrado` o `entregado`) e inclusión de `cash_register_id` en la query de `payments`.
-4. **`src/test/paymentAdjustment.test.ts`** — Pruebas unitarias.
+3. **`src/pages/restaurant/SalesTab.tsx`** — Botón **"Cambiar Método de Pago"** en el panel de detalle (solo para roles `admin` / `subadmin` en ventas `cerrado` o `entregado`), inclusión de `cash_register_id` en la query de `payments`, **cálculo de KPIs y filtro por medio de pago usando las filas reales de `payments`** (para que los pagos mixtos se dividan correctamente entre Efectivo / Transferencia / Crédito igual que en Arqueos) y pase de `paymentsByOrderId` al exportador de Excel.
+4. **`src/lib/salesExport.ts`** — Función `computeSalesPaymentBreakdown(orders, paymentsByOrderId)` para calcular el desglose real en KPIs y en la hoja `Resumen_Ventas` del Excel incluso cuando una venta tiene **Pago Mixto** (`Mixto (Efectivo + Transferencia)`).
+5. **`src/test/paymentAdjustment.test.ts` y `src/test/salesExport.test.ts`** — Pruebas unitarias incluyendo el caso mixto (`24k + 24k + 48k mixto = 48k Efectivo / 48k Transferencia`).
+
+---
+
+## 2b. Bug importante a corregir también en *Sinver* y *Las Delicias de Tueta* (Pagos Mixtos en Ventas)
+
+Si en *Sinver* o *Las Delicias de Tueta* los KPIs de **Ventas (`SalesTab.tsx`)** y **Exportar Excel (`salesExport.ts`)** todavía clasifican `orders.payment_method` en lugar de leer las filas de `payments`, ocurrirá este error:
+- Si el texto guardado es `"Mixto (Efectivo + Transferencia)"`, `classifyPaymentMethod(...)` ve primero la palabra `"efectivo"` y suma **el 100% del pedido a Efectivo** en la pestaña *Ventas* (aunque en *Arqueos* sí sume 50%/50% porque *Arqueos* ya lee `payments`).
+- **Solución obligatoria al replicar en los otros 2 proyectos:**
+  1. Copiar `computeSalesPaymentBreakdown` de `src/lib/salesExport.ts` (y el parámetro opcional `paymentsByOrderId` en `buildSalesExportData`).
+  2. En `SalesTab.tsx`, consultar `payments` para las órdenes visibles (`order_id, method, amount`), agrupar en `paymentsByOrderId`, usar `computeSalesPaymentBreakdown(filtered, paymentsByOrderId)` en `kpis` y filtrar por `paymentsByOrderId` cuando el usuario seleccione un medio de pago específico.
+  3. Invalidar también esa query de pagos al guardar en `ChangePaymentMethodDialog.tsx` y al anular en `SalesTab.tsx`.
 
 ---
 
@@ -46,7 +58,9 @@ Cuando cambias una venta de **Transferencia → Efectivo** (o viceversa / **Pago
 2. **Caso en turno ya cerrado:**
    - Cambia el método de pago de una venta cuyo turno ya esté `closed`.
    - Verifica que en **Arqueos** el campo `Diferencia` se actualice automáticamente.
-3. **Caso Pago Mixto y Auditoría:**
-   - Cambia una venta a *Mixto (Efectivo + Nequi)* y confirma en el panel lateral que muestre el **Desglose Pago Mixto** y la nota `[Cambio pago ...]` en **Notas**.
+3. **Caso Pago Mixto y Auditoría (en Ventas Y en Arqueos):**
+   - Cambia una venta de `$48.000` a *Mixto ($24.000 Efectivo + $24.000 Transferencia)* y confirma:
+     - En el panel lateral: muestra **Desglose Pago Mixto** y la nota `[Cambio pago ...]` en **Notas**.
+     - En la barra superior de **Ventas** (y en **Exportar Excel**): suma exactamente `+$24.000` a **Efectivo** y `+$24.000` a **Transferencias**, coincidiendo al peso con **Arqueos**.
 4. **Caso `transferYA` (si aplica):**
    - Si la venta tenía cruce en `transferYA`, al cambiar de *Transferencia* a *Efectivo* ya no debe aparecer pendiente ni conciliada en **Conciliar Transferencias**.
