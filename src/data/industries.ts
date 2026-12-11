@@ -1,4 +1,4 @@
-import type { PlanCode } from "@/lib/themes";
+import type { PlanCode } from "../lib/themes";
 
 export type BusinessNicheFamily = "retail" | "gastronomia";
 

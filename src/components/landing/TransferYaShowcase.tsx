@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -83,13 +85,17 @@ function formatCop(value: number): string {
 
 interface TransferYaShowcaseProps {
   onRequestDemo: (context?: string) => void;
+  hideLearnMoreLink?: boolean;
 }
 
 /**
  * Pilar estrella en la landing: conexión nativa Muvendi × transferYA con
  * simulador interactivo de conciliación 1 a 1 (datos ficticios) y modelo comercial claro.
  */
-export function TransferYaShowcase({ onRequestDemo }: TransferYaShowcaseProps) {
+export function TransferYaShowcase({
+  onRequestDemo,
+  hideLearnMoreLink = false,
+}: TransferYaShowcaseProps) {
   const [hasReconciled, setHasReconciled] = useState(false);
 
   const handleRunCross = () => {
@@ -118,25 +124,26 @@ export function TransferYaShowcase({ onRequestDemo }: TransferYaShowcaseProps) {
         <div className="lg:col-span-5 space-y-5">
           <Badge className="bg-violet-500/20 text-[#00C9C4] hover:bg-violet-500/20 border border-[#00C9C4]/40 px-3 py-1 text-xs font-extrabold">
             <Smartphone className="h-3.5 w-3.5 mr-1.5" />
-            Conexión Nativa · Muvendi × transferYA
+            Protege las ventas de tu negocio · Muvendi × transferYA
           </Badge>
 
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight text-white">
-            Adiós a los comprobantes falsos y a cuadrar Nequi a mano.
+            Un comprobante no siempre significa que te pagaron.
           </h2>
 
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-            Conecta <strong className="text-white">Muvendi</strong> con{" "}
-            <strong className="text-[#00C9C4]">transferYA</strong> para cruzar 1 a 1 cada venta por
-            transferencia contra los pagos reales que entran a tu Nequi, Daviplata o banco.
+            Con <strong className="text-white">Muvendi</strong> y{" "}
+            <strong className="text-[#00C9C4]">transferYA</strong> verificas cada transferencia de
+            Nequi, Daviplata o banco antes de entregar tus productos o al cerrar caja, sin depender
+            de nadie más ni revisar pantallazos a mano.
           </p>
 
           <ul className="space-y-2.5 text-sm text-slate-200">
             {[
+              "Reduce el riesgo de comprobantes falsos en mostrador y domicilios",
+              "Evita depender de otra persona para confirmar si la plata sí entró",
               "Cruce automático 1 a 1 por monto, hora exacta y referencia bancaria",
-              "Alerta instantánea si una venta marcada como transferencia no tiene respaldo",
-              "Funciona en mostrador, mesas, domicilios y abonos de créditos",
-              "100% seguro: se conecta sin pedirte jamás las claves de tu banco ni de Nequi",
+              "100% seguro: funciona sin pedirte jamás las claves de tu banco ni de Nequi",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-4 w-4 text-[#00C9C4] mt-0.5 shrink-0" />
@@ -169,15 +176,24 @@ export function TransferYaShowcase({ onRequestDemo }: TransferYaShowcaseProps) {
             </p>
           </div>
 
-          <div className="pt-1">
+          <div className="pt-1 flex flex-col sm:flex-row flex-wrap gap-2.5">
             <Button
               size="lg"
               onClick={() => onRequestDemo("Combo Muvendi + transferYA")}
-              className="h-11 px-6 rounded-xl text-[15px] font-bold bg-[#00C9C4] hover:bg-[#00b5b0] text-[#0B1F4B] shadow-lg shadow-[#00C9C4]/25 gap-2"
+              className="h-11 px-5 rounded-xl text-sm sm:text-[15px] font-bold bg-[#00C9C4] hover:bg-[#00b5b0] text-[#0B1F4B] shadow-lg shadow-[#00C9C4]/25 gap-2"
             >
-              Quiero activar Muvendi + transferYA
+              Activar Muvendi + transferYA
               <ArrowRight className="h-4 w-4" />
             </Button>
+            {!hideLearnMoreLink && (
+              <Link
+                to="/transferya"
+                className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold text-white transition-colors"
+              >
+                Conoce cómo funciona transferYA
+                <ExternalLink className="h-3.5 w-3.5 text-[#00C9C4]" />
+              </Link>
+            )}
           </div>
         </div>
 

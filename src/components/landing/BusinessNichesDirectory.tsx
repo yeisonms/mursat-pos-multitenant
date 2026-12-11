@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, ExternalLink, MessageCircle, Store } from "lucide-react";
+import { CheckCircle2, ExternalLink, MessageCircle, Monitor, Store } from "lucide-react";
 import {
   BUSINESS_NICHES,
   type BusinessNicheFamily,
@@ -9,6 +9,7 @@ import {
 import { SAAS_PLANS } from "@/lib/themes";
 import { trackEvent } from "@/lib/analytics";
 import { NicheIcon } from "@/components/landing/NicheIcon";
+import { RealScreenShowcase } from "@/components/landing/RealScreenShowcase";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -21,9 +22,9 @@ function formatCop(amount: number): string {
 }
 
 /**
- * Fase A: Directorio interactivo de 12 comercios reales compatibles con Muvendi.
- * Permite que cualquier comerciante identifique su negocio en segundos y vea
- * exactamente cómo se adapta el sistema sin prometer módulos inexistentes.
+ * Selector único de industrias y comercios compatibles con Muvendi:
+ * permite elegir tu tipo de negocio una sola vez, ver cómo queda en pantalla real
+ * y solicitar demo personalizada o entrar a la página de tu sector (`/pos/:slug`).
  */
 export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirectoryProps) {
   const [familyFilter, setFamilyFilter] = useState<"all" | BusinessNicheFamily>("all");
@@ -50,20 +51,28 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
   };
 
   return (
-    <div id="comercios" className="pt-6 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-[#0065FF] flex items-center gap-1.5">
-            <Store className="h-3.5 w-3.5" />
-            ¿Cuál es tu tipo de negocio?
-          </p>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F4B] tracking-tight">
-            Explora cómo se adapta Muvendi a 12 comercios reales
-          </h3>
-        </div>
+    <div id="comercios" className="space-y-8">
+      <div className="text-center max-w-3xl mx-auto space-y-3">
+        <Badge className="bg-white text-[#0065FF] hover:bg-white border border-[#0065FF]/20 px-3.5 py-1 text-xs font-extrabold shadow-sm">
+          Solo ves lo que tu negocio usa
+        </Badge>
+        <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0B1F4B]">
+          ¿Qué tipo de negocio tienes?
+        </h2>
+        <p className="text-slate-600 text-base sm:text-lg">
+          Explora cómo se adapta Muvendi a 12 comercios reales y mira cómo queda en tu operación
+          diaria.
+        </p>
+      </div>
 
-        {/* Filtros por familia operativa */}
-        <div className="inline-flex flex-wrap rounded-2xl bg-white border border-slate-200 p-1 shadow-sm self-start md:self-auto">
+      {/* Filtros por familia operativa */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs font-extrabold uppercase tracking-wider text-[#0065FF] flex items-center gap-1.5">
+          <Store className="h-3.5 w-3.5" />
+          Elige tu comercio y pruébalo visualmente
+        </p>
+
+        <div className="inline-flex flex-wrap rounded-2xl bg-white border border-slate-200 p-1 shadow-sm self-start sm:self-auto">
           {[
             { id: "all" as const, label: "Todos (12)" },
             { id: "retail" as const, label: "Tiendas y Mostrador (8)" },
@@ -137,9 +146,9 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
         })}
       </div>
 
-      {/* Ficha detallada del comercio seleccionado */}
-      <div className="rounded-3xl bg-white border border-slate-200/90 p-6 sm:p-8 shadow-lg shadow-[#0B1F4B]/5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div className="lg:col-span-7 space-y-4">
+      {/* Ficha única del comercio seleccionado + captura real del módulo */}
+      <div className="rounded-3xl bg-white border border-slate-200/90 p-6 sm:p-8 lg:p-10 shadow-xl shadow-[#0B1F4B]/5 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="lg:col-span-6 space-y-5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge className="bg-[#0065FF]/10 text-[#0065FF] hover:bg-[#0065FF]/10 border border-[#0065FF]/20 text-xs font-extrabold">
               <NicheIcon iconKey={activeNiche.iconKey} className="h-3.5 w-3.5 mr-1.5" />
@@ -150,57 +159,65 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
             </span>
           </div>
 
-          <h4 className="text-xl sm:text-2xl font-extrabold text-[#0B1F4B] leading-snug">
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F4B] leading-tight">
             {activeNiche.headline}
-          </h4>
+          </h3>
 
-          <p className="text-sm text-slate-600 leading-relaxed">{activeNiche.subheadline}</p>
+          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            {activeNiche.subheadline}
+          </p>
 
-          <ul className="space-y-2 text-sm text-slate-700">
+          <ul className="space-y-2.5 text-sm sm:text-[15px] text-slate-700">
             {activeNiche.howMuvendiAdapts.map((item) => (
-              <li key={item} className="flex items-start gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#00C9C4] mt-0.5 shrink-0" />
+              <li key={item} className="flex items-start gap-2.5">
+                <CheckCircle2 className="h-4 w-4 text-[#00C9C4] mt-1 shrink-0" />
                 <span>{item}</span>
               </li>
             ))}
           </ul>
-        </div>
 
-        <div className="lg:col-span-5 rounded-2xl bg-[#F1F6FC]/80 border border-slate-200/80 p-5 space-y-4">
-          <div>
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0B1F4B]">
-              Módulos que activamos para tu {activeNiche.shortName}
-            </p>
-            <div className="flex flex-wrap gap-1.5 mt-2.5">
-              {activeNiche.activeModules.map((mod) => (
-                <span
-                  key={mod}
-                  className="px-2.5 py-1 rounded-full bg-white border border-[#0065FF]/20 text-[11px] font-bold text-[#0B1F4B]"
-                >
-                  {mod}
-                </span>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {activeNiche.activeModules.map((mod) => (
+              <span
+                key={mod}
+                className="px-2.5 py-1 rounded-full bg-[#F1F6FC] border border-[#0065FF]/20 text-[11px] font-bold text-[#0B1F4B]"
+              >
+                {mod}
+              </span>
+            ))}
           </div>
 
-          <div className="pt-2 border-t border-slate-200/80 space-y-2.5">
+          <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
             <Button
               type="button"
+              size="lg"
               onClick={() => onRequestDemo(`Muvendi para ${activeNiche.name}`)}
-              className="w-full h-11 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2"
+              className="h-11 px-5 rounded-xl text-sm font-bold bg-[#0065FF] hover:bg-[#0052CC] text-white shadow-md shadow-[#0065FF]/20 gap-2"
             >
               <MessageCircle className="h-4 w-4" />
-              Ver Muvendi para mi {activeNiche.shortName}
+              Quiero una demo para mi {activeNiche.shortName}
             </Button>
 
             <Link
               to={`/pos/${activeNiche.slug}`}
-              className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border border-[#0B1F4B]/15 bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0B1F4B] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl border border-[#0B1F4B]/15 bg-white hover:bg-[#F1F6FC] text-xs sm:text-sm font-bold text-[#0B1F4B] transition-colors"
             >
-              Ver página completa de {activeNiche.name}
+              Ver página de {activeNiche.shortName}
               <ExternalLink className="h-3.5 w-3.5 text-[#0065FF]" />
             </Link>
           </div>
+        </div>
+
+        <div className="lg:col-span-6">
+          <RealScreenShowcase
+            src={activeNiche.screenshotSrc}
+            alt={`Captura real del módulo de ${activeNiche.name} en Muvendi`}
+            title={activeNiche.screenshotTitle}
+            badgeText="Vista real del sistema"
+            caption={activeNiche.screenshotCaption}
+            icon={<Monitor className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+            aspectClassName="aspect-[16/9]"
+          />
         </div>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { BUSINESS_NICHES, getBusinessNicheBySlug } from "@/data/industries";
 import { SAAS_PLANS } from "@/lib/themes";
 import LandingPage from "@/pages/LandingPage";
 import IndustryLandingPage from "@/pages/IndustryLandingPage";
+import TransferYaPage from "@/pages/TransferYaPage";
 
 describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fase B)", () => {
   it("define 12 comercios reales con slugs únicos, planes válidos y capturas existentes", () => {
@@ -40,7 +41,7 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
     ).toBeInTheDocument();
 
     const detailLink = screen.getByRole("link", {
-      name: /Ver página completa de Ferreterías y Repuestos/i,
+      name: /Ver página de Ferretería/i,
     });
     expect(detailLink).toHaveAttribute("href", "/pos/ferreterias");
   }, 15000);
@@ -72,5 +73,25 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
       </MemoryRouter>
     );
     expect(screen.getByText("Home Redirect")).toBeInTheDocument();
+  });
+
+  it("renderiza TransferYaPage en /transferya con enlace oficial y simulador 1 a 1", () => {
+    render(
+      <MemoryRouter initialEntries={["/transferya"]}>
+        <Routes>
+          <Route path="/transferya" element={<TransferYaPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(
+      screen.getAllByText(/Un comprobante no siempre significa que te pagaron/i).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("link", { name: /Ir a la página oficial de transferYA/i })
+    ).toHaveAttribute("href", "https://www.transferya.app/landing");
+
+    fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
+    expect(screen.getByText("3 de 4")).toBeInTheDocument();
   });
 });

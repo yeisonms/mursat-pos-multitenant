@@ -1,9 +1,12 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import fs from "fs";
 import { componentTagger } from "lovable-tagger";
 import { VitePWA } from "vite-plugin-pwa";
 import { BRAND } from "./src/config/brand";
+import { BUSINESS_NICHES } from "./src/data/industries";
+import { TRANSFERYA_SEO } from "./src/config/transferya";
 
 /**
  * Reemplaza los marcadores `%BRAND_*%` de index.html con la configuración central
@@ -21,6 +24,7 @@ function brandHtmlPlugin(): Plugin {
     "%BRAND_THEME_COLOR%": BRAND.themeColor,
     "%BRAND_FAVICON%": BRAND.assets.favicon,
     "%BRAND_APPLE_TOUCH_ICON%": BRAND.assets.appleTouchIcon,
+    "%BRAND_OG_IMAGE%": `${BRAND.companyWebsite}${BRAND.assets.ogImage}`,
   };
   return {
     name: "brand-html",
@@ -32,6 +36,57 @@ function brandHtmlPlugin(): Plugin {
           html
         );
       },
+    },
+  };
+}
+
+/**
+ * Genera HTML estático por sector (`dist/pos/<slug>/index.html`) para que WhatsApp,
+ * Facebook y Google lean el título, descripción y canonical propios de cada nicho
+ * sin necesidad de ejecutar JavaScript.
+ */
+function nicheStaticSeoPlugin(): Plugin {
+  const escapeHtml = (v: string) =>
+    v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  return {
+    name: "niche-static-seo",
+    apply: "build",
+    closeBundle() {
+      const distDir = path.resolve(__dirname, "dist");
+      const baseHtmlPath = path.join(distDir, "index.html");
+      if (!fs.existsSync(baseHtmlPath)) return;
+
+      const baseHtml = fs.readFileSync(baseHtmlPath, "utf-8");
+      const baseTitle = escapeHtml(`${BRAND.productName} — ${BRAND.tagline}`);
+      const baseDesc = escapeHtml(BRAND.description);
+      const baseUrl = `${BRAND.companyWebsite}/`;
+
+      for (const niche of BUSINESS_NICHES) {
+        const nicheUrl = `${BRAND.companyWebsite}/pos/${niche.slug}`;
+        const nicheTitle = escapeHtml(niche.seoTitle);
+        const nicheDesc = escapeHtml(niche.seoDescription);
+
+        const nicheHtml = baseHtml
+          .replace(new RegExp(escapeRegExp(baseTitle), "g"), nicheTitle)
+          .replace(new RegExp(escapeRegExp(baseDesc), "g"), nicheDesc)
+          .replace(new RegExp(`"${escapeRegExp(baseUrl)}"`, "g"), `"${nicheUrl}"`);
+
+        const outDir = path.join(distDir, "pos", niche.slug);
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, "index.html"), nicheHtml, "utf-8");
+      }
+
+      const transferYaUrl = `${BRAND.companyWebsite}/transferya`;
+      const transferYaHtml = baseHtml
+        .replace(new RegExp(escapeRegExp(baseTitle), "g"), escapeHtml(TRANSFERYA_SEO.title))
+        .replace(new RegExp(escapeRegExp(baseDesc), "g"), escapeHtml(TRANSFERYA_SEO.description))
+        .replace(new RegExp(`"${escapeRegExp(baseUrl)}"`, "g"), `"${transferYaUrl}"`);
+
+      const transferYaDir = path.join(distDir, "transferya");
+      fs.mkdirSync(transferYaDir, { recursive: true });
+      fs.writeFileSync(path.join(transferYaDir, "index.html"), transferYaHtml, "utf-8");
     },
   };
 }
@@ -126,6 +181,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     brandHtmlPlugin(),
+    nicheStaticSeoPlugin(),
     mode === "development" && componentTagger(),
     mode === "development" && localVercelApiPlugin(mode),
     VitePWA({

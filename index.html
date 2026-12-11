@@ -4,20 +4,86 @@
     <meta charset="UTF-8" />
     <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+    <!-- SEO principal y Open Graph primero para WhatsApp, Telegram, Facebook y Google -->
+    <title>%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%</title>
+    <meta name="description" content="%BRAND_DESCRIPTION%" />
+    <meta name="author" content="%BRAND_COMPANY_NAME%" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="%BRAND_WEBSITE%/" />
+
     <!-- Marca centralizada en src/config/brand.ts (los %BRAND_*% se reemplazan al compilar) -->
     <meta name="theme-color" content="%BRAND_THEME_COLOR%" />
-    <link rel="icon" href="%BRAND_FAVICON%" />
-    <link rel="apple-touch-icon" href="%BRAND_APPLE_TOUCH_ICON%" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="%BRAND_PRODUCT_NAME%" />
+
+    <!-- Favicons para navegadores, pestañas oscuras, Google Search y iOS -->
+    <link rel="icon" href="%BRAND_FAVICON%" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="shortcut icon" href="%BRAND_FAVICON%" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BRAND_APPLE_TOUCH_ICON%" />
+
+    <!-- Open Graph (WhatsApp, Facebook, LinkedIn) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_CO" />
+    <meta property="og:site_name" content="%BRAND_PRODUCT_NAME%" />
+    <meta property="og:url" content="%BRAND_WEBSITE%/" />
+    <meta property="og:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+    <meta property="og:description" content="%BRAND_DESCRIPTION%" />
+    <meta property="og:image" content="%BRAND_OG_IMAGE%" />
+    <meta property="og:image:secure_url" content="%BRAND_OG_IMAGE%" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="%BRAND_WEBSITE%/" />
+    <meta name="twitter:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+    <meta name="twitter:description" content="%BRAND_DESCRIPTION%" />
+    <meta name="twitter:image" content="%BRAND_OG_IMAGE%" />
+    <meta name="twitter:image:alt" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
+
+    <!-- Datos estructurados Google (Logo oficial y Software POS) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "name": "%BRAND_PRODUCT_NAME%",
+            "url": "%BRAND_WEBSITE%",
+            "logo": "%BRAND_WEBSITE%/pwa-512x512.png"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "%BRAND_PRODUCT_NAME%",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "url": "%BRAND_WEBSITE%",
+            "image": "%BRAND_OG_IMAGE%",
+            "description": "%BRAND_DESCRIPTION%",
+            "offers": {
+              "@type": "Offer",
+              "price": "59900",
+              "priceCurrency": "COP"
+            }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%</title>
 
     <!-- Google Tag (Muvendi Analytics GTM-N6TV925Z) -->
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N6TV925Z"></script>
@@ -40,21 +106,6 @@
       fbq('init', '2260180094560501');
       fbq('track', 'PageView');
     </script>
-    <meta name="description" content="%BRAND_DESCRIPTION%" />
-    <meta name="author" content="%BRAND_COMPANY_NAME%" />
-
-    <link rel="canonical" href="%BRAND_WEBSITE%/" />
-
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="%BRAND_PRODUCT_NAME%" />
-    <meta property="og:url" content="%BRAND_WEBSITE%/" />
-    <meta property="og:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
-    <meta property="og:description" content="%BRAND_DESCRIPTION%" />
-    <meta property="og:image" content="%BRAND_WEBSITE%/landing/hero-pos-3d.jpg" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="%BRAND_PRODUCT_NAME% — %BRAND_TAGLINE%" />
-    <meta name="twitter:description" content="%BRAND_DESCRIPTION%" />
-    <meta name="twitter:image" content="%BRAND_WEBSITE%/landing/hero-pos-3d.jpg" />
   </head>
 
   <body>

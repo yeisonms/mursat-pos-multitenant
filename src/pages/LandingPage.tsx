@@ -4,11 +4,9 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ChevronRight,
   Cloud,
   CreditCard,
   Headphones,
-  IceCreamCone,
   Landmark,
   Lock,
   Mail,
@@ -16,12 +14,10 @@ import {
   MessageCircle,
   Printer,
   QrCode,
-  ScanBarcode,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Store,
-  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
@@ -29,10 +25,6 @@ import { SAAS_PLANS, type PlanCode } from "@/lib/themes";
 import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
 import { trackEvent } from "@/lib/analytics";
 import { HeroPosDemo } from "@/components/landing/HeroPosDemo";
-import {
-  IndustryPreviewCard,
-  type LandingIndustryId,
-} from "@/components/landing/IndustryPreviewCard";
 import { LandingShowcaseSections } from "@/components/landing/LandingShowcaseSections";
 import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
 import { BusinessNichesDirectory } from "@/components/landing/BusinessNichesDirectory";
@@ -54,104 +46,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-type IndustryId = LandingIndustryId;
-
-interface IndustryTab {
-  id: IndustryId;
-  label: string;
-  icon: typeof Store;
-  headline: string;
-  description: string;
-  highlights: string[];
-  recommendedModules: string[];
-}
-
-const INDUSTRY_TABS: IndustryTab[] = [
-  {
-    id: "retail",
-    label: "Tiendas & Retail",
-    icon: ScanBarcode,
-    headline: "Escanea, cobra y descuenta inventario en un solo paso.",
-    description:
-      "Ideal para tiendas de cosméticos, piñaterías, minimercados, papelerías y boutiques que necesitan agilidad máxima en caja sin procesos innecesarios.",
-    highlights: [
-      "Caja Rápida Express: escanea código de barras + Enter y cobra al instante",
-      "Control de stock directo 1 a 1 con alertas de productos por agotarse",
-      "Importación y actualización masiva de catálogo desde Excel",
-      "Clientes registrados y ventas a crédito (fiados) directo desde mostrador",
-    ],
-    recommendedModules: [
-      "Caja Rápida (1 Paso)",
-      "Código de Barras",
-      "Stock Directo",
-      "Clientes y Fiados",
-      "Tienda Online QR",
-    ],
-  },
-  {
-    id: "restaurante",
-    label: "Restaurantes & Cafés",
-    icon: UtensilsCrossed,
-    headline: "Salas, mesas, comandas en cocina y domicilios sin enredos.",
-    description:
-      "Controla cada mesa desde el celular del mesero, envía comandas automáticas a cocina o barra y divide cuentas en segundos.",
-    highlights: [
-      "Mapa interactivo de salas y mesas con traslado y división de cuenta",
-      "Impresión térmica automática de comandas por estación (cocina, barra, caja)",
-      "Adiciones y notas claras en cada pedido (término, salsas, sin ingredientes)",
-      "Despacho de domicilios y cuadre exacto de efectivo con cada repartidor",
-    ],
-    recommendedModules: [
-      "Mapa de Mesas",
-      "Comandas Cocina",
-      "Recetas e Insumos",
-      "Domicilios",
-      "Arqueo y Ganancias",
-    ],
-  },
-  {
-    id: "heladeria",
-    label: "Heladerías & Fruterías",
-    icon: IceCreamCone,
-    headline: "Descuenta gramos, conos, vasos y toppings en cada venta.",
-    description:
-      "Calcula automáticamente cuánto te cuesta preparar cada copa o ensalada y cuánto te deja de ganancia real.",
-    highlights: [
-      "Recetas por producto y por sabor (descuenta ingredientes automáticamente)",
-      "Calcula el costo real de compra y tu ganancia por cada producto vendido",
-      "Catálogo web con código QR para pedidos para recoger o a domicilio",
-      "Alertas sonoras instantáneas cuando llega un pedido online",
-    ],
-    recommendedModules: [
-      "Recetas e Insumos",
-      "Sabores y Adiciones",
-      "Tienda Online QR",
-      "Alertas en Tiempo Real",
-      "Ganancias Reales",
-    ],
-  },
-  {
-    id: "mixto",
-    label: "Negocios Mixtos",
-    icon: Sparkles,
-    headline: "Activa solo lo que tu negocio usa, todo en una sola pantalla.",
-    description:
-      "¿Vendes productos con código de barras y además atiendes mesas o pedidos por WhatsApp? Prendes o apagas cada función en segundos.",
-    highlights: [
-      "Combina control unitario (1 a 1) con recetas de preparación en el mismo catálogo",
-      "Enciende o apaga Mesas, Domicilios, Clientes, Fiados o Tienda Web cuando quieras",
-      "Permisos exactos por empleado (administrador, cajero, mesero o repartidor)",
-      "Un solo arqueo de caja consolidado: efectivo, transferencias, datáfono y abonos",
-    ],
-    recommendedModules: [
-      "Funciones a la Medida",
-      "Permisos por Empleado",
-      "Conciliación transferYA",
-      "Fiados y Cartera",
-    ],
-  },
-];
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -249,8 +143,8 @@ function formatCop(amount: number) {
 
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeIndustry, setActiveIndustry] = useState<IndustryId>("retail");
   const [billingCycle, setBillingCycle] = useState<"monthly" | "quarterly" | "annual">("monthly");
+  const [showComparisonTable, setShowComparisonTable] = useState(false);
   const [demoDialogPlan, setDemoDialogPlan] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
 
@@ -258,10 +152,19 @@ export default function LandingPage() {
     document.title = `${BRAND.productName} — ${BRAND.tagline}`;
   }, []);
 
-  const currentIndustry =
-    INDUSTRY_TABS.find((t) => t.id === activeIndustry) ?? INDUSTRY_TABS[0];
-
   const commercialWaPhone = formatWhatsAppPhone(BRAND.supportWhatsapp);
+
+  const handleOpenAllFeatures = () => {
+    setShowComparisonTable(true);
+    trackEvent("view_comparison_table", {
+      billing_cycle: billingCycle,
+      source: "plan_card_link",
+    });
+    const el = document.getElementById("comparador-planes");
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
   const handleRequestDemo = (planLabel?: string) => {
     const cycleLabel =
@@ -518,103 +421,17 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ─── 4. SOLUCIONES POR INDUSTRIA (SELECTOR + VISTA REAL DEL SOFTWARE) ─── */}
+      {/* ─── 3.5 VIDEO DEMO DEL PRODUCTO (ARRIBA PARA ENTENDER TODO EN 46 S) ─── */}
+      <DemoVideoSection onRequestDemo={handleRequestDemo} />
+
+      {/* ─── 4. SELECTOR ÚNICO DE INDUSTRIAS Y 12 COMERCIOS REALES ─── */}
       <section id="industrias" className="py-16 sm:py-24 bg-[#F1F6FC]/70 border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="text-center max-w-3xl mx-auto space-y-3">
-            <Badge className="bg-white text-[#0065FF] hover:bg-white border border-[#0065FF]/20 px-3.5 py-1 text-xs font-extrabold shadow-sm">
-              Solo ves lo que tu negocio usa
-            </Badge>
-            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0B1F4B]">
-              Diferentes negocios. Una sola solución.
-            </h2>
-            <p className="text-slate-600 text-base sm:text-lg">
-              Elige tu industria y mira cómo Muvendi activa únicamente los módulos que realmente
-              necesitas en tu operación diaria.
-            </p>
-          </div>
-
-          {/* Tabs grandes y táctiles */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-w-4xl mx-auto">
-            {INDUSTRY_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = tab.id === activeIndustry;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveIndustry(tab.id)}
-                  className={`flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-2xl text-sm sm:text-[15px] font-bold transition-all ${
-                    isActive
-                      ? "bg-[#0065FF] text-white shadow-lg shadow-[#0065FF]/25 ring-2 ring-[#00C9C4]/40"
-                      : "bg-white text-[#0B1F4B] border border-slate-200 hover:border-[#0065FF]/50 hover:text-[#0065FF]"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Industry Card with live module preview */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-[#0B1F4B]/5 p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-            <div className="lg:col-span-6 space-y-5">
-              <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F4B] leading-tight">
-                {currentIndustry.headline}
-              </h3>
-              <p className="text-base text-slate-600 leading-relaxed">
-                {currentIndustry.description}
-              </p>
-              <ul className="space-y-3">
-                {currentIndustry.highlights.map((h) => (
-                  <li key={h} className="flex items-start gap-3 text-[15px] text-slate-700">
-                    <span className="mt-0.5 w-5 h-5 rounded-full bg-[#00C9C4]/20 text-[#0B1F4B] flex items-center justify-center shrink-0">
-                      <Check className="h-3.5 w-3.5 stroke-[3] text-[#0065FF]" />
-                    </span>
-                    <span>{h}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="flex flex-wrap gap-2 pt-1">
-                {currentIndustry.recommendedModules.map((mod) => (
-                  <span
-                    key={mod}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F1F6FC] border border-[#0065FF]/20 text-xs font-bold text-[#0B1F4B]"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#00C9C4]" />
-                    {mod}
-                  </span>
-                ))}
-              </div>
-
-              <div className="pt-2">
-                <Button
-                  size="lg"
-                  onClick={() => handleRequestDemo(`Muvendi para ${currentIndustry.label}`)}
-                  className="h-11 px-6 rounded-xl bg-[#0B1F4B] hover:bg-slate-800 text-white font-bold text-[15px] gap-2"
-                >
-                  Ver Muvendi para mi negocio
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <IndustryPreviewCard industry={activeIndustry} />
-            </div>
-          </div>
-
-          {/* Directorio interactivo de 12 comercios concretos (Fase A) */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <BusinessNichesDirectory onRequestDemo={handleRequestDemo} />
         </div>
       </section>
 
-      {/* ─── 4.5 VIDEO DEMO DEL PRODUCTO (CARGA DIFERIDA) ─── */}
-      <DemoVideoSection onRequestDemo={handleRequestDemo} />
-
-      {/* ─── 5. TRES PILARES DIFERENCIALES + BENTO GRID VISUAL ─── */}
+      {/* ─── 5. TRES PILARES DIFERENCIALES + TRANSFERYA + SIN/CON MUVENDI ─── */}
       <LandingShowcaseSections onRequestDemo={handleRequestDemo} />
 
       {/* ─── 6. IMPLEMENTACIÓN EN 3 PASOS ─── */}
@@ -814,6 +631,8 @@ export default function LandingPage() {
                   : plan.suggestedMonthlyCop;
               const quarterlySavings = plan.suggestedMonthlyCop * 3 - plan.quarterlyCop;
               const annualSavings = plan.suggestedMonthlyCop * 12 - plan.annualCop;
+              const dailyEquivalent = Math.round(monthlyEquivalent / 30);
+              const topFeatures = plan.features.slice(0, 5);
 
               return (
                 <div
@@ -870,6 +689,13 @@ export default function LandingPage() {
                           COP / mes
                         </span>
                       </div>
+                      <p
+                        className={`text-xs mt-1 font-semibold ${
+                          isPopular ? "text-[#00C9C4]" : "text-slate-500"
+                        }`}
+                      >
+                        Equivale a ~{formatCop(dailyEquivalent)}/día
+                      </p>
                       {billingCycle === "quarterly" && (
                         <p
                           className={`text-xs mt-1.5 ${
@@ -893,7 +719,7 @@ export default function LandingPage() {
                     </div>
 
                     <ul className="space-y-2.5 pt-4 border-t border-current/10">
-                      {plan.features.map((feat) => (
+                      {topFeatures.map((feat) => (
                         <li key={feat} className="flex items-start gap-2.5 text-sm sm:text-[15px]">
                           <Check
                             className={`h-4 w-4 mt-1 shrink-0 stroke-[3] ${
@@ -906,6 +732,20 @@ export default function LandingPage() {
                         </li>
                       ))}
                     </ul>
+
+                    {plan.features.length > 5 && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAllFeatures}
+                        className={`text-xs font-bold underline underline-offset-4 transition-colors ${
+                          isPopular
+                            ? "text-[#00C9C4] hover:text-white"
+                            : "text-[#0065FF] hover:text-[#0B1F4B]"
+                        }`}
+                      >
+                        Ver todas las funcionalidades
+                      </button>
+                    )}
                   </div>
 
                   <div className="pt-8">
@@ -926,10 +766,12 @@ export default function LandingPage() {
             })}
           </div>
 
-          {/* Recomendador Interactivo + Tabla Comparativa completa */}
+          {/* Recomendador Interactivo + Tabla Comparativa plegable */}
           <PlanComparisonAndRecommender
             billingCycle={billingCycle}
             onRequestDemo={handleRequestDemo}
+            showComparisonTable={showComparisonTable}
+            onToggleComparisonTable={setShowComparisonTable}
           />
 
           {/* Payment Methods Box */}

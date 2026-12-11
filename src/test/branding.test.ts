@@ -24,6 +24,7 @@ describe("Arquitectura de marca respaldada (Mundo A producto / Mundo B comercio)
     expect(BRAND.productName).toBe("Muvendi");
     expect(BRAND.assets.logoMark).toBe("/brand-mark.png");
     expect(BRAND.assets.logoFull).toBe("/brand-logo-full.png");
+    expect(BRAND.assets.ogImage).toBe("/og-muvendi.jpg");
     expect(BRAND_ENDORSED_NAME).toBe(`${BRAND.productName} · ${BRAND.tagline}`);
     expect(BRAND_STORE_CREDIT).toBe(`Tecnología ${BRAND.productName}`);
     expect(BRAND_FILE_SLUG).toMatch(/^[a-z0-9_]+$/);
@@ -65,11 +66,13 @@ describe("Arquitectura de marca respaldada (Mundo A producto / Mundo B comercio)
     expect(resolveStoreThemeColor("desconocido")).toBe(BRAND.themeColor);
   });
 
-  it("cambia y restaura en caliente manifest, favicon y color al entrar/salir de la tienda", () => {
+  it("cambia y restaura en caliente manifest, favicons múltiples y color al entrar/salir de la tienda", () => {
     document.head.innerHTML = `
       <link rel="manifest" href="/manifest.webmanifest">
-      <link rel="icon" href="/favicon.ico">
-      <link rel="apple-touch-icon" href="/pwa-192x192.png">
+      <link rel="icon" href="/favicon.ico" sizes="48x48">
+      <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+      <link rel="shortcut icon" href="/favicon.ico">
+      <link rel="apple-touch-icon" href="/apple-touch-icon.png">
       <meta name="theme-color" content="#4F46E5">
     `;
 
@@ -83,7 +86,12 @@ describe("Arquitectura de marca respaldada (Mundo A producto / Mundo B comercio)
     expect(document.querySelector('link[rel="manifest"]')!.getAttribute("href")).toBe(
       "/api/store-manifest?slug=aura-cosmeticos"
     );
-    expect(document.querySelector('link[rel="icon"]')!.getAttribute("href")).toBe(
+    const iconsWhileOpen = Array.from(document.querySelectorAll('link[rel="icon"]'));
+    expect(iconsWhileOpen).toHaveLength(2);
+    expect(iconsWhileOpen.every((el) => el.getAttribute("href") === "https://cdn.example.com/aura.png")).toBe(
+      true
+    );
+    expect(document.querySelector('link[rel="shortcut icon"]')!.getAttribute("href")).toBe(
       "https://cdn.example.com/aura.png"
     );
     expect(document.querySelector('meta[name="theme-color"]')!.getAttribute("content")).toBe("#059669");
@@ -96,7 +104,11 @@ describe("Arquitectura de marca respaldada (Mundo A producto / Mundo B comercio)
     expect(document.querySelector('link[rel="manifest"]')!.getAttribute("href")).toBe(
       "/manifest.webmanifest"
     );
-    expect(document.querySelector('link[rel="icon"]')!.getAttribute("href")).toBe("/favicon.ico");
+    const restoredIcons = Array.from(document.querySelectorAll('link[rel="icon"]')).map((el) =>
+      el.getAttribute("href")
+    );
+    expect(restoredIcons).toEqual(["/favicon.ico", "/favicon-32x32.png"]);
+    expect(document.querySelector('link[rel="shortcut icon"]')!.getAttribute("href")).toBe("/favicon.ico");
     expect(document.querySelector('meta[name="theme-color"]')!.getAttribute("content")).toBe("#4F46E5");
     expect(document.querySelector('meta[name="apple-mobile-web-app-title"]')).toBeNull();
   });

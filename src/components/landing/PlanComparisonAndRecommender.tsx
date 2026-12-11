@@ -209,12 +209,28 @@ function formatCop(amount: number): string {
 interface Props {
   billingCycle: "monthly" | "quarterly" | "annual";
   onRequestDemo: (planContext: string) => void;
+  showComparisonTable?: boolean;
+  onToggleComparisonTable?: (next: boolean) => void;
 }
 
-export function PlanComparisonAndRecommender({ billingCycle, onRequestDemo }: Props) {
+export function PlanComparisonAndRecommender({
+  billingCycle,
+  onRequestDemo,
+  showComparisonTable: controlledShowTable,
+  onToggleComparisonTable,
+}: Props) {
   const [businessType, setBusinessType] = useState<RecommenderBusinessType>("retail");
   const [selectedNeeds, setSelectedNeeds] = useState<RecommenderNeedId[]>([]);
-  const [showComparisonTable, setShowComparisonTable] = useState(true);
+  const [internalShowTable, setInternalShowTable] = useState(false);
+
+  const showComparisonTable = controlledShowTable ?? internalShowTable;
+  const setShowComparisonTable = (next: boolean) => {
+    if (onToggleComparisonTable) {
+      onToggleComparisonTable(next);
+    } else {
+      setInternalShowTable(next);
+    }
+  };
 
   const toggleNeed = (id: RecommenderNeedId) => {
     setSelectedNeeds((prev) =>
@@ -409,15 +425,13 @@ export function PlanComparisonAndRecommender({ billingCycle, onRequestDemo }: Pr
       >
         <button
           type="button"
-          onClick={() =>
-            setShowComparisonTable((v) => {
-              const next = !v;
-              if (next) {
-                trackEvent("view_comparison_table", { billing_cycle: billingCycle });
-              }
-              return next;
-            })
-          }
+          onClick={() => {
+            const next = !showComparisonTable;
+            setShowComparisonTable(next);
+            if (next) {
+              trackEvent("view_comparison_table", { billing_cycle: billingCycle });
+            }
+          }}
           className="w-full px-6 py-4 flex items-center justify-between gap-3 bg-[#F1F6FC]/70 hover:bg-[#F1F6FC] transition-colors text-left"
         >
           <div>

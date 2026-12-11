@@ -39,6 +39,33 @@ function swapAttr(
   };
 }
 
+function swapAllAttr(
+  selector: string,
+  attr: string,
+  value: string,
+  create?: () => HTMLElement
+): () => void {
+  const existing = Array.from(document.head.querySelectorAll<HTMLElement>(selector));
+  if (existing.length === 0) {
+    if (!create) return () => {};
+    const el = create();
+    document.head.appendChild(el);
+    el.setAttribute(attr, value);
+    return () => el.remove();
+  }
+  const snapshots = existing.map((el) => ({ el, previous: el.getAttribute(attr) }));
+  existing.forEach((el) => el.setAttribute(attr, value));
+  return () => {
+    snapshots.forEach(({ el, previous }) => {
+      if (previous === null) {
+        el.removeAttribute(attr);
+      } else {
+        el.setAttribute(attr, previous);
+      }
+    });
+  };
+}
+
 const link = (rel: string) => () => {
   const l = document.createElement("link");
   l.rel = rel;
@@ -81,8 +108,9 @@ export function applyStoreBranding(input: StoreBrandingInput): () => void {
   ];
 
   if (logo) {
-    restores.push(swapAttr('link[rel="icon"]', "href", logo, link("icon")));
-    restores.push(swapAttr('link[rel="apple-touch-icon"]', "href", logo, link("apple-touch-icon")));
+    restores.push(swapAllAttr('link[rel="icon"]', "href", logo, link("icon")));
+    restores.push(swapAllAttr('link[rel="shortcut icon"]', "href", logo));
+    restores.push(swapAllAttr('link[rel="apple-touch-icon"]', "href", logo, link("apple-touch-icon")));
   }
 
   return () => {

@@ -56,17 +56,13 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(screen.getByText(/Venta #1048 cobrada/i)).toBeInTheDocument();
     expect(screen.getByText("Stock: 7")).toBeInTheDocument();
 
-    // Cambiar de industria y verificar captura real del módulo correspondiente
-    fireEvent.click(screen.getByText(/Restaurantes & Cafés/i));
+    // Cambiar de comercio en el selector unificado y verificar captura real del módulo
+    fireEvent.click(screen.getByRole("button", { name: /Restaurantes y Gastrobares/i }));
     expect(
-      screen.getByText(/Salas, mesas, comandas en cocina y domicilios sin enredos/i)
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Comanda térmica 80 mm auto/i)).toBeInTheDocument();
-    expect(
-      screen.getByAltText(/Captura real del mapa de salas y mesas en Muvendi/i)
+      screen.getByAltText(/Captura real del módulo de Restaurantes y Gastrobares en Muvendi/i)
     ).toHaveAttribute("src", "/landing/real/captura-restaurante-mesas.webp");
 
-    // Verificar sección de video demo y los 3 pilares diferenciales, tienda demo pública + QR y Bento Grid
+    // Verificar sección de video demo arriba, los pilares, transferYA (/transferya) y Sin/Con Muvendi
     expect(screen.getByText(/Mira cómo funciona en el día a día/i)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Reproducir video demostrativo de Muvendi/i })
@@ -83,11 +79,22 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
       screen.getByAltText(/Captura real del módulo de Proveedores y Cuentas por Pagar/i)
     ).toHaveAttribute("src", "/landing/real/captura-proveedores.webp");
     expect(screen.getByText(/Que tu inventario no vuelva a ser una sorpresa/i)).toBeInTheDocument();
-    expect(screen.getByText(/Adiós a los comprobantes falsos y a cuadrar Nequi a mano/i)).toBeInTheDocument();
+    expect(screen.getByText(/Un comprobante no siempre significa que te pagaron/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Conoce cómo funciona transferYA/i })
+    ).toHaveAttribute("href", "/transferya");
     fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
     expect(screen.getByText("3 de 4")).toBeInTheDocument();
+    expect(screen.getByText(/\+\$20\.000 \/ mes/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sin Muvendi \(cuaderno o Excel suelto\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Con Muvendi funcionando en tu local/i)).toBeInTheDocument();
+
+    // Verificar equivalencia diaria en tarjetas y tabla comparativa plegada por defecto
+    expect(screen.getAllByText(/Equivale a ~/i).length).toBe(3);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Ver tabla/i }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByText(/Combo \+\$20\.000\/mes/i)).toBeInTheDocument();
-    expect(screen.getByText(/Todo tu negocio conectado/i)).toBeInTheDocument();
 
     // Cambiar a facturación trimestral (-12%)
     fireEvent.click(screen.getByText(/^Trimestral$/i));

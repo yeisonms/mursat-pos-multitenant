@@ -1,22 +1,16 @@
 import { useState } from "react";
 import {
-  AlertTriangle,
   ArrowRight,
-  BarChart3,
   Bell,
-  BookOpenCheck,
   Building2,
   CheckCircle2,
   ExternalLink,
   Package,
-  Printer,
   QrCode,
-  ScanBarcode,
   ShieldCheck,
   Smartphone,
   TrendingUp,
-  Users,
-  Wallet,
+  XCircle,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Badge } from "@/components/ui/badge";
@@ -328,184 +322,89 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
         {/* ─── PILAR 4 ESTRELLA: CONEXIÓN NATIVA MUVENDI × TRANSFERYA ─── */}
         <TransferYaShowcase onRequestDemo={onRequestDemo} />
 
-        {/* ─── BENTO GRID MODERNO: TODO TU NEGOCIO CONECTADO ─── */}
-        <div className="space-y-10 pt-4">
+        {/* ─── COMPARACIÓN COMERCIAL: SIN MUVENDI VS. CON MUVENDI ─── */}
+        <div className="space-y-8 pt-4">
           <div className="text-center max-w-2xl mx-auto space-y-3">
             <Badge className="bg-[#F1F6FC] text-[#0065FF] hover:bg-[#F1F6FC] border border-[#0065FF]/20 px-3 py-1 text-xs font-extrabold">
-              Ecosistema todo en uno
+              El cambio en tu día a día
             </Badge>
             <h2 className="text-3xl sm:text-4xl font-extrabold text-[#0B1F4B] tracking-tight">
-              Todo tu negocio conectado.
+              Así cambia tu negocio desde el primer día.
             </h2>
             <p className="text-base text-slate-600">
-              Cada módulo conversa entre sí para que tu equipo venda más rápido y tú tengas el
-              control real desde cualquier lugar.
+              Pasa de anotar a mano y descubrir descuadres en la noche a controlar tus ventas,
+              existencias y ganancias en tiempo real.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-            {/* Bento 1 (Principal 6 cols): Vende en segundos */}
-            <div className="md:col-span-6 rounded-3xl border border-slate-200/90 bg-gradient-to-br from-[#0B1F4B] via-[#0F2A63] to-[#0B1F4B] text-white p-6 sm:p-7 flex flex-col justify-between gap-6 shadow-xl shadow-[#0B1F4B]/10">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#00C9C4]/20 text-[#00C9C4] flex items-center justify-center">
-                  <ScanBarcode className="h-5 w-5" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            {/* Sin Muvendi */}
+            <div className="rounded-3xl border border-rose-200/80 bg-rose-50/40 p-6 sm:p-8 flex flex-col justify-between gap-6">
+              <div className="space-y-4">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-rose-200 text-xs font-extrabold text-rose-700">
+                  <XCircle className="h-3.5 w-3.5" />
+                  Sin Muvendi (cuaderno o Excel suelto)
                 </div>
-                <h3 className="text-xl sm:text-2xl font-extrabold">Vende en segundos.</h3>
-                <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed">
-                  Registra productos con lector láser o táctil, aplica descuentos, cobra con pagos
-                  mixtos y actualiza tu inventario desde una sola pantalla.
-                </p>
+                <h3 className="text-xl sm:text-2xl font-extrabold text-[#0B1F4B]">
+                  Mucho trabajo y poca claridad al cerrar el día
+                </h3>
+                <ul className="space-y-3 text-sm sm:text-[15px] text-slate-700">
+                  {[
+                    "Anotas ventas en cuaderno o demoras buscando precios en chats.",
+                    "Te enteras de que un producto se acabó cuando el cliente ya preguntó por él.",
+                    "Vendes bastante pero no sabes cuánto te quedó libre después de costos y gastos.",
+                    "Pierdes el rastro de quién te debe fiados o confías en pantallazos de Nequi a ojo.",
+                    "Dependes de estar metido todo el día en el local para saber cómo va la caja.",
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <XCircle className="h-4 w-4 text-rose-500 mt-1 shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-
-              <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5 space-y-2 backdrop-blur-sm">
-                <div className="flex items-center justify-between text-xs text-slate-200">
-                  <span>1× Producto A</span>
-                  <span className="font-bold text-white">$15.000</span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-slate-200">
-                  <span>1× Producto B</span>
-                  <span className="font-bold text-white">$8.000</span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-slate-200">
-                  <span>1× Producto C</span>
-                  <span className="font-bold text-white">$12.000</span>
-                </div>
-                <div className="pt-2 border-t border-white/15 flex items-center justify-between">
-                  <span className="text-base font-extrabold text-white">$35.000</span>
-                  <span className="px-3 py-1 rounded-lg bg-[#00C9C4] text-[#0B1F4B] text-xs font-extrabold">
-                    Cobrar
-                  </span>
-                </div>
-              </div>
+              <p className="text-xs font-semibold text-rose-700/80 border-t border-rose-200/70 pt-3">
+                Cada descuadre o agotado te cuesta más que el plan mensual.
+              </p>
             </div>
 
-            {/* Bento 2 (3 cols): Inventario inteligente */}
-            <div className="md:col-span-3 rounded-3xl border border-slate-200/90 bg-[#F1F6FC]/70 p-6 flex flex-col justify-between gap-5 hover:border-[#0065FF]/40 transition-colors">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-white text-[#0065FF] shadow-sm flex items-center justify-center">
-                  <Package className="h-5 w-5" />
+            {/* Con Muvendi */}
+            <div className="rounded-3xl bg-[#0B1F4B] text-white p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-xl shadow-[#0B1F4B]/15 border border-[#0065FF]/40">
+              <div className="space-y-4">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00C9C4]/20 border border-[#00C9C4]/40 text-xs font-extrabold text-[#00C9C4]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Con Muvendi funcionando en tu local
                 </div>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1F4B]">
-                  Inventario inteligente
+                <h3 className="text-xl sm:text-2xl font-extrabold text-white">
+                  Control total en segundos desde cualquier pantalla
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Productos, recetas, ingredientes y alertas de stock bajo.
-                </p>
+                <ul className="space-y-3 text-sm sm:text-[15px] text-slate-200">
+                  {[
+                    "Cobras en 1 paso con lector de barras, mesas o desde tu Tienda Online con QR.",
+                    "El inventario se descuenta solo y te alerta antes de quedarte sin mercancía.",
+                    "Ves tu venta, tus gastos, tus facturas a proveedores y tu ganancia real al instante.",
+                    "Controlas los fiados con cobro por WhatsApp y verificas transferencias con transferYA.",
+                    "Revisas tus cierres de caja y movimientos desde tu celular estés donde estés.",
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <CheckCircle2 className="h-4 w-4 text-[#00C9C4] mt-1 shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-1.5">
-                <p className="text-3xl font-extrabold text-[#0B1F4B]">324</p>
-                <p className="text-xs font-bold text-[#00C9C4] flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> En stock activo
-                </p>
-                <p className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" /> 3 por reponer
-                </p>
-              </div>
-            </div>
-
-            {/* Bento 3 (3 cols): Finanzas claras */}
-            <div className="md:col-span-3 rounded-3xl border border-slate-200/90 bg-white p-6 flex flex-col justify-between gap-5 shadow-sm hover:border-[#0065FF]/40 transition-colors">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#0065FF]/10 text-[#0065FF] flex items-center justify-center">
-                  <BarChart3 className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1F4B]">
-                  Finanzas claras
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Arqueo de caja, gastos, cuánto te queda libre cada mes y conexión transferYA.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-end gap-2 h-14 px-1">
-                  <div className="flex-1 bg-slate-200 rounded-t-md h-7" />
-                  <div className="flex-1 bg-[#0065FF]/40 rounded-t-md h-10" />
-                  <div className="flex-1 bg-[#0065FF] rounded-t-md h-12" />
-                  <div className="flex-1 bg-[#00C9C4] rounded-t-md h-14" />
-                </div>
-                <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
-                  <Wallet className="h-3.5 w-3.5" /> Utilidad visible al día
-                </p>
-              </div>
-            </div>
-
-            {/* Bento 4 (4 cols): Tu tienda online */}
-            <div className="md:col-span-4 rounded-3xl border border-slate-200/90 bg-white p-6 flex flex-col justify-between gap-4 shadow-sm hover:border-[#00C9C4] transition-colors">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#00C9C4]/15 text-[#0B1F4B] flex items-center justify-center">
-                  <Smartphone className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1F4B]">
-                  Tu tienda online
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Catálogo web 24/7 con código QR, pedidos directos sin comisión y confirmación por
-                  WhatsApp.
-                </p>
-              </div>
-              <a
-                href={DEMO_STORE_PATH}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => trackEvent("open_demo_store", { source: "bento_card" })}
-                className="rounded-xl bg-[#F1F6FC] hover:bg-[#0065FF]/10 px-3 py-2 flex items-center justify-between text-xs font-bold text-[#0B1F4B] transition-colors"
-              >
-                <span className="truncate">Probar {DEMO_STORE_PATH}</span>
-                <ExternalLink className="h-4 w-4 text-[#0065FF] shrink-0" />
-              </a>
-            </div>
-
-            {/* Bento 5 (4 cols): Control de fiados y proveedores */}
-            <div className="md:col-span-4 rounded-3xl border border-slate-200/90 bg-white p-6 flex flex-col justify-between gap-4 shadow-sm hover:border-[#0065FF]/40 transition-colors">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                  <BookOpenCheck className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1F4B]">
-                  Fiados y proveedores
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Organiza los créditos de tus clientes y las facturas por pagar a tus proveedores en
-                  un solo lugar.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
-                  Cobro WhatsApp
+              <div className="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-slate-300">
+                  Desde $59.900/mes · Sin permanencia
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#F1F6FC] border border-[#0065FF]/20 text-[11px] font-bold text-[#0B1F4B]">
-                  Semáforo facturas
-                </span>
-              </div>
-            </div>
-
-            {/* Bento 6 (4 cols): Impresión térmica + Roles y permisos */}
-            <div className="md:col-span-4 rounded-3xl border border-slate-200/90 bg-white p-6 flex flex-col justify-between gap-4 shadow-sm hover:border-[#0065FF]/40 transition-colors">
-              <div className="space-y-2">
-                <div className="w-11 h-11 rounded-2xl bg-slate-100 text-[#0B1F4B] flex items-center justify-center">
-                  <Printer className="h-5 w-5" />
-                </div>
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1F4B]">
-                  Impresión y roles de equipo
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Tickets 80/58 mm, comandas, etiquetas de barras y permisos exactos por rol.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {["Admin", "Cajero", "Mesero", "Domiciliario"].map((roleLabel) => (
-                  <span
-                    key={roleLabel}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700"
-                  >
-                    {roleLabel === "Admin" ? (
-                      <ShieldCheck className="h-3 w-3 text-[#0065FF]" />
-                    ) : (
-                      <Users className="h-3 w-3 text-slate-500" />
-                    )}
-                    {roleLabel}
-                  </span>
-                ))}
+                <Button
+                  type="button"
+                  onClick={() => onRequestDemo("Comparación Sin Muvendi vs Con Muvendi")}
+                  className="h-10 px-5 rounded-xl bg-[#00C9C4] hover:bg-[#00b5b0] text-[#0B1F4B] font-extrabold text-xs sm:text-sm gap-1.5"
+                >
+                  Quiero dar el salto con Muvendi
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
               </div>
             </div>
           </div>

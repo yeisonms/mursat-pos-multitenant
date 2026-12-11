@@ -23,9 +23,9 @@ export const BRAND = {
   productShortName: "Muvendi",
   /** Eslogan oficial de marca. */
   tagline: "Vende fácil. Controla todo",
-  /** Descripción larga (SEO, manifest PWA). */
+  /** Descripción larga (SEO, Open Graph, manifest PWA). */
   description:
-    "Muvendi — Vende fácil. Controla todo. Plataforma POS Multi-Negocio de ventas, inventario, clientes, créditos y tienda en línea.",
+    "Sistema POS para tiendas, restaurantes y heladerías en Colombia. Controla ventas, inventario, fiados, transferencias y tu tienda online desde $59.900/mes.",
 
   /** Entidad / nombre de marca visible en consola, soporte y correos. */
   companyName: "Muvendi",
@@ -49,7 +49,9 @@ export const BRAND = {
     icon192: "/pwa-192x192.png",
     icon512: "/pwa-512x512.png",
     maskable512: "/pwa-512x512.png",
-    appleTouchIcon: "/pwa-192x192.png",
+    appleTouchIcon: "/apple-touch-icon.png",
+    /** Imagen Open Graph oficial (1200x630 < 300 KB) para WhatsApp y redes. */
+    ogImage: "/og-muvendi.jpg",
     /** Isotipo "M" con fondo transparente. */
     logoMark: "/brand-mark.png",
     /** Logotipo horizontal completo ("Muvendi · Vende fácil. Controla todo"). */
