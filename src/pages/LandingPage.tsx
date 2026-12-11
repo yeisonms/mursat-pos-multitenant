@@ -35,6 +35,7 @@ import {
 } from "@/components/landing/IndustryPreviewCard";
 import { LandingShowcaseSections } from "@/components/landing/LandingShowcaseSections";
 import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
+import { BusinessNichesDirectory } from "@/components/landing/BusinessNichesDirectory";
 import { PlanComparisonAndRecommender } from "@/components/landing/PlanComparisonAndRecommender";
 import { LegalDialogs, type LegalModalType } from "@/components/landing/LegalDialogs";
 import { Button } from "@/components/ui/button";
@@ -425,7 +426,7 @@ export default function LandingPage() {
               <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
                 Administra tus ventas, inventarios, pedidos y finanzas desde una sola plataforma.{" "}
                 <strong className="text-[#0B1F4B] font-semibold">
-                  Menos complicaciones, más tiempo para crecer.
+                  Ideal para tiendas, cosméticos, minimercados, ferreterías, restaurantes y heladerías.
                 </strong>
               </p>
 
@@ -603,6 +604,9 @@ export default function LandingPage() {
               <IndustryPreviewCard industry={activeIndustry} />
             </div>
           </div>
+
+          {/* Directorio interactivo de 12 comercios concretos (Fase A) */}
+          <BusinessNichesDirectory onRequestDemo={handleRequestDemo} />
         </div>
       </section>
 

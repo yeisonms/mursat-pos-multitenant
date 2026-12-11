@@ -43,6 +43,7 @@ import UserGuidePage from "@/pages/admin/UserGuidePage";
 import AuthPage from "@/pages/AuthPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import LandingPage from "@/pages/LandingPage";
+import IndustryLandingPage from "@/pages/IndustryLandingPage";
 import NotFound from "./pages/NotFound";
 import { CartProvider } from "@/contexts/CartContext";
 import StorePage from "@/pages/store/StorePage";
@@ -123,8 +124,9 @@ const App = () => {
                 <PrintListener />
                 <DeliveryNotificationListener />
                 <Routes>
-                  {/* PORTAL 0: Landing Comercial Pública de Muvendi (/home y / sin sesión) */}
+                  {/* PORTAL 0: Landing Comercial Pública de Muvendi (/home, /pos/:slug y / sin sesión) */}
                   <Route path="/home" element={<LandingPage />} />
+                  <Route path="/pos/:slug" element={<IndustryLandingPage />} />
 
                   {/* PORTAL 3: Tienda Online Pública Multi-Tenant por negocio (/t/:slug) */}
                   <Route path="/t/:slug" element={<StorePage />} />
