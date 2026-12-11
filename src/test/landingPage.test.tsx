@@ -20,7 +20,7 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     const esencialMods = getRecommendedModulesForPlan("emprendedor", "retail");
     expect(esencialMods.usa_codigo_barras).toBe(true);
     expect(esencialMods.usa_finanzas_gastos).toBe(true);
-    expect(esencialMods.usa_conciliacion_transferencias).toBe(true);
+    expect(esencialMods.usa_conciliacion_transferencias).toBe(false);
     expect(esencialMods.usa_pedidos_web).toBe(false);
     expect(esencialMods.usa_creditos).toBe(false);
 
@@ -29,6 +29,11 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(proFoodMods.usa_creditos).toBe(true);
     expect(proFoodMods.usa_recetas_insumos).toBe(true);
     expect(proFoodMods.usa_mesas).toBe(true);
+    expect(proFoodMods.usa_conciliacion_transferencias).toBe(false);
+
+    const entMods = getRecommendedModulesForPlan("empresarial", "retail");
+    expect(entMods.usa_conciliacion_transferencias).toBe(true);
+    expect(entMods.usa_control_empresarial).toBe(true);
   });
 
   it("renderiza hero, pestañas de industrias, planes actualizados y ciclos mensual/trimestral/anual", () => {
@@ -41,7 +46,7 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Vende fácil/i);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Controla todo/i);
     expect(screen.getByText(/Desde \$59\.900 al mes/i)).toBeInTheDocument();
-    expect(screen.getByText("Plan Esencial")).toBeInTheDocument();
+    expect(screen.getAllByText("Plan Esencial").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Plan Pro").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Plan Empresarial")).toBeInTheDocument();
 
@@ -78,6 +83,10 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
       screen.getByAltText(/Captura real del módulo de Proveedores y Cuentas por Pagar/i)
     ).toHaveAttribute("src", "/landing/real/captura-proveedores.webp");
     expect(screen.getByText(/Que tu inventario no vuelva a ser una sorpresa/i)).toBeInTheDocument();
+    expect(screen.getByText(/Adiós a los comprobantes falsos y a cuadrar Nequi a mano/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
+    expect(screen.getByText("3 de 4")).toBeInTheDocument();
+    expect(screen.getByText(/Combo \+\$20\.000\/mes/i)).toBeInTheDocument();
     expect(screen.getByText(/Todo tu negocio conectado/i)).toBeInTheDocument();
 
     // Cambiar a facturación trimestral (-12%)

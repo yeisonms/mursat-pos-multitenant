@@ -22,6 +22,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RealScreenShowcase } from "@/components/landing/RealScreenShowcase";
+import { TransferYaShowcase } from "@/components/landing/TransferYaShowcase";
 import { BRAND } from "@/config/brand";
 import { trackEvent } from "@/lib/analytics";
 
@@ -324,6 +325,9 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
           </div>
         </div>
 
+        {/* ─── PILAR 4 ESTRELLA: CONEXIÓN NATIVA MUVENDI × TRANSFERYA ─── */}
+        <TransferYaShowcase onRequestDemo={onRequestDemo} />
+
         {/* ─── BENTO GRID MODERNO: TODO TU NEGOCIO CONECTADO ─── */}
         <div className="space-y-10 pt-4">
           <div className="text-center max-w-2xl mx-auto space-y-3">
@@ -409,7 +413,7 @@ export function LandingShowcaseSections({ onRequestDemo }: LandingShowcaseSectio
                   Finanzas claras
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Arqueo de caja, transferYA, gastos y rentabilidad P&amp;G real.
+                  Arqueo de caja, gastos, rentabilidad P&amp;G real y conexión transferYA.
                 </p>
               </div>
               <div className="space-y-2">

@@ -135,10 +135,16 @@ const COMPARISON_ROWS: ComparisonRow[] = [
     empresarial: true,
   },
   {
-    feature: "Arqueo de caja, gastos, P&G y conciliación transferYA",
+    feature: "Arqueo de caja, gastos y Rentabilidad (P&G) real",
     emprendedor: true,
     pro: true,
     empresarial: true,
+  },
+  {
+    feature: "Conciliación 1 a 1 Muvendi × transferYA (Nequi / Bancos)",
+    emprendedor: "Cuenta aparte",
+    pro: "Combo +$20.000/mes",
+    empresarial: "Incluido gratis",
   },
   {
     feature: "Auditoría de anulaciones y devoluciones",

@@ -221,7 +221,11 @@ const FAQ_ITEMS = [
   },
   {
     q: "¿Cómo se controlan la caja, los créditos (fiados) y los proveedores?",
-    a: "El arqueo separa automáticamente efectivo físico en gaveta, transferencias (con cruce transferYA), gastos y abonos de cartera. Además, puedes llevar el directorio de clientes con sus fiados y el módulo de Proveedores y Cuentas por Pagar con semáforo de vencimientos.",
+    a: "El arqueo separa automáticamente efectivo físico en gaveta, transferencias (con cruce transferYA si lo tienes activo), gastos y abonos de cartera. Además, puedes llevar el directorio de clientes con sus fiados y el módulo de Proveedores y Cuentas por Pagar con semáforo de vencimientos.",
+  },
+  {
+    q: "¿Cómo funciona la conciliación con transferYA y qué costo tiene?",
+    a: "Muvendi se conecta mediante tu Merchant ID (sin pedir claves bancarias) con transferYA para cruzar 1 a 1 cada pago por Nequi, Daviplata o banco contra las notificaciones reales recibidas. En Plan Esencial funciona con cuenta transferYA aparte; en Plan Pro puedes sumarlo en combo por solo +$20.000/mes; y en Plan Empresarial viene incluido sin costo adicional.",
   },
   {
     q: "¿La implementación tiene algún costo adicional y cuánto tarda?",
