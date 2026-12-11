@@ -34,6 +34,7 @@ import {
   type LandingIndustryId,
 } from "@/components/landing/IndustryPreviewCard";
 import { LandingShowcaseSections } from "@/components/landing/LandingShowcaseSections";
+import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
 import { PlanComparisonAndRecommender } from "@/components/landing/PlanComparisonAndRecommender";
 import { LegalDialogs, type LegalModalType } from "@/components/landing/LegalDialogs";
 import { Button } from "@/components/ui/button";
@@ -439,7 +440,7 @@ export default function LandingPage() {
                   variant="outline"
                   className="h-12 px-7 rounded-xl text-[15px] sm:text-base font-bold border-[#0B1F4B]/20 bg-white text-[#0B1F4B] hover:bg-[#F1F6FC] hover:border-[#0065FF]/40"
                 >
-                  <a href="#como-funciona">Ver cómo funciona</a>
+                  <a href="#demo-video">Ver cómo funciona</a>
                 </Button>
               </div>
 
@@ -600,6 +601,9 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* ─── 4.5 VIDEO DEMO DEL PRODUCTO (CARGA DIFERIDA) ─── */}
+      <DemoVideoSection onRequestDemo={handleRequestDemo} />
 
       {/* ─── 5. TRES PILARES DIFERENCIALES + BENTO GRID VISUAL ─── */}
       <LandingShowcaseSections onRequestDemo={handleRequestDemo} />

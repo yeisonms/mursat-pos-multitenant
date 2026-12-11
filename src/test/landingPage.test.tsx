@@ -61,7 +61,11 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
       screen.getByAltText(/Captura real del mapa de salas y mesas en Muvendi/i)
     ).toHaveAttribute("src", "/landing/real/captura-restaurante-mesas.webp");
 
-    // Verificar los 3 pilares diferenciales, tienda demo pública + QR y Bento Grid
+    // Verificar sección de video demo y los 3 pilares diferenciales, tienda demo pública + QR y Bento Grid
+    expect(screen.getByText(/Mira cómo funciona en el día a día/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Reproducir video demostrativo de Muvendi/i })
+    ).toBeInTheDocument();
     expect(screen.getByText(/Tu negocio abierto, incluso cuando cierras/i)).toBeInTheDocument();
     const demoStoreLink = screen.getByRole("link", { name: /Probar tienda demo en vivo/i });
     expect(demoStoreLink).toHaveAttribute("href", "/t/aura-cosmeticos");

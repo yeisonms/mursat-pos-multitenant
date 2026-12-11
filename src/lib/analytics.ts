@@ -13,7 +13,8 @@ export type MuvendiAnalyticsEvent =
   | "plan_recommender_used"
   | "view_comparison_table"
   | "open_demo_store"
-  | "view_real_screenshot";
+  | "view_real_screenshot"
+  | "play_demo_video";
 
 /**
  * Envía eventos de conversión a Google Tag / GA4 (`GTM-N6TV925Z`) y Meta Pixel
@@ -51,6 +52,8 @@ export function trackEvent(
         window.fbq("trackCustom", "DemoPosCheckout", params ?? {});
       } else if (eventName === "plan_recommender_used") {
         window.fbq("trackCustom", "PlanRecommenderUsed", params ?? {});
+      } else if (eventName === "play_demo_video") {
+        window.fbq("trackCustom", "PlayDemoVideo", params ?? {});
       }
     }
   } catch {
