@@ -8,7 +8,7 @@ export const TRANSFERYA_OFFICIAL_URL = "https://www.transferya.app/landing";
  * ID del video de YouTube explicativo de transferYA.
  * Pega aquí el ID (por ejemplo "cZD_XnHeZKQ") apenas esté publicado para activarlo en /transferya.
  */
-export const TRANSFERYA_VIDEO_ID = "https://youtube.com/shorts/7CzFjlMeV5o";
+export const TRANSFERYA_VIDEO_ID = "https://youtu.be/BYt7WUow3Yg";
 
 export const TRANSFERYA_SEO = {
   title: "Muvendi × transferYA — Verifica pagos Nequi y banco sin comprobantes falsos",
