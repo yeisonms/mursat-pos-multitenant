@@ -19,6 +19,7 @@ import {
   TRANSFERYA_OFFICIAL_URL,
   TRANSFERYA_SEO,
   TRANSFERYA_VIDEO_ID,
+  extractYouTubeVideoId,
 } from "@/config/transferya";
 import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
 import { trackEvent } from "@/lib/analytics";
@@ -75,7 +76,11 @@ export default function TransferYaPage() {
     }
   };
 
-  const hasVideo = Boolean(TRANSFERYA_VIDEO_ID.trim());
+  const videoId = extractYouTubeVideoId(TRANSFERYA_VIDEO_ID);
+  const hasVideo = Boolean(videoId);
+  const thumbnailSrc = hasVideo
+    ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+    : "/landing/real/captura-finanzas-creditos.webp";
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
@@ -249,7 +254,7 @@ export default function TransferYaPage() {
                   {hasVideo && isVideoPlaying ? (
                     <iframe
                       className="w-full h-full"
-                      src={`https://www.youtube-nocookie.com/embed/${TRANSFERYA_VIDEO_ID}?autoplay=1&rel=0&modestbranding=1`}
+                      src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
                       title="Cómo funciona transferYA con Muvendi POS"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                       allowFullScreen
@@ -260,7 +265,7 @@ export default function TransferYaPage() {
                       onClick={() => {
                         setIsVideoPlaying(true);
                         trackEvent("play_demo_video", {
-                          video_id: TRANSFERYA_VIDEO_ID,
+                          video_id: videoId,
                           source_page: "/transferya",
                         });
                       }}
@@ -268,9 +273,12 @@ export default function TransferYaPage() {
                       aria-label="Reproducir video explicativo de transferYA"
                     >
                       <img
-                        src="/landing/real/captura-finanzas-creditos.webp"
+                        src={thumbnailSrc}
+                        onError={(e) => {
+                          e.currentTarget.src = "/landing/real/captura-finanzas-creditos.webp";
+                        }}
                         alt="Vista previa del video explicativo de transferYA"
-                        className="w-full h-full object-cover object-top opacity-75 group-hover:opacity-90 transition-opacity"
+                        className="w-full h-full object-cover object-center opacity-80 group-hover:opacity-95 transition-opacity"
                       />
                       <div className="absolute inset-0 bg-[#0B1F4B]/55 flex flex-col items-center justify-center gap-3 p-4">
                         <span className="w-16 h-16 rounded-full bg-[#0065FF] group-hover:bg-[#00C9C4] text-white group-hover:text-[#0B1F4B] flex items-center justify-center shadow-2xl transition-all">

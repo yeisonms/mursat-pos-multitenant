@@ -190,7 +190,7 @@ export function TransferYaShowcase({
                 to="/transferya"
                 className="inline-flex items-center justify-center gap-1.5 min-h-11 py-2.5 px-4 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-bold text-white transition-colors text-center"
               >
-                <span>Conoce cómo funciona transferYA</span>
+                <span>Ver video y cómo funciona</span>
                 <ExternalLink className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />
               </Link>
             )}

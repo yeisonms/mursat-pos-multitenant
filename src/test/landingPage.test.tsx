@@ -81,7 +81,7 @@ describe("LandingPage comercial y planes oficiales de Muvendi", () => {
     expect(screen.getByText(/Que tu inventario no vuelva a ser una sorpresa/i)).toBeInTheDocument();
     expect(screen.getByText(/Un comprobante no siempre significa que te pagaron/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Conoce cómo funciona transferYA/i })
+      screen.getByRole("link", { name: /Ver video y cómo funciona/i })
     ).toHaveAttribute("href", "/transferya");
     fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
     expect(screen.getByText("3 de 4")).toBeInTheDocument();

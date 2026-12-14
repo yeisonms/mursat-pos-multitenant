@@ -6,6 +6,7 @@ import { SAAS_PLANS } from "@/lib/themes";
 import LandingPage from "@/pages/LandingPage";
 import IndustryLandingPage from "@/pages/IndustryLandingPage";
 import TransferYaPage from "@/pages/TransferYaPage";
+import { extractYouTubeVideoId } from "@/config/transferya";
 
 describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fase B)", () => {
   it("define 12 comercios reales con slugs únicos, planes válidos y capturas existentes", () => {
@@ -75,7 +76,13 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
     expect(screen.getByText("Home Redirect")).toBeInTheDocument();
   });
 
-  it("renderiza TransferYaPage en /transferya con enlace oficial y simulador 1 a 1", () => {
+  it("renderiza TransferYaPage en /transferya con enlace oficial, video de YouTube y simulador 1 a 1", () => {
+    expect(extractYouTubeVideoId("https://youtu.be/BYt7WUow3Yg")).toBe("BYt7WUow3Yg");
+    expect(extractYouTubeVideoId("https://www.youtube.com/watch?v=BYt7WUow3Yg&t=5s")).toBe(
+      "BYt7WUow3Yg"
+    );
+    expect(extractYouTubeVideoId("BYt7WUow3Yg")).toBe("BYt7WUow3Yg");
+
     render(
       <MemoryRouter initialEntries={["/transferya"]}>
         <Routes>
@@ -90,6 +97,16 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
     expect(
       screen.getByRole("link", { name: /Ir a la página oficial de transferYA/i })
     ).toHaveAttribute("href", "https://www.transferya.app/landing");
+
+    const playBtn = screen.getByRole("button", {
+      name: /Reproducir video explicativo de transferYA/i,
+    });
+    fireEvent.click(playBtn);
+    const iframe = screen.getByTitle(/Cómo funciona transferYA con Muvendi POS/i);
+    expect(iframe).toHaveAttribute(
+      "src",
+      expect.stringContaining("https://www.youtube-nocookie.com/embed/BYt7WUow3Yg")
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
     expect(screen.getByText("3 de 4")).toBeInTheDocument();
