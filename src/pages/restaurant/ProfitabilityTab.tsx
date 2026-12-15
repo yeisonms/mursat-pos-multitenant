@@ -146,12 +146,17 @@ export default function ProfitabilityTab() {
 
   // 2b. Ítems de las órdenes cerradas del mes (para respaldo de costo unitario en P&G y Ranking)
   const closedOrderIds = useMemo(() => orders.map((o) => o.id), [orders]);
-  const { data: closedOrderItems = [], isLoading: loadingRankingItems } = useQuery<
-    RankingOrderItemInput[]
-  >({
-    queryKey: ["profitability-order-items", monthStr, closedOrderIds],
-    enabled: closedOrderIds.length > 0,
+  const {
+    data: closedOrderItems = [],
+    isLoading: loadingRankingItems,
+    isError: isOrderItemsError,
+    error: orderItemsError,
+    refetch: refetchOrderItems,
+  } = useQuery<RankingOrderItemInput[]>({
+    queryKey: ["profitability-order-items", tenantId ?? "none", monthStr, closedOrderIds],
+    enabled: !!tenantId && closedOrderIds.length > 0,
     queryFn: async () => {
+      if (!tenantId) return [];
       const CHUNK_SIZE = 200;
       const selectWithSnapshot =
         "id, order_id, product_id, quantity, unit_price, unit_cost, status, modifiers, products:product_id(id, name, cost, inventory_mode, categories:category_id(name)), order_item_modifiers(price_extra, modifier_options:modifier_option_id(id, name, modifier_groups:group_id(name, public_name)))";
@@ -166,6 +171,7 @@ export default function ProfitabilityTab() {
         let { data, error } = await supabase
           .from("order_items")
           .select(useSnapshotColumn ? selectWithSnapshot : selectWithoutSnapshot)
+          .eq("tenant_id", tenantId)
           .in("order_id", chunk)
           .eq("status", "activo");
 
@@ -181,6 +187,7 @@ export default function ProfitabilityTab() {
           const retry = await supabase
             .from("order_items")
             .select(selectWithoutSnapshot)
+            .eq("tenant_id", tenantId)
             .in("order_id", chunk)
             .eq("status", "activo");
           data = retry.data;
@@ -419,6 +426,36 @@ export default function ProfitabilityTab() {
         </div>
       ) : (
         <>
+          {isOrderItemsError && (
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-700" />
+                <div>
+                  <p className="font-semibold">
+                    No se pudieron cargar los ítems de las órdenes cerradas
+                  </p>
+                  <p className="text-rose-800/90 mt-0.5">
+                    El respaldo de costo unitario y el ranking de productos pueden mostrarse
+                    incompletos
+                    {(orderItemsError as Error)?.message
+                      ? ` (${(orderItemsError as Error).message})`
+                      : ""}
+                    .
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => refetchOrderItems()}
+                className="rounded-xl shrink-0 bg-white border-rose-300 text-rose-800 hover:bg-rose-100 text-xs"
+              >
+                Reintentar
+              </Button>
+            </div>
+          )}
+
           {/* 4 Hero KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft flex items-center justify-between">
