@@ -113,6 +113,9 @@ export default function IndustryLandingPage() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-[15px] font-semibold text-slate-600">
+            <a href="#demo-video" className="hover:text-[#0065FF] transition-colors">
+              Ver video
+            </a>
             <Link to="/home#industrias" className="hover:text-[#0065FF] transition-colors">
               Todos los sectores
             </Link>
@@ -233,6 +236,13 @@ export default function IndustryLandingPage() {
         </div>
       </section>
 
+      {/* Video específico del sector (o general si aún no se configura uno propio) */}
+      <DemoVideoSection
+        key={niche.slug}
+        niche={niche}
+        onRequestDemo={(ctx) => handleRequestDemo(ctx)}
+      />
+
       {/* Problemas que elimina + Cómo se adapta Muvendi */}
       <section className="py-16 sm:py-20 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -350,9 +360,6 @@ export default function IndustryLandingPage() {
           </div>
         </div>
       </section>
-
-      {/* Video demo reutilizado */}
-      <DemoVideoSection onRequestDemo={(ctx) => handleRequestDemo(ctx)} />
 
       {/* Navegación a otros sectores */}
       <section className="py-14 bg-[#F1F6FC]/50 border-t border-slate-200/70">

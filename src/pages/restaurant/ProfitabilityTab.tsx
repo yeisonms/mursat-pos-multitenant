@@ -132,7 +132,9 @@ export default function ProfitabilityTab() {
       if (!tenantId) return [];
       const { data, error } = await supabase
         .from("inventory_movements")
-        .select("id, movement_type, total_cost, created_at, reference_order_item_id")
+        .select(
+          "id, movement_type, total_cost, created_at, reference_order_item_id, product_id, supply_item_id"
+        )
         .eq("tenant_id", tenantId)
         .gte("created_at", fromDate.toISOString())
         .lte("created_at", toDate.toISOString());
@@ -142,7 +144,7 @@ export default function ProfitabilityTab() {
     refetchOnMount: "always",
   });
 
-  // 2b. Ítems de las órdenes cerradas del mes (para Ranking de Productos y Sabores)
+  // 2b. Ítems de las órdenes cerradas del mes (para respaldo de costo unitario en P&G y Ranking)
   const closedOrderIds = useMemo(() => orders.map((o) => o.id), [orders]);
   const { data: closedOrderItems = [], isLoading: loadingRankingItems } = useQuery<
     RankingOrderItemInput[]
@@ -150,15 +152,48 @@ export default function ProfitabilityTab() {
     queryKey: ["profitability-order-items", monthStr, closedOrderIds],
     enabled: closedOrderIds.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("order_items")
-        .select(
-          "id, order_id, product_id, quantity, unit_price, status, modifiers, products:product_id(id, name, cost, categories:category_id(name)), order_item_modifiers(price_extra, modifier_options:modifier_option_id(id, name, modifier_groups:group_id(name, public_name)))"
-        )
-        .in("order_id", closedOrderIds)
-        .eq("status", "activo");
-      if (error) throw error;
-      return (data ?? []) as unknown as RankingOrderItemInput[];
+      const CHUNK_SIZE = 200;
+      const selectWithSnapshot =
+        "id, order_id, product_id, quantity, unit_price, unit_cost, status, modifiers, products:product_id(id, name, cost, inventory_mode, categories:category_id(name)), order_item_modifiers(price_extra, modifier_options:modifier_option_id(id, name, modifier_groups:group_id(name, public_name)))";
+      const selectWithoutSnapshot =
+        "id, order_id, product_id, quantity, unit_price, status, modifiers, products:product_id(id, name, cost, inventory_mode, categories:category_id(name)), order_item_modifiers(price_extra, modifier_options:modifier_option_id(id, name, modifier_groups:group_id(name, public_name)))";
+
+      const allItems: RankingOrderItemInput[] = [];
+      let useSnapshotColumn = true;
+
+      for (let i = 0; i < closedOrderIds.length; i += CHUNK_SIZE) {
+        const chunk = closedOrderIds.slice(i, i + CHUNK_SIZE);
+        let { data, error } = await supabase
+          .from("order_items")
+          .select(useSnapshotColumn ? selectWithSnapshot : selectWithoutSnapshot)
+          .in("order_id", chunk)
+          .eq("status", "activo");
+
+        // Respaldo sin caída si aún no se ejecutó 10_order_item_unit_cost_snapshot.sql en Supabase
+        if (
+          error &&
+          useSnapshotColumn &&
+          (error.code === "42703" ||
+            error.code === "PGRST204" ||
+            String(error.message || "").toLowerCase().includes("unit_cost"))
+        ) {
+          useSnapshotColumn = false;
+          const retry = await supabase
+            .from("order_items")
+            .select(selectWithoutSnapshot)
+            .in("order_id", chunk)
+            .eq("status", "activo");
+          data = retry.data;
+          error = retry.error;
+        }
+
+        if (error) throw error;
+        if (data) {
+          allItems.push(...(data as unknown as RankingOrderItemInput[]));
+        }
+      }
+
+      return allItems;
     },
     refetchOnMount: "always",
   });
@@ -206,11 +241,17 @@ export default function ProfitabilityTab() {
 
   const report = useMemo(
     () =>
-      computeProfitabilityReport(orders, movements, expenses, {
-        excludeInventoryPurchaseExpenses: excludeInvPurchases,
-        excludeDeliveryFeesFromSales: excludeDeliveryFees,
-      }),
-    [orders, movements, expenses, excludeInvPurchases, excludeDeliveryFees]
+      computeProfitabilityReport(
+        orders,
+        movements,
+        expenses,
+        {
+          excludeInventoryPurchaseExpenses: excludeInvPurchases,
+          excludeDeliveryFeesFromSales: excludeDeliveryFees,
+        },
+        closedOrderItems
+      ),
+    [orders, movements, expenses, excludeInvPurchases, excludeDeliveryFees, closedOrderItems]
   );
 
   const ranking = useMemo(
@@ -236,7 +277,11 @@ export default function ProfitabilityTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expenses, monthStr, templatesTick, tenantId]);
 
-  const isLoading = loadingOrders || loadingMovements || loadingExpenses;
+  const isLoading =
+    loadingOrders ||
+    loadingMovements ||
+    loadingExpenses ||
+    (closedOrderIds.length > 0 && loadingRankingItems);
   const isProfitable = report.netProfit >= 0;
 
   const shiftMonth = (delta: number) => {
@@ -253,7 +298,7 @@ export default function ProfitabilityTab() {
             Estado de Resultados y Ganancia Neta
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Ventas reales menos costo real de recetas, mermas y gastos fijos del mes
+            Ventas reales menos costo de ventas (Kardex y costo unitario), mermas y gastos fijos del mes
           </p>
         </div>
 
@@ -396,13 +441,17 @@ export default function ProfitabilityTab() {
             <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Costo Real + Mermas
+                  Costo de Ventas + Mermas
                 </p>
                 <p className="text-2xl font-bold text-foreground mt-1">
                   {formatMoney(report.totalDirectCost)}
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Recetas {formatMoney(report.netCogs)} · Merma {formatMoney(report.wasteCost)}
+                  Kardex {formatMoney(report.kardexNetCogs)}
+                  {report.fallbackCogs > 0
+                    ? ` · Costo unit. ${formatMoney(report.fallbackCogs)}`
+                    : ""}
+                  {` · Merma ${formatMoney(report.wasteCost)}`}
                 </p>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-amber-100/80 text-amber-700 flex items-center justify-center shrink-0">
@@ -479,7 +528,7 @@ export default function ProfitabilityTab() {
                     <span className="capitalize">{monthLabel}</span>
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Cálculo contable con costos históricos del Kardex
+                    Cálculo contable con Kardex histórico y respaldo de costo unitario
                   </p>
                 </div>
                 <Badge variant="outline" className="rounded-full text-xs">
@@ -504,21 +553,58 @@ export default function ProfitabilityTab() {
                   </span>
                 </div>
 
-                {/* COGS */}
+                {/* COGS Kardex */}
                 <div className="flex items-center justify-between py-1.5 pl-3">
                   <div>
-                    <p className="text-foreground">(-) Costo Real de Insumos Vendidos (Recetas)</p>
+                    <p className="text-foreground">
+                      (-) Costo Real en Kardex (Recetas y Stock Directo)
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       Salidas por venta ({formatMoney(report.cogsSalesOut)})
+                      {report.kardexRecipeCogs > 0 || report.kardexDirectCogs > 0
+                        ? ` · Recetas ${formatMoney(report.kardexRecipeCogs)} · Stock directo ${formatMoney(report.kardexDirectCogs)}`
+                        : ""}
                       {report.cogsReversals > 0
                         ? ` menos reversiones (${formatMoney(report.cogsReversals)})`
                         : ""}
                     </p>
                   </div>
                   <span className="font-semibold text-rose-700 tabular-nums">
-                    -{formatMoney(report.netCogs)}
+                    -{formatMoney(report.kardexNetCogs)}
                   </span>
                 </div>
+
+                {/* COGS Fallback (Costo Unitario de Referencia sin Kardex) */}
+                {report.fallbackCogs > 0 && (
+                  <div className="flex items-center justify-between py-1.5 pl-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-foreground">
+                          (-) Costo Unitario de Referencia (Productos sin Kardex)
+                        </p>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] py-0 px-1.5 border-sky-300 bg-sky-50 text-sky-700"
+                        >
+                          {report.snapshotFallbackCogs > 0 && report.catalogFallbackCogs > 0
+                            ? "Histórico + Ficha"
+                            : report.snapshotFallbackCogs > 0
+                            ? "Histórico"
+                            : "Ficha"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {report.fallbackCostedItemsCount} ítem(s) sin receta/stock en Kardex
+                        {report.snapshotFallbackCogs > 0 && report.catalogFallbackCogs > 0
+                          ? ` (${formatMoney(report.snapshotFallbackCogs)} histórico · ${formatMoney(report.catalogFallbackCogs)} ficha)`
+                          : ""}
+                      </p>
+                    </div>
+                    <span className="font-semibold text-rose-700 tabular-nums">
+                      -{formatMoney(report.fallbackCogs)}
+                    </span>
+                  </div>
+                )}
 
                 {/* Mermas */}
                 <div className="flex items-center justify-between py-1.5 pl-3 border-b border-border/40">
@@ -629,8 +715,8 @@ export default function ProfitabilityTab() {
                         Evitar doble descuento de compras de insumos
                       </p>
                       <p className="text-muted-foreground">
-                        Excluye categorías como “Frutas e Insumos” o “Empaques” de Gastos porque ya
-                        se costean vía Kardex al vender
+                        Excluye categorías como “Frutas e Insumos” o “Empaques” de Gastos porque el
+                        costo de la mercancía ya se descuenta al vender (Kardex o costo unitario)
                         {report.excludedInventoryExpensesTotal > 0
                           ? ` (${formatMoney(report.excludedInventoryExpensesTotal)} excluidos)`
                           : ""}
@@ -731,7 +817,7 @@ export default function ProfitabilityTab() {
                 ) : (
                   <p className="text-xs text-muted-foreground bg-secondary/25 rounded-xl p-3">
                     Registra tus gastos fijos del mes (Arriendo, Nómina, Servicios) y realiza ventas
-                    con receta para calcular automáticamente tu punto de equilibrio.
+                    para calcular automáticamente tu punto de equilibrio.
                   </p>
                 )}
               </div>
@@ -742,52 +828,98 @@ export default function ProfitabilityTab() {
                   Calidad del Cálculo
                 </h3>
 
-                {report.ordersWithoutInventoryDeductionCount > 0 ? (
+                {report.uncostedItemsCount > 0 ? (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-2">
                     <div className="flex items-start gap-2 text-amber-800">
                       <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                       <span>
-                        Hay{" "}
-                        <strong>{report.ordersWithoutInventoryDeductionCount}</strong> orden(es)
-                        cerrada(s) sin descuento de inventario. Revisa que todos tus productos tengan
-                        receta para que el costo real sea 100% exacto.
+                        Hay <strong>{report.uncostedItemsCount}</strong> ítem(s) vendido(s) con costo{" "}
+                        <strong>$0</strong> (sin receta ni costo unitario):{" "}
+                        <strong>
+                          {report.uncostedProductNames.slice(0, 3).join(", ")}
+                          {report.uncostedProductNames.length > 3
+                            ? ` y ${report.uncostedProductNames.length - 3} más`
+                            : ""}
+                        </strong>
+                        . Asígnales un costo unitario o crea su receta para reflejar la utilidad real.
                       </span>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => navigate("/admin/recetas")}
-                      className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
-                    >
-                      Revisar tabla de Recetas
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate("/admin/productos")}
+                        className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                      >
+                        Editar Productos
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate("/admin/recetas")}
+                        className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                      >
+                        Ir a Recetas
+                      </Button>
+                    </div>
                   </div>
                 ) : report.closedOrdersCount > 0 && report.netCogs === 0 ? (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-2">
                     <div className="flex items-start gap-2 text-amber-800">
                       <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                       <span>
-                        Tienes ventas este mes, pero el Costo de Recetas aparece en <strong>$0</strong>.
-                        Verifica que tus productos tengan recetas configuradas y que los insumos tengan
-                        costo unitario mayor a $0.
+                        Tienes ventas este mes, pero el Costo de Ventas aparece en <strong>$0</strong>{" "}
+                        porque ni el Kardex ni el Precio de Compra / Costo Unitario tienen valores
+                        mayores a $0.
                       </span>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => navigate("/admin/recetas")}
-                      className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
-                    >
-                      Ir a Recetas
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate("/admin/productos")}
+                        className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                      >
+                        Editar Productos
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate("/admin/recetas")}
+                        className="h-7 text-xs rounded-lg bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                      >
+                        Ir a Recetas
+                      </Button>
+                    </div>
                   </div>
-                ) : (
+                ) : report.closedOrdersCount === 0 ? (
+                  <div className="rounded-xl bg-secondary/40 border border-border/60 p-3 text-xs flex items-start gap-2 text-muted-foreground">
+                    <Info className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>Aún no hay órdenes cerradas en este período.</span>
+                  </div>
+                ) : report.fallbackCogs === 0 && report.kardexNetCogs > 0 ? (
                   <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3 text-xs flex items-start gap-2 text-emerald-800">
                     <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>
-                      Todas las órdenes cerradas del período están sincronizadas con el inventario.
+                      Todas las órdenes cerradas del período se costean al 100% con movimientos reales
+                      del Kardex.
+                    </span>
+                  </div>
+                ) : null}
+
+                {report.fallbackCogs > 0 && (
+                  <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs flex items-start gap-2 text-sky-900">
+                    <Info className="h-4 w-4 shrink-0 mt-0.5 text-sky-700" />
+                    <span>
+                      <strong>{report.fallbackCostedItemsCount}</strong> ítem(s) (
+                      <strong>{formatMoney(report.fallbackCogs)}</strong>) se costearon usando su{" "}
+                      <strong>costo unitario de referencia</strong> porque aún no tienen receta o
+                      movimientos de stock directo en Kardex. Puedes agregar recetas cuando quieras
+                      controlar el inventario de ingredientes.
                     </span>
                   </div>
                 )}
@@ -802,6 +934,16 @@ export default function ProfitabilityTab() {
                   >
                     <Receipt className="h-3.5 w-3.5" />
                     Ver detalle en Gastos
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate("/admin/productos")}
+                    className="rounded-xl text-xs gap-1.5"
+                  >
+                    <DollarSign className="h-3.5 w-3.5" />
+                    Revisar Costos en Productos
                   </Button>
                   <Button
                     type="button"
@@ -914,7 +1056,7 @@ export default function ProfitabilityTab() {
                               <th className="text-left py-3 px-3">Producto</th>
                               <th className="text-right py-3 px-3 whitespace-nowrap">Unidades</th>
                               <th className="text-right py-3 px-3 whitespace-nowrap">Ingresos</th>
-                              <th className="text-right py-3 px-3 whitespace-nowrap">Costo Real</th>
+                              <th className="text-right py-3 px-3 whitespace-nowrap">Costo</th>
                               <th className="text-right py-3 px-3 whitespace-nowrap">Utilidad Bruta</th>
                               <th className="text-right py-3 px-5 whitespace-nowrap">Margen</th>
                             </tr>
@@ -969,7 +1111,18 @@ export default function ProfitabilityTab() {
                                     {formatMoney(item.revenue)}
                                   </td>
                                   <td className="py-3 px-3 text-right tabular-nums text-muted-foreground">
-                                    {item.cost > 0 ? formatMoney(item.cost) : "—"}
+                                    <div>
+                                      {item.cost > 0 ? formatMoney(item.cost) : "—"}
+                                    </div>
+                                    <div className="text-[10px] text-muted-foreground/80">
+                                      {item.costSource === "kardex"
+                                        ? "Kardex"
+                                        : item.costSource === "snapshot"
+                                        ? "Histórico"
+                                        : item.costSource === "estimated"
+                                        ? "Ficha"
+                                        : "Sin costo"}
+                                    </div>
                                   </td>
                                   <td className="py-3 px-3 text-right font-bold tabular-nums text-emerald-700">
                                     {formatMoney(item.grossProfit)}

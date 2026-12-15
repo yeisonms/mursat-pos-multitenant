@@ -1,4 +1,9 @@
 import type { PlanCode } from "../lib/themes";
+import {
+  NICHE_VIDEOS,
+  extractYouTubeVideoId,
+  type BusinessNicheSlug,
+} from "../config/videos";
 
 export type BusinessNicheFamily = "retail" | "gastronomia";
 
@@ -24,7 +29,7 @@ export interface BusinessNicheTestimonial {
 }
 
 export interface BusinessNicheProfile {
-  slug: string;
+  slug: BusinessNicheSlug;
   name: string;
   shortName: string;
   family: BusinessNicheFamily;
@@ -49,7 +54,7 @@ export interface BusinessNicheProfile {
  * Catálogo oficial de los 12 sectores comerciales 100% compatibles con Muvendi hoy.
  * Fuente única compartida por la Landing principal (Fase A) y las rutas `/pos/:slug` (Fase B).
  */
-export const BUSINESS_NICHES: BusinessNicheProfile[] = [
+const RAW_BUSINESS_NICHES: BusinessNicheProfile[] = [
   {
     slug: "cosmeticos",
     name: "Cosméticos y Perfumerías",
@@ -483,6 +488,16 @@ export const BUSINESS_NICHES: BusinessNicheProfile[] = [
       "Administra tu cafetería o panadería con Muvendi: mostrador rápido, mesas, recetas de bebidas, control de turnos y tienda online QR.",
   },
 ];
+
+export const BUSINESS_NICHES: BusinessNicheProfile[] = RAW_BUSINESS_NICHES.map((niche) => {
+  const resolvedId = extractYouTubeVideoId(
+    niche.videoId || NICHE_VIDEOS[niche.slug]?.youtubeId || ""
+  );
+  return {
+    ...niche,
+    videoId: resolvedId || undefined,
+  };
+});
 
 export function getBusinessNicheBySlug(slug?: string | null): BusinessNicheProfile | undefined {
   if (!slug) return undefined;

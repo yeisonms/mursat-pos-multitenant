@@ -198,4 +198,186 @@ describe("profitability calculations (P&G)", () => {
     expect(ranking.flavors[1].optionName).toBe("Chispas");
     expect(ranking.flavors[1].extraRevenue).toBe(2000);
   });
+
+  it("uses products.cost fallback for closed orders without Kardex movements (hamburger scenario)", () => {
+    const orders = [
+      {
+        id: "o-h1",
+        total_amount: 15000,
+        status: "cerrado",
+        inventory_deducted: false,
+        created_at: "2026-12-10T12:00:00Z",
+      },
+      {
+        id: "o-h2",
+        total_amount: 15000,
+        status: "cerrado",
+        inventory_deducted: false,
+        created_at: "2026-12-10T13:00:00Z",
+      },
+    ];
+
+    const orderItems = [
+      {
+        id: "oi-h1",
+        order_id: "o-h1",
+        product_id: "p-ham",
+        quantity: 1,
+        unit_price: 15000,
+        unit_cost: null,
+        status: "activo",
+        products: { id: "p-ham", name: "Hamburguesa Clásica", cost: 10000 },
+      },
+      {
+        id: "oi-h2",
+        order_id: "o-h2",
+        product_id: "p-ham",
+        quantity: 1,
+        unit_price: 15000,
+        unit_cost: null,
+        status: "activo",
+        products: { id: "p-ham", name: "Hamburguesa Clásica", cost: 10000 },
+      },
+    ];
+
+    const report = computeProfitabilityReport(orders, [], [], {}, orderItems);
+
+    expect(report.netSales).toBe(30000);
+    expect(report.kardexNetCogs).toBe(0);
+    expect(report.fallbackCogs).toBe(20000);
+    expect(report.catalogFallbackCogs).toBe(20000);
+    expect(report.snapshotFallbackCogs).toBe(0);
+    expect(report.netCogs).toBe(20000);
+    expect(report.grossProfit).toBe(10000);
+    expect(report.grossMarginPct).toBeCloseTo(33.3333, 2);
+    expect(report.fallbackCostedItemsCount).toBe(2);
+    expect(report.uncostedItemsCount).toBe(0);
+  });
+
+  it("enforces priority hierarchy (Kardex > snapshot unit_cost > catalog cost) without double counting", () => {
+    const orders = [
+      {
+        id: "o-mix",
+        total_amount: 100000,
+        status: "cerrado",
+        inventory_deducted: true,
+        created_at: "2026-12-11T12:00:00Z",
+      },
+      {
+        id: "o-cancel",
+        total_amount: 50000,
+        status: "cancelado",
+        inventory_deducted: false,
+        created_at: "2026-12-11T12:30:00Z",
+      },
+    ];
+
+    const orderItems = [
+      // A: Kardex real (6000) debe ganar sobre unit_cost (9000) y products.cost (10000)
+      {
+        id: "oi-kardex",
+        order_id: "o-mix",
+        product_id: "p-a",
+        quantity: 1,
+        unit_price: 25000,
+        unit_cost: 9000,
+        status: "activo",
+        products: { id: "p-a", name: "Producto Con Receta", cost: 10000 },
+      },
+      // B: Sin Kardex, con snapshot unit_cost (10000 * 2) aunque products.cost haya subido a 12500
+      {
+        id: "oi-snap",
+        order_id: "o-mix",
+        product_id: "p-b",
+        quantity: 2,
+        unit_price: 20000,
+        unit_cost: 10000,
+        status: "activo",
+        products: { id: "p-b", name: "Hamburguesa Histórica", cost: 12500 },
+      },
+      // C: Sin Kardex y unit_cost=null, usa products.cost (8000)
+      {
+        id: "oi-cat",
+        order_id: "o-mix",
+        product_id: "p-c",
+        quantity: 1,
+        unit_price: 20000,
+        unit_cost: null,
+        status: "activo",
+        products: { id: "p-c", name: "Perro Ficha", cost: 8000 },
+      },
+      // D: Sin Kardex, unit_cost=null y products.cost=0 -> sin costo
+      {
+        id: "oi-none",
+        order_id: "o-mix",
+        product_id: "p-d",
+        quantity: 1,
+        unit_price: 15000,
+        unit_cost: null,
+        status: "activo",
+        products: { id: "p-d", name: "Adición Sin Costo", cost: 0 },
+      },
+      // Ítem cancelado en orden cerrada: NO debe sumarse a fallbackCogs
+      {
+        id: "oi-cancelled-item",
+        order_id: "o-mix",
+        product_id: "p-b",
+        quantity: 1,
+        unit_price: 20000,
+        unit_cost: 10000,
+        status: "cancelado",
+        products: { id: "p-b", name: "Hamburguesa Histórica", cost: 12500 },
+      },
+      // Ítem en orden cancelada: NO debe sumarse a fallbackCogs
+      {
+        id: "oi-cancelled-order",
+        order_id: "o-cancel",
+        product_id: "p-b",
+        quantity: 3,
+        unit_price: 20000,
+        unit_cost: 10000,
+        status: "activo",
+        products: { id: "p-b", name: "Hamburguesa Histórica", cost: 12500 },
+      },
+    ];
+
+    const movements = [
+      {
+        id: "m-kardex",
+        movement_type: "venta_salida",
+        total_cost: 6000,
+        created_at: "2026-12-11T12:00:00Z",
+        reference_order_item_id: "oi-kardex",
+        supply_item_id: "sup-1",
+      },
+    ];
+
+    const report = computeProfitabilityReport(orders, movements, [], {}, orderItems);
+
+    expect(report.kardexNetCogs).toBe(6000);
+    expect(report.kardexRecipeCogs).toBe(6000);
+    expect(report.kardexDirectCogs).toBe(0);
+    expect(report.snapshotFallbackCogs).toBe(20000);
+    expect(report.catalogFallbackCogs).toBe(8000);
+    expect(report.fallbackCogs).toBe(28000);
+    expect(report.netCogs).toBe(34000);
+    expect(report.kardexCostedItemsCount).toBe(1);
+    expect(report.fallbackCostedItemsCount).toBe(2);
+    expect(report.uncostedItemsCount).toBe(1);
+    expect(report.uncostedProductNames).toEqual(["Adición Sin Costo"]);
+
+    const ranking = computeSalesRanking(
+      orderItems.filter((oi) => oi.order_id === "o-mix"),
+      movements
+    );
+    const byId = new Map(ranking.products.map((p) => [p.productId, p]));
+    expect(byId.get("p-a")?.costSource).toBe("kardex");
+    expect(byId.get("p-a")?.cost).toBe(6000);
+    expect(byId.get("p-b")?.costSource).toBe("snapshot");
+    expect(byId.get("p-b")?.cost).toBe(20000);
+    expect(byId.get("p-c")?.costSource).toBe("estimated");
+    expect(byId.get("p-c")?.cost).toBe(8000);
+    expect(byId.get("p-d")?.costSource).toBe("none");
+    expect(byId.get("p-d")?.cost).toBe(0);
+  });
 });

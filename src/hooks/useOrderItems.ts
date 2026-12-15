@@ -9,6 +9,7 @@ export interface OrderItemRow {
   product_id: string;
   quantity: number;
   unit_price: number;
+  unit_cost?: number | null;
   notes: string | null;
   status?: string;
   cancellation_reason?: string | null;
@@ -32,6 +33,7 @@ export function useOrderItems(orderId: string | null) {
         product_id: item.product_id,
         quantity: item.quantity,
         unit_price: item.unit_price,
+        unit_cost: item.unit_cost != null ? Number(item.unit_cost) : null,
         notes: item.notes,
         status: item.status ?? "activo",
         cancellation_reason: item.cancellation_reason ?? null,

@@ -143,6 +143,7 @@ export interface OrderItem {
   product_name: string;
   quantity: number;
   unit_price: number;
+  unit_cost?: number | null;
   notes: string | null;
   modifiers?: SelectedModifier[];
 }

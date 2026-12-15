@@ -6,7 +6,13 @@ import { SAAS_PLANS } from "@/lib/themes";
 import LandingPage from "@/pages/LandingPage";
 import IndustryLandingPage from "@/pages/IndustryLandingPage";
 import TransferYaPage from "@/pages/TransferYaPage";
+import { DemoVideoSection } from "@/components/landing/DemoVideoSection";
 import { extractYouTubeVideoId } from "@/config/transferya";
+import {
+  GENERAL_DEMO_VIDEO_ID,
+  NICHE_VIDEOS,
+  resolveNicheVideo,
+} from "@/config/videos";
 
 describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fase B)", () => {
   it("define 12 comercios reales con slugs únicos, planes válidos y capturas existentes", () => {
@@ -110,5 +116,92 @@ describe("Directorio de Comercios (Fase A) y Páginas por Sector /pos/:slug (Fas
 
     fireEvent.click(screen.getByRole("button", { name: /Cruzar 1 a 1/i }));
     expect(screen.getByText("3 de 4")).toBeInTheDocument();
+  });
+
+  it("configura los 12 comercios en NICHE_VIDEOS y resuelve video propio o respaldo general", () => {
+    for (const niche of BUSINESS_NICHES) {
+      expect(NICHE_VIDEOS[niche.slug]).toBeDefined();
+      expect(typeof NICHE_VIDEOS[niche.slug].youtubeId).toBe("string");
+    }
+
+    const fallback = resolveNicheVideo("cosmeticos", "");
+    if (!NICHE_VIDEOS.cosmeticos.youtubeId) {
+      expect(fallback.videoId).toBe(GENERAL_DEMO_VIDEO_ID);
+      expect(fallback.isCustomNicheVideo).toBe(false);
+    }
+
+    const fromRawId = resolveNicheVideo("cosmeticos", "AbCdEfGhI12");
+    expect(fromRawId.videoId).toBe("AbCdEfGhI12");
+    expect(fromRawId.isCustomNicheVideo).toBe(true);
+    expect(fromRawId.embedUrl).toContain("https://www.youtube-nocookie.com/embed/AbCdEfGhI12");
+
+    const fromShortUrl = resolveNicheVideo("heladerias", "https://youtu.be/XyZ12345678");
+    expect(fromShortUrl.videoId).toBe("XyZ12345678");
+    expect(fromShortUrl.isCustomNicheVideo).toBe(true);
+
+    const fromWatchUrl = resolveNicheVideo(
+      "restaurantes",
+      "https://www.youtube.com/watch?v=QwErTyUiO90&feature=youtu.be"
+    );
+    expect(fromWatchUrl.videoId).toBe("QwErTyUiO90");
+    expect(fromWatchUrl.isCustomNicheVideo).toBe(true);
+
+    const fromShortsUrl = resolveNicheVideo(
+      "cafeterias-panaderias",
+      "https://www.youtube.com/shorts/ZxCvBnM1234"
+    );
+    expect(fromShortsUrl.videoId).toBe("ZxCvBnM1234");
+    expect(fromShortsUrl.isCustomNicheVideo).toBe(true);
+  });
+
+  it("renderiza DemoVideoSection con video específico por comercio y lo reproduce al hacer clic", () => {
+    const cosmeticos = getBusinessNicheBySlug("cosmeticos")!;
+    render(
+      <DemoVideoSection
+        niche={cosmeticos}
+        videoIdOverride="https://youtu.be/CosMetIc123"
+        onRequestDemo={() => {}}
+      />
+    );
+
+    expect(screen.getByText(/Video para Tienda de Cosméticos/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Mira cómo funciona Muvendi en tu Tienda de Cosméticos/i)
+    ).toBeInTheDocument();
+
+    const playBtn = screen.getByRole("button", {
+      name: /Reproducir video demostrativo de Muvendi para Cosméticos y Perfumerías/i,
+    });
+    fireEvent.click(playBtn);
+
+    const iframe = screen.getByTitle(/Muvendi POS para Cosméticos y Perfumerías/i);
+    expect(iframe).toHaveAttribute(
+      "src",
+      expect.stringContaining("https://www.youtube-nocookie.com/embed/CosMetIc123")
+    );
+  });
+
+  it("muestra la sección de video en /pos/cosmeticos y reproduce el video resuelto al hacer clic", () => {
+    const cosmeticos = getBusinessNicheBySlug("cosmeticos")!;
+    const expectedVideo = resolveNicheVideo("cosmeticos", cosmeticos.videoId);
+
+    render(
+      <MemoryRouter initialEntries={["/pos/cosmeticos"]}>
+        <Routes>
+          <Route path="/pos/:slug" element={<IndustryLandingPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const playBtn = screen.getByRole("button", {
+      name: /Reproducir video demostrativo de Muvendi para Cosméticos y Perfumerías/i,
+    });
+    fireEvent.click(playBtn);
+
+    const iframe = screen.getByTitle(/Muvendi POS para Cosméticos y Perfumerías/i);
+    expect(iframe).toHaveAttribute(
+      "src",
+      expect.stringContaining(`https://www.youtube-nocookie.com/embed/${expectedVideo.videoId}`)
+    );
   });
 });

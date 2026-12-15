@@ -17,6 +17,8 @@ export interface ProfitabilityMovementInput {
   total_cost: number;
   created_at: string;
   reference_order_item_id?: string | null;
+  product_id?: string | null;
+  supply_item_id?: string | null;
 }
 
 export interface RankingOrderItemInput {
@@ -25,12 +27,14 @@ export interface RankingOrderItemInput {
   product_id: string | null;
   quantity: number;
   unit_price: number;
+  unit_cost?: number | null;
   status: string;
   modifiers?: unknown;
   products?: {
     id: string;
     name: string;
     cost?: number | null;
+    inventory_mode?: string | null;
     categories?: { name: string } | null;
   } | null;
   order_item_modifiers?: {
@@ -53,7 +57,7 @@ export interface ProductRankingItem {
   grossProfit: number;
   marginPct: number;
   revenueSharePct: number;
-  costSource: "kardex" | "estimated" | "none";
+  costSource: "kardex" | "snapshot" | "estimated" | "none";
 }
 
 export interface FlavorRankingItem {
@@ -101,6 +105,16 @@ export interface ProfitabilityReport {
   netSales: number;
   cogsSalesOut: number;
   cogsReversals: number;
+  kardexNetCogs: number;
+  kardexRecipeCogs: number;
+  kardexDirectCogs: number;
+  fallbackCogs: number;
+  snapshotFallbackCogs: number;
+  catalogFallbackCogs: number;
+  kardexCostedItemsCount: number;
+  fallbackCostedItemsCount: number;
+  uncostedItemsCount: number;
+  uncostedProductNames: string[];
   netCogs: number;
   wasteCost: number;
   totalDirectCost: number;
@@ -157,11 +171,35 @@ export function isInventoryPurchaseCategory(categoryName: string): boolean {
   return INVENTORY_PURCHASE_KEYWORDS.some((kw) => norm.includes(kw));
 }
 
+/**
+ * Agrega el costo neto de Kardex por order_item_id (venta_salida - reversion_cancelacion).
+ */
+function buildKardexCostByOrderItemMap(
+  movements: ProfitabilityMovementInput[]
+): Map<string, number> {
+  const costByOrderItemId = new Map<string, number>();
+  for (const m of movements) {
+    const itemId = m.reference_order_item_id;
+    if (!itemId) continue;
+    const cost = Math.abs(Number(m.total_cost || 0));
+    if (m.movement_type === "venta_salida") {
+      costByOrderItemId.set(itemId, (costByOrderItemId.get(itemId) || 0) + cost);
+    } else if (m.movement_type === "reversion_cancelacion") {
+      costByOrderItemId.set(
+        itemId,
+        Math.max(0, (costByOrderItemId.get(itemId) || 0) - cost)
+      );
+    }
+  }
+  return costByOrderItemId;
+}
+
 export function computeProfitabilityReport(
   orders: ProfitabilityOrderInput[],
   movements: ProfitabilityMovementInput[],
   expenses: ProfitabilityExpenseInput[],
-  options: ProfitabilityOptions = {}
+  options: ProfitabilityOptions = {},
+  orderItems: RankingOrderItemInput[] = []
 ): ProfitabilityReport {
   const {
     excludeInventoryPurchaseExpenses = true,
@@ -170,6 +208,7 @@ export function computeProfitabilityReport(
 
   const closedOrders = orders.filter((o) => o.status === "cerrado");
   const closedOrdersCount = closedOrders.length;
+  const closedOrderIdSet = new Set(closedOrders.map((o) => o.id));
   const ordersWithoutInventoryDeductionCount = closedOrders.filter(
     (o) => o.inventory_deducted === false
   ).length;
@@ -193,6 +232,10 @@ export function computeProfitabilityReport(
 
   let cogsSalesOut = 0;
   let cogsReversals = 0;
+  let kardexRecipeSalesOut = 0;
+  let kardexRecipeReversals = 0;
+  let kardexDirectSalesOut = 0;
+  let kardexDirectReversals = 0;
   let wasteCost = 0;
   let inventoryPurchasesTotal = 0;
 
@@ -201,9 +244,19 @@ export function computeProfitabilityReport(
     switch (m.movement_type) {
       case "venta_salida":
         cogsSalesOut += cost;
+        if (m.supply_item_id) {
+          kardexRecipeSalesOut += cost;
+        } else if (m.product_id) {
+          kardexDirectSalesOut += cost;
+        }
         break;
       case "reversion_cancelacion":
         cogsReversals += cost;
+        if (m.supply_item_id) {
+          kardexRecipeReversals += cost;
+        } else if (m.product_id) {
+          kardexDirectReversals += cost;
+        }
         break;
       case "merma_desperdicio":
       case "ajuste_negativo":
@@ -217,7 +270,57 @@ export function computeProfitabilityReport(
     }
   }
 
-  const netCogs = Math.max(0, cogsSalesOut - cogsReversals);
+  const kardexNetCogs = Math.max(0, cogsSalesOut - cogsReversals);
+  const kardexRecipeCogs = Math.max(0, kardexRecipeSalesOut - kardexRecipeReversals);
+  const kardexDirectCogs = Math.max(0, kardexDirectSalesOut - kardexDirectReversals);
+
+  // Prioridad 1: Kardex real (ya incluido en kardexNetCogs).
+  // Prioridad 2a/2b: Respaldo por costo unitario (snapshot order_items.unit_cost o products.cost)
+  // exclusivamente para ítems activos de órdenes cerradas que NO tuvieron costo en Kardex.
+  const costByOrderItemId = buildKardexCostByOrderItemMap(movements);
+  let fallbackCogs = 0;
+  let snapshotFallbackCogs = 0;
+  let catalogFallbackCogs = 0;
+  let kardexCostedItemsCount = 0;
+  let fallbackCostedItemsCount = 0;
+  let uncostedItemsCount = 0;
+  const uncostedNamesSet = new Set<string>();
+
+  for (const item of orderItems) {
+    if (item.status !== "activo") continue;
+    if (!closedOrderIdSet.has(item.order_id)) continue;
+    const qty = Number(item.quantity || 0);
+    if (qty <= 0) continue;
+
+    const kardexCost = costByOrderItemId.get(item.id) ?? 0;
+    if (kardexCost > 0) {
+      kardexCostedItemsCount += 1;
+      continue;
+    }
+
+    const snapshotUnitCost = Number(item.unit_cost || 0);
+    if (snapshotUnitCost > 0) {
+      const lineCost = snapshotUnitCost * qty;
+      fallbackCogs += lineCost;
+      snapshotFallbackCogs += lineCost;
+      fallbackCostedItemsCount += 1;
+      continue;
+    }
+
+    const catalogUnitCost = Number(item.products?.cost || 0);
+    if (catalogUnitCost > 0) {
+      const lineCost = catalogUnitCost * qty;
+      fallbackCogs += lineCost;
+      catalogFallbackCogs += lineCost;
+      fallbackCostedItemsCount += 1;
+      continue;
+    }
+
+    uncostedItemsCount += 1;
+    uncostedNamesSet.add(item.products?.name || "Producto sin nombre");
+  }
+
+  const netCogs = kardexNetCogs + fallbackCogs;
   const totalDirectCost = netCogs + wasteCost;
   const grossProfit = netSales - totalDirectCost;
   const grossMarginPct = netSales > 0 ? (grossProfit / netSales) * 100 : 0;
@@ -286,6 +389,16 @@ export function computeProfitabilityReport(
     netSales,
     cogsSalesOut,
     cogsReversals,
+    kardexNetCogs,
+    kardexRecipeCogs,
+    kardexDirectCogs,
+    fallbackCogs,
+    snapshotFallbackCogs,
+    catalogFallbackCogs,
+    kardexCostedItemsCount,
+    fallbackCostedItemsCount,
+    uncostedItemsCount,
+    uncostedProductNames: Array.from(uncostedNamesSet),
     netCogs,
     wasteCost,
     totalDirectCost,
@@ -308,21 +421,7 @@ export function computeSalesRanking(
   orderItems: RankingOrderItemInput[],
   movements: ProfitabilityMovementInput[]
 ): SalesRankingResult {
-  // Costo real por order_item_id desde el Kardex (venta_salida - reversion_cancelacion)
-  const costByOrderItemId = new Map<string, number>();
-  for (const m of movements) {
-    const itemId = m.reference_order_item_id;
-    if (!itemId) continue;
-    const cost = Math.abs(Number(m.total_cost || 0));
-    if (m.movement_type === "venta_salida") {
-      costByOrderItemId.set(itemId, (costByOrderItemId.get(itemId) || 0) + cost);
-    } else if (m.movement_type === "reversion_cancelacion") {
-      costByOrderItemId.set(
-        itemId,
-        Math.max(0, (costByOrderItemId.get(itemId) || 0) - cost)
-      );
-    }
-  }
+  const costByOrderItemId = buildKardexCostByOrderItemMap(movements);
 
   const productMap = new Map<
     string,
@@ -334,6 +433,7 @@ export function computeSalesRanking(
       revenue: number;
       cost: number;
       hasKardexCost: boolean;
+      hasSnapshotCost: boolean;
       hasEstimatedCost: boolean;
     }
   >();
@@ -370,11 +470,15 @@ export function computeSalesRanking(
     const kardexCost = costByOrderItemId.get(item.id);
     let lineCost = 0;
     let usedKardex = false;
+    let usedSnapshot = false;
     let usedEstimated = false;
 
     if (kardexCost !== undefined && kardexCost > 0) {
       lineCost = kardexCost;
       usedKardex = true;
+    } else if (Number(item.unit_cost || 0) > 0) {
+      lineCost = Number(item.unit_cost || 0) * qty;
+      usedSnapshot = true;
     } else if (Number(item.products?.cost || 0) > 0) {
       lineCost = Number(item.products?.cost || 0) * qty;
       usedEstimated = true;
@@ -386,6 +490,7 @@ export function computeSalesRanking(
       existingProd.revenue += lineRevenue;
       existingProd.cost += lineCost;
       existingProd.hasKardexCost = existingProd.hasKardexCost || usedKardex;
+      existingProd.hasSnapshotCost = existingProd.hasSnapshotCost || usedSnapshot;
       existingProd.hasEstimatedCost = existingProd.hasEstimatedCost || usedEstimated;
     } else {
       productMap.set(productId, {
@@ -396,6 +501,7 @@ export function computeSalesRanking(
         revenue: lineRevenue,
         cost: lineCost,
         hasKardexCost: usedKardex,
+        hasSnapshotCost: usedSnapshot,
         hasEstimatedCost: usedEstimated,
       });
     }
@@ -462,8 +568,10 @@ export function computeSalesRanking(
       const grossProfit = p.revenue - p.cost;
       const marginPct = p.revenue > 0 ? (grossProfit / p.revenue) * 100 : 0;
       const revenueSharePct = totalRevenue > 0 ? (p.revenue / totalRevenue) * 100 : 0;
-      const costSource: "kardex" | "estimated" | "none" = p.hasKardexCost
+      const costSource: ProductRankingItem["costSource"] = p.hasKardexCost
         ? "kardex"
+        : p.hasSnapshotCost
+        ? "snapshot"
         : p.hasEstimatedCost
         ? "estimated"
         : "none";
@@ -513,7 +621,8 @@ export function exportProfitabilityToExcel(
     ["", ""],
     ["CONCEPTO", "VALOR (COP)"],
     ["(+) Ventas Netas del Período", Math.round(report.netSales)],
-    ["(-) Costo Real de Mercancía / Insumos Vendidos (Kardex)", -Math.round(report.netCogs)],
+    ["(-) Costo Real en Kardex (Recetas / Stock Directo)", -Math.round(report.kardexNetCogs)],
+    ["(-) Costo Unitario de Referencia (Sin Kardex)", -Math.round(report.fallbackCogs)],
     ["(-) Mermas y Desperdicios (Kardex)", -Math.round(report.wasteCost)],
     ["(=) UTILIDAD BRUTA", Math.round(report.grossProfit)],
     ["% Margen Bruto", `${report.grossMarginPct.toFixed(1)}%`],
@@ -575,8 +684,14 @@ export function exportProfitabilityToExcel(
   XLSX.utils.book_append_sheet(wb, wsDetail, "Detalle_Gastos");
 
   if (ranking && ranking.products.length > 0) {
+    const costSourceLabels: Record<ProductRankingItem["costSource"], string> = {
+      kardex: "Kardex",
+      snapshot: "Costo histórico",
+      estimated: "Costo ficha",
+      none: "Sin costo",
+    };
     const prodRows = [
-      ["Posición", "Producto", "Categoría", "Unidades", "Ingresos (COP)", "Costo Real (COP)", "Utilidad Bruta (COP)", "% Margen"],
+      ["Posición", "Producto", "Categoría", "Unidades", "Ingresos (COP)", "Costo (COP)", "Origen del Costo", "Utilidad Bruta (COP)", "% Margen"],
       ...ranking.products.map((p, idx) => [
         idx + 1,
         p.productName,
@@ -584,6 +699,7 @@ export function exportProfitabilityToExcel(
         p.unitsSold,
         Math.round(p.revenue),
         Math.round(p.cost),
+        costSourceLabels[p.costSource],
         Math.round(p.grossProfit),
         `${p.marginPct.toFixed(1)}%`,
       ]),
@@ -596,6 +712,7 @@ export function exportProfitabilityToExcel(
       { wch: 12 },
       { wch: 18 },
       { wch: 18 },
+      { wch: 16 },
       { wch: 20 },
       { wch: 12 },
     ];

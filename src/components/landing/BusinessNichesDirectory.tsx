@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, ExternalLink, MessageCircle, Monitor, Store } from "lucide-react";
+import { CheckCircle2, ExternalLink, MessageCircle, Monitor, Play, Store } from "lucide-react";
+import { resolveNicheVideo } from "@/config/videos";
 import {
   BUSINESS_NICHES,
   type BusinessNicheFamily,
@@ -29,6 +30,9 @@ function formatCop(amount: number): string {
 export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirectoryProps) {
   const [familyFilter, setFamilyFilter] = useState<"all" | BusinessNicheFamily>("all");
   const [selectedSlug, setSelectedSlug] = useState<string>(BUSINESS_NICHES[0].slug);
+  const [mediaTab, setMediaTab] = useState<"screen" | "video">("screen");
+  const [isInlineVideoPlaying, setIsInlineVideoPlaying] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
 
   const visibleNiches =
     familyFilter === "all"
@@ -41,9 +45,23 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
     BUSINESS_NICHES[0];
 
   const plan = SAAS_PLANS[activeNiche.recommendedPlan];
+  const nicheVideo = resolveNicheVideo(
+    activeNiche.slug,
+    activeNiche.videoId,
+    activeNiche.screenshotSrc
+  );
+
+  useEffect(() => {
+    setMediaTab("screen");
+    setIsInlineVideoPlaying(false);
+    setPosterFailed(false);
+  }, [activeNiche.slug]);
 
   const handleSelectNiche = (niche: BusinessNicheProfile) => {
     setSelectedSlug(niche.slug);
+    setMediaTab("screen");
+    setIsInlineVideoPlaying(false);
+    setPosterFailed(false);
     trackEvent("select_business_niche", {
       niche_slug: niche.slug,
       niche_name: niche.name,
@@ -89,14 +107,16 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
                     const firstInFamily = BUSINESS_NICHES.find((n) => n.family === f.id);
                     if (firstInFamily && activeNiche.family !== f.id) {
                       setSelectedSlug(firstInFamily.slug);
+                      setMediaTab("screen");
+                      setIsInlineVideoPlaying(false);
+                      setPosterFailed(false);
                     }
                   }
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  active
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${active
                     ? "bg-[#0B1F4B] text-white shadow-sm"
                     : "text-slate-600 hover:text-[#0B1F4B]"
-                }`}
+                  }`}
               >
                 {f.label}
               </button>
@@ -114,18 +134,16 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
               key={niche.slug}
               type="button"
               onClick={() => handleSelectNiche(niche)}
-              className={`rounded-2xl border px-3.5 py-3 text-left transition-all flex items-center gap-2.5 ${
-                isSelected
+              className={`rounded-2xl border px-3.5 py-3 text-left transition-all flex items-center gap-2.5 ${isSelected
                   ? "bg-[#0B1F4B] text-white border-[#0B1F4B] shadow-md shadow-[#0B1F4B]/15"
                   : "bg-white text-[#0B1F4B] border-slate-200 hover:border-[#0065FF]/50 hover:bg-white"
-              }`}
+                }`}
             >
               <span
-                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                  isSelected
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isSelected
                     ? "bg-[#00C9C4]/20 text-[#00C9C4]"
                     : "bg-[#F1F6FC] text-[#0065FF]"
-                }`}
+                  }`}
               >
                 <NicheIcon iconKey={niche.iconKey} className="h-4 w-4" />
               </span>
@@ -134,9 +152,8 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
                   {niche.name}
                 </p>
                 <p
-                  className={`text-[10px] mt-0.5 ${
-                    isSelected ? "text-[#00C9C4]" : "text-slate-400"
-                  }`}
+                  className={`text-[10px] mt-0.5 ${isSelected ? "text-[#00C9C4]" : "text-slate-400"
+                    }`}
                 >
                   {niche.family === "retail" ? "Retail / Mostrador" : "Alimentos / Mesas"}
                 </p>
@@ -209,24 +226,120 @@ export function BusinessNichesDirectory({ onRequestDemo }: BusinessNichesDirecto
           </div>
         </div>
 
-        <div className="lg:col-span-6">
-          <RealScreenShowcase
-            src={activeNiche.screenshotSrc}
-            alt={`Captura real del módulo de ${activeNiche.name} en Muvendi`}
-            title={activeNiche.name}
-            badgeText="En vivo"
-            caption={activeNiche.screenshotCaption}
-            icon={<Monitor className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
-            aspectClassName="aspect-[16/9]"
-            footer={
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-slate-600 truncate">
-                  {activeNiche.screenshotTitle}
+        <div className="lg:col-span-6 space-y-3">
+          {nicheVideo.isCustomNicheVideo && (
+            <div className="inline-flex rounded-xl bg-[#F1F6FC] p-1 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaTab("screen");
+                  setIsInlineVideoPlaying(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${mediaTab === "screen"
+                    ? "bg-[#0B1F4B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0B1F4B]"
+                  }`}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Captura real
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaTab("video")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${mediaTab === "video"
+                    ? "bg-[#0B1F4B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0B1F4B]"
+                  }`}
+              >
+                <Play className="h-3.5 w-3.5" />
+                Video del sector
+              </button>
+            </div>
+          )}
+
+          {mediaTab === "video" && nicheVideo.isCustomNicheVideo ? (
+            <div className="rounded-2xl border border-slate-200/90 bg-[#0B1F4B] shadow-xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#0B1F4B] text-white flex items-center justify-between text-xs border-b border-white/10">
+                <span className="font-bold flex items-center gap-2 truncate">
+                  <Play className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />
+                  <span className="truncate">
+                    {nicheVideo.title || `Video para ${activeNiche.name}`}
+                  </span>
                 </span>
-                <span className="font-bold text-[#0065FF] shrink-0">Clic para ampliar</span>
+                <span className="text-[11px] font-semibold text-[#00C9C4] shrink-0">
+                  {nicheVideo.durationLabel || "YouTube"}
+                </span>
               </div>
-            }
-          />
+
+              <div
+                className={
+                  nicheVideo.aspectRatio === "9:16"
+                    ? "relative aspect-[9/16] max-w-[280px] mx-auto bg-[#0B1F4B]"
+                    : "relative aspect-[16/9] bg-[#0B1F4B]"
+                }
+              >
+                {isInlineVideoPlaying ? (
+                  <iframe
+                    className="w-full h-full"
+                    src={nicheVideo.embedUrl}
+                    title={`Video de Muvendi para ${activeNiche.name}`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsInlineVideoPlaying(true);
+                      trackEvent("play_demo_video", {
+                        video_id: nicheVideo.videoId,
+                        niche_slug: activeNiche.slug,
+                        is_custom_niche_video: true,
+                        source: "business_niches_directory",
+                      });
+                    }}
+                    className="group relative w-full h-full block text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00C9C4]"
+                    aria-label={`Reproducir video de ${activeNiche.name}`}
+                  >
+                    <img
+                      src={posterFailed ? nicheVideo.fallbackPosterSrc : nicheVideo.posterSrc}
+                      onError={() => setPosterFailed(true)}
+                      alt={`Vista previa del video de ${activeNiche.name}`}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover object-center opacity-80 group-hover:opacity-95 transition-opacity"
+                    />
+                    <div className="absolute inset-0 bg-[#0B1F4B]/50 flex flex-col items-center justify-center gap-2.5 p-4">
+                      <span className="w-14 h-14 rounded-full bg-[#0065FF] group-hover:bg-[#00C9C4] text-white group-hover:text-[#0B1F4B] flex items-center justify-center shadow-2xl transition-all group-hover:scale-110">
+                        <Play className="h-6 w-6 fill-current ml-0.5" />
+                      </span>
+                      <span className="px-3.5 py-1 rounded-full bg-white/95 text-[#0B1F4B] text-xs font-extrabold shadow">
+                        Ver video de {activeNiche.shortName}
+                      </span>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <RealScreenShowcase
+              src={activeNiche.screenshotSrc}
+              alt={`Captura real del módulo de ${activeNiche.name} en Muvendi`}
+              title={activeNiche.name}
+              badgeText="En vivo"
+              caption={activeNiche.screenshotCaption}
+              icon={<Monitor className="h-3.5 w-3.5 text-[#00C9C4] shrink-0" />}
+              aspectClassName="aspect-[16/9]"
+              footer={
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-slate-600 truncate">
+                    {activeNiche.screenshotTitle}
+                  </span>
+                  <span className="font-bold text-[#0065FF] shrink-0">Clic para ampliar</span>
+                </div>
+              }
+            />
+          )}
         </div>
       </div>
     </div>

@@ -1053,6 +1053,13 @@ export default function ProductsPage() {
                   value={form.cost}
                   onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })}
                 />
+                <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                  {form.track_inventory && form.inventory_mode === "recipe"
+                    ? "Si agregas receta con insumos, el P&G usará el costo real de la receta; sin receta, usará este valor."
+                    : form.track_inventory && form.inventory_mode === "direct"
+                    ? "Se descuenta en Kardex y entra al P&G en cada venta."
+                    : "Se guarda en cada venta como costo histórico para tu Rentabilidad (P&G)."}
+                </p>
               </div>
             </div>
 
