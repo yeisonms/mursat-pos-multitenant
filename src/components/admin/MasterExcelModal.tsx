@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,6 +13,7 @@ import {
   Layers,
   UtensilsCrossed,
   ClipboardList,
+  BookOpen,
 } from "lucide-react";
 import {
   Dialog,
@@ -33,6 +35,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { GuideVideoButton } from "@/components/admin/GuideVideoDialog";
 import {
   downloadMasterTemplateExcel,
   exportCurrentCatalogExcel,
@@ -51,6 +54,7 @@ interface Props {
 
 export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: Props) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const { tenant, hasModule } = useAuth();
   const usesRecipes = hasModule("usa_recetas_insumos");
@@ -214,6 +218,26 @@ export function MasterExcelModal({ open, onOpenChange, defaultFocus = "full" }: 
               ? "Descarga la plantilla base, exporta tu inventario o importa insumos, modificadores, productos y recetas en lote."
               : "Monta o respalda todo tu comercio desde un solo archivo Excel (.xlsx): insumos, modificadores, productos y recetas."}
           </DialogDescription>
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <GuideVideoButton
+              topicId="excel-maestro"
+              label="Ver video: cómo llenar el Excel"
+              className="rounded-xl text-xs border-primary/35 text-primary hover:bg-primary/5"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                handleClose(false);
+                navigate("/admin/guia?tab=excel");
+              }}
+              className="rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-primary"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Ver diccionario de columnas
+            </Button>
+          </div>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-5 py-1 pr-1">

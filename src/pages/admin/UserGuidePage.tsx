@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
   Search,
@@ -15,18 +16,40 @@ import {
   Settings,
   ArrowRight,
   CheckCircle2,
+  Circle,
   AlertTriangle,
   Sparkles,
   HelpCircle,
   Users,
   ScanBarcode,
   History,
+  BookOpenCheck,
+  Building2,
+  ArrowLeftRight,
+  Share2,
+  Copy,
+  ChevronDown,
+  ChevronUp,
+  Layers,
 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BRAND, BRAND_ENDORSED_NAME } from "@/config/brand";
+import { copyToClipboard } from "@/lib/utils";
+import { toast } from "sonner";
+import {
+  EXCEL_COMMON_ERRORS,
+  EXCEL_MASTER_DICTIONARY,
+  type ExcelSheetId,
+  type GuideVideoTopicId,
+} from "@/config/guideVideos";
+import { GuideVideoButton } from "@/components/admin/GuideVideoDialog";
+import { MasterExcelModal } from "@/components/admin/MasterExcelModal";
 import {
   Accordion,
   AccordionContent,
@@ -35,15 +58,18 @@ import {
 } from "@/components/ui/accordion";
 
 type GuideRole = "todos" | "admin" | "cajero" | "mesero" | "domiciliario";
+type GuideTab = "modulos" | "excel" | "faq";
 
 interface GuideModule {
   id: string;
+  anchorId: string;
   title: string;
   subtitle: string;
   icon: typeof BookOpen;
   roles: Exclude<GuideRole, "todos">[];
   route: string;
   routeLabel: string;
+  videoTopicId: GuideVideoTopicId;
   purpose: string;
   steps: string[];
   tips: string[];
@@ -57,11 +83,24 @@ interface GuideFaq {
   keywords: string[];
 }
 
-interface QuickStartStep {
-  step: number;
-  title: string;
-  desc: string;
+interface ChecklistStep {
+  id: string;
+  label: string;
+  hint: string;
+  done: boolean;
+  optional?: boolean;
   route: string;
+}
+
+interface ChecklistCounts {
+  hasBusinessInfo: boolean;
+  productsCount: number;
+  teamCount: number;
+  registersCount: number;
+  ordersCount: number;
+  expensesCount: number;
+  costedProductsCount: number;
+  recipesCount: number;
 }
 
 function normalize(text: string): string {
@@ -71,11 +110,24 @@ function normalize(text: string): string {
     .toLowerCase();
 }
 
+function isValidRole(value: string | null): value is GuideRole {
+  return (
+    value === "todos" ||
+    value === "admin" ||
+    value === "cajero" ||
+    value === "mesero" ||
+    value === "domiciliario"
+  );
+}
+
+function isValidTab(value: string | null): value is GuideTab {
+  return value === "modulos" || value === "excel" || value === "faq";
+}
+
 export default function UserGuidePage() {
   const navigate = useNavigate();
-  const { tenant, hasModule } = useAuth();
-  const [search, setSearch] = useState("");
-  const [selectedRole, setSelectedRole] = useState<GuideRole>("todos");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { tenant, tenantId, hasModule } = useAuth();
 
   const usesRecipes = hasModule("usa_recetas_insumos");
   const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
@@ -83,10 +135,206 @@ export default function UserGuidePage() {
   const usesKitchen = hasModule("usa_comandas_cocina");
   const usesDelivery = hasModule("usa_domicilios");
   const usesWebStore = hasModule("usa_pedidos_web");
+  const usesCustomers = hasModule("usa_clientes");
+  const usesCredits = hasModule("usa_creditos");
+  const usesSuppliers = hasModule("usa_proveedores");
+  const usesTransferYa = hasModule("usa_conciliacion_transferencias");
   const isRetailMode = !usesRecipes && usesDirectStock;
+
+  const initialRoleParam = searchParams.get("rol");
+  const initialTabParam = searchParams.get("tab");
+
+  const [search, setSearch] = useState("");
+  const [selectedRole, setSelectedRole] = useState<GuideRole>(
+    isValidRole(initialRoleParam) ? initialRoleParam : "todos"
+  );
+  const [activeTab, setActiveTab] = useState<GuideTab>(
+    isValidTab(initialTabParam) ? initialTabParam : "modulos"
+  );
+  const [selectedExcelSheet, setSelectedExcelSheet] = useState<ExcelSheetId>(
+    isRetailMode ? "3_Productos" : "1_Insumos"
+  );
+  const [checklistExpanded, setChecklistExpanded] = useState(true);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+
+  useEffect(() => {
+    const rolParam = searchParams.get("rol");
+    if (isValidRole(rolParam) && rolParam !== selectedRole) {
+      setSelectedRole(rolParam);
+    }
+    const tabParam = searchParams.get("tab");
+    if (isValidTab(tabParam) && tabParam !== activeTab) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams, selectedRole, activeTab]);
+
+  const handleRoleChange = (nextRole: GuideRole) => {
+    setSelectedRole(nextRole);
+    const next = new URLSearchParams(searchParams);
+    if (nextRole === "todos") {
+      next.delete("rol");
+    } else {
+      next.set("rol", nextRole);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleTabChange = (nextTab: string) => {
+    if (!isValidTab(nextTab)) return;
+    setActiveTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "modulos") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const businessName = tenant?.name || BRAND.productName;
   const storeUrl = tenant?.slug ? `/t/${tenant.slug}` : "/t/tu-negocio";
+
+  // Checklist en vivo de puesta en marcha (consulta liviana con conteos exactos)
+  const { data: checklistData } = useQuery<ChecklistCounts | null>({
+    queryKey: ["guide-activation-checklist", tenantId ?? "none"],
+    enabled: !!tenantId,
+    staleTime: 60_000,
+    queryFn: async () => {
+      if (!tenantId) return null;
+      try {
+        const [
+          infoRes,
+          prodRes,
+          teamRes,
+          regRes,
+          orderRes,
+          expRes,
+          costedRes,
+          recipesRes,
+        ] = await Promise.all([
+          supabase
+            .from("restaurant_info")
+            .select("name, phone, address")
+            .eq("tenant_id", tenantId)
+            .maybeSingle(),
+          supabase
+            .from("products")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId),
+          supabase
+            .from("profiles")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId),
+          supabase
+            .from("cash_registers")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId),
+          supabase
+            .from("orders")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId),
+          supabase
+            .from("expenses")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId),
+          supabase
+            .from("products")
+            .select("id", { count: "exact", head: true })
+            .eq("tenant_id", tenantId)
+            .gt("cost", 0),
+          usesRecipes
+            ? supabase
+                .from("product_recipes")
+                .select("id", { count: "exact", head: true })
+                .eq("tenant_id", tenantId)
+            : Promise.resolve({ count: 0 }),
+        ]);
+
+        const info = infoRes.data;
+        const hasBusinessInfo = Boolean(
+          info?.name && (info?.phone || info?.address || tenant?.logo_url)
+        );
+
+        return {
+          hasBusinessInfo,
+          productsCount: prodRes.count ?? 0,
+          teamCount: teamRes.count ?? 0,
+          registersCount: regRes.count ?? 0,
+          ordersCount: orderRes.count ?? 0,
+          expensesCount: expRes.count ?? 0,
+          costedProductsCount: costedRes.count ?? 0,
+          recipesCount: (recipesRes as { count?: number | null })?.count ?? 0,
+        };
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  const checklistSteps = useMemo<ChecklistStep[]>(() => {
+    const d = checklistData;
+    return [
+      {
+        id: "business-info",
+        label: "Datos del negocio y recibo",
+        hint: "Nombre fiscal, teléfono/dirección o logo en Configuración",
+        done: Boolean(d?.hasBusinessInfo),
+        route: "/admin/settings",
+      },
+      {
+        id: "catalog",
+        label: "Catálogo con productos",
+        hint: "Crea productos manuales o sube el Excel Maestro",
+        done: (d?.productsCount ?? 0) > 0,
+        route: "/admin/products",
+      },
+      {
+        id: "costing",
+        label: "Costos listos para Rentabilidad",
+        hint: usesRecipes
+          ? "Asigna Precio de Costo a tus productos o configura recetas"
+          : "Asigna Precio de Compra / Costo Unitario en tus productos",
+        done:
+          (d?.costedProductsCount ?? 0) > 0 ||
+          (usesRecipes && (d?.recipesCount ?? 0) > 0),
+        route: "/admin/products",
+      },
+      {
+        id: "team",
+        label: "Equipo de trabajo creado",
+        hint: "Recomendado si trabajas con cajeros, meseros o domiciliarios",
+        done: (d?.teamCount ?? 0) > 1,
+        optional: true,
+        route: "/admin/team",
+      },
+      {
+        id: "cash-register",
+        label: "Primera caja abierta",
+        hint: "Abre turno en Arqueos con la base inicial en efectivo",
+        done: (d?.registersCount ?? 0) > 0,
+        route: "/admin/sales?tab=arqueos",
+      },
+      {
+        id: "first-sale",
+        label: "Primera venta registrada",
+        hint: "Realiza una venta en Caja / Mostrador o Mesas",
+        done: (d?.ordersCount ?? 0) > 0,
+        route: "/restaurant/counter",
+      },
+      {
+        id: "expenses",
+        label: "Gastos fijos o egresos cargados",
+        hint: "Usa la Plantilla de Gastos Fijos (Arriendo, Nómina) en 1 clic",
+        done: (d?.expensesCount ?? 0) > 0,
+        route: "/admin/gastos",
+      },
+    ];
+  }, [checklistData, usesRecipes]);
+
+  const checklistCompletedCount = checklistSteps.filter((s) => s.done).length;
+  const checklistPct = Math.round(
+    (checklistCompletedCount / Math.max(1, checklistSteps.length)) * 100
+  );
 
   const roleOptions = useMemo(() => {
     const opts: { id: GuideRole; label: string }[] = [
@@ -103,77 +351,120 @@ export default function UserGuidePage() {
     return opts;
   }, [usesTables, usesDelivery]);
 
-  const quickStartSteps = useMemo<QuickStartStep[]>(() => {
-    if (isRetailMode) {
-      return [
-        {
-          step: 1,
-          title: "Configura tu tienda y equipo",
-          desc: "Define nombre fiscal, NIT, dirección, métodos de pago y cuentas de cajeros.",
-          route: "/admin/settings",
-        },
-        {
-          step: 2,
-          title: "Carga tu catálogo con códigos de barras",
-          desc: "Crea tus productos con SKU, código de barras, costo y stock inicial (manual o Excel).",
-          route: "/admin/products",
-        },
-        {
-          step: 3,
-          title: "Abre la caja al iniciar el turno",
-          desc: "Registra la base inicial en Efectivo antes de cobrar la primera venta del día.",
-          route: "/admin/sales?tab=arqueos",
-        },
-        {
-          step: 4,
-          title: "Escanea y cobra en 1 paso",
-          desc: "Usa tu lector láser + Enter en Caja Rápida para descontar stock e imprimir tirilla 80mm.",
-          route: "/restaurant/counter",
-        },
-        {
-          step: 5,
-          title: "Carga gastos fijos y revisa tu Ganancia Neta",
-          desc: "Registra arriendo y nómina en 1 clic y consulta el Estado de Resultados (P&G) mensual.",
-          route: "/admin/sales?tab=rentabilidad",
-        },
-      ];
+  const buildShareLink = () => {
+    const url = new URL(window.location.href);
+    url.pathname = "/admin/guia";
+    url.search = "";
+    if (selectedRole !== "todos") {
+      url.searchParams.set("rol", selectedRole);
     }
+    return url.toString();
+  };
 
-    return [
+  const handleCopyGuideLink = async () => {
+    const link = buildShareLink();
+    await copyToClipboard(link);
+    const roleLabel =
+      roleOptions.find((r) => r.id === selectedRole)?.label || "Todos los roles";
+    toast.success(`Enlace copiado (${roleLabel})`, {
+      description: "Compártelo por WhatsApp con tu equipo para que vean solo sus módulos.",
+    });
+  };
+
+  const handleShareWhatsApp = () => {
+    const link = buildShareLink();
+    const roleLabel =
+      roleOptions.find((r) => r.id === selectedRole)?.label || "equipo";
+    const text = `Hola, aquí tienes la guía paso a paso y videos de ${businessName} (${roleLabel}): ${link}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  };
+
+  // Implementación progresiva en 3 niveles para arrancar en minutos sin saturarse
+  const implementationLevels = useMemo(() => {
+    const levels = [
       {
-        step: 1,
-        title: "Configura tu negocio y equipo",
-        desc: "Agrega nombre, NIT, dirección, métodos de pago y usuarios del personal.",
-        route: "/admin/settings",
+        level: "Nivel 1 · Día 1 (30 min)",
+        badge: "Arranque para facturar hoy",
+        accent: "border-emerald-200 bg-emerald-50/60",
+        badgeClass: "bg-emerald-100 text-emerald-800",
+        items: [
+          {
+            title: "1. Configura tu negocio, pagos y equipo",
+            route: "/admin/settings",
+          },
+          {
+            title: isRetailMode
+              ? "2. Carga productos con precio, costo y código de barras"
+              : "2. Carga productos con precio y costo unitario (aún sin recetas)",
+            route: "/admin/products",
+          },
+          {
+            title: "3. Abre caja, vende y cierra el primer arqueo",
+            route: "/restaurant/counter",
+          },
+        ],
       },
       {
-        step: 2,
-        title: usesRecipes ? "Carga insumos, catálogo y recetas" : "Carga tu catálogo de productos",
-        desc: usesRecipes
-          ? "Usa el Excel Maestro o créalos manualmente para automatizar el descuento de inventario."
-          : "Registra categorías, precios y stock desde Productos o Excel Maestro.",
-        route: usesRecipes ? "/admin/insumos" : "/admin/products",
-      },
-      {
-        step: 3,
-        title: "Abre la caja al iniciar el turno",
-        desc: "Registra la base inicial en Efectivo antes de tomar la primera orden del día.",
-        route: "/admin/sales?tab=arqueos",
-      },
-      {
-        step: 4,
-        title: usesTables ? "Vende en Mostrador, Mesas o Domicilio" : "Vende en Caja / Mostrador",
-        desc: "Cada orden cerrada descuenta inventario y suma ventas al arqueo automáticamente.",
-        route: "/restaurant/counter",
-      },
-      {
-        step: 5,
-        title: "Carga gastos fijos y revisa tu Ganancia Neta",
-        desc: "Carga Arriendo y Nómina en 1 clic y consulta el Estado de Resultados (P&G) mensual.",
-        route: "/admin/sales?tab=rentabilidad",
+        level: "Nivel 2 · Días 2 a 5",
+        badge: "Control financiero y canales",
+        accent: "border-sky-200 bg-sky-50/50",
+        badgeClass: "bg-sky-100 text-sky-800",
+        items: [
+          {
+            title: "4. Carga gastos fijos (Arriendo/Nómina) y lee Rentabilidad P&G",
+            route: "/admin/sales?tab=rentabilidad",
+          },
+          ...(usesCustomers || usesCredits
+            ? [
+                {
+                  title: "5. Administra clientes, fiados y abonos",
+                  route: usesCredits ? "/admin/credits" : "/admin/customers",
+                },
+              ]
+            : []),
+          ...(usesWebStore || usesTransferYa
+            ? [
+                {
+                  title: usesTransferYa
+                    ? "6. Activa Tienda Online y concilia pagos con TransferYA"
+                    : "6. Activa y comparte tu Tienda Online / QR",
+                  route: usesWebStore ? "/admin/online-store" : "/admin/sales",
+                },
+              ]
+            : []),
+        ],
       },
     ];
-  }, [isRetailMode, usesRecipes, usesTables]);
+
+    if (usesRecipes || usesSuppliers) {
+      levels.push({
+        level: "Nivel 3 · Semana 2 (Opcional)",
+        badge: "Control avanzado de inventario",
+        accent: "border-amber-200 bg-amber-50/50",
+        badgeClass: "bg-amber-100 text-amber-800",
+        items: [
+          ...(usesRecipes
+            ? [
+                {
+                  title: "7. Crea insumos, recetas/escandallos y control de mermas",
+                  route: "/admin/recetas",
+                },
+              ]
+            : []),
+          ...(usesSuppliers
+            ? [
+                {
+                  title: "8. Registra proveedores, facturas de compra y cuentas por pagar",
+                  route: "/admin/suppliers",
+                },
+              ]
+            : []),
+        ],
+      });
+    }
+
+    return levels;
+  }, [isRetailMode, usesCustomers, usesCredits, usesWebStore, usesTransferYa, usesRecipes, usesSuppliers]);
 
   const guideModules = useMemo<GuideModule[]>(() => {
     const list: GuideModule[] = [];
@@ -183,12 +474,14 @@ export default function UserGuidePage() {
     if (isRetailMode) {
       list.push({
         id: "productos",
+        anchorId: "guia-productos",
         title: `${num++}. Productos, Códigos de Barras y Stock Directo`,
         subtitle: "Organiza tu inventario retail con SKU, código de barras, costo y margen real",
         icon: ScanBarcode,
         roles: ["admin"],
         route: "/admin/products",
         routeLabel: "Ir a Productos",
+        videoTopicId: "productos",
         purpose:
           "Centraliza todos los artículos de tu tienda con su código de barras (EAN/UPC), SKU interno, precio de compra, precio de venta, margen de ganancia y stock mínimo para alertas.",
         steps: [
@@ -215,12 +508,14 @@ export default function UserGuidePage() {
 
       list.push({
         id: "kardex-retail",
+        anchorId: "guia-kardex-retail",
         title: `${num++}. Compras (CPP), Ajustes y Kardex de Productos`,
         subtitle: "Auditoría completa de entradas, ventas, mermas y costo promedio ponderado",
         icon: History,
         roles: ["admin", "cajero"],
         route: "/admin/products",
         routeLabel: "Abrir Productos y Kardex",
+        videoTopicId: "productos",
         purpose:
           "Permite registrar compras a proveedores actualizando el Costo Promedio Ponderado (CPP), descontar mercancía dañada (merma) y consultar el historial completo de movimientos de cada artículo.",
         steps: [
@@ -247,38 +542,42 @@ export default function UserGuidePage() {
     } else {
       list.push({
         id: "productos",
+        anchorId: "guia-productos",
         title: `${num++}. Productos, Categorías y Modificadores`,
-        subtitle: "Arma tu carta o catálogo con opciones obligatorias, extras y precios",
+        subtitle: "Arma tu carta o catálogo con precio, costo unitario, opciones obligatorias y extras",
         icon: UtensilsCrossed,
         roles: ["admin"],
         route: "/admin/products",
         routeLabel: "Ir a Productos",
+        videoTopicId: "productos",
         purpose:
-          "Define todo lo que vendes al público junto con sus categorías y grupos de modificadores configurables (sabores, tamaños, acompañamientos o extras).",
+          "Define todo lo que vendes al público junto con sus categorías, costo unitario base y grupos de modificadores configurables (sabores, tamaños, acompañamientos o extras).",
         steps: [
           "Crea primero tus categorías en Productos → Cat. de Productos.",
           "Si ofreces opciones variables, crea grupos en Productos → Modificadores (definiendo Mínimo y Máximo de selección).",
           usesRecipes
-            ? "Dentro de cada opción de modificador, vincula cuántos gramos o unidades de insumo descuenta al elegirse."
+            ? "Dentro de cada opción de modificador, vincula cuántos gramos o unidades de insumo descuenta al elegirse (opcional si aún no manejas recetas)."
             : "Asigna precio extra a las adiciones o variantes si aplica.",
-          "Crea tus productos en Productos → Nuevo Producto asignando precio, foto, categoría y modo de inventario.",
+          "Crea tus productos en Productos → Nuevo Producto asignando Precio de Venta y Costo Unitario (aunque todavía no agregues receta, ese costo ya entra a Rentabilidad P&G).",
         ],
         tips: [
           "Si un grupo tiene 'Mínimo 1', el POS obligará al vendedor a elegir una opción antes de agregar el producto al carrito.",
           `Marca como 'Visible online' los productos que desees publicar en tu Tienda Online (${storeUrl}).`,
         ],
-        keywords: ["productos", "categorias", "modificadores", "precio", "catalogo", "carta"],
+        keywords: ["productos", "categorias", "modificadores", "precio", "costo", "catalogo", "carta"],
       });
 
       if (usesRecipes) {
         list.push({
           id: "inventario",
+          anchorId: "guia-inventario",
           title: `${num++}. Inventario de Insumos, Compras (CPP) y Kardex`,
           subtitle: "Control de materias primas, empaques y costo promedio ponderado",
           icon: Package,
           roles: ["admin", "cajero"],
           route: "/admin/insumos",
           routeLabel: "Ir a Insumos",
+          videoTopicId: "insumos-recetas",
           purpose:
             "Lleva el control exacto en unidades, gramos o mililitros de toda tu materia prima y empaques, con historial auditado (Kardex) y alertas automáticas de stock bajo.",
           steps: [
@@ -296,12 +595,14 @@ export default function UserGuidePage() {
 
         list.push({
           id: "recetas",
+          anchorId: "guia-recetas",
           title: `${num++}. Recetas y Escandallos`,
           subtitle: "Descuento automático de ingredientes y empaques en cada venta",
           icon: ChefHat,
           roles: ["admin"],
           route: "/admin/recetas",
           routeLabel: "Ir a Recetas",
+          videoTopicId: "insumos-recetas",
           purpose:
             "Muestra qué insumos consume cada producto y cada modificador, cuánto cuesta producirlo en tiempo real y qué margen bruto te deja.",
           steps: [
@@ -311,6 +612,7 @@ export default function UserGuidePage() {
           ],
           tips: [
             "Usa el botón 'Usar como costo' dentro del editor para copiar el costo calculado de la receta al campo costo base del producto.",
+            "Si un producto aún no tiene receta, Rentabilidad (P&G) usa automáticamente su Costo Unitario como respaldo para no mostrarte $0.",
           ],
           keywords: ["recetas", "escandallo", "margen", "costo", "empaque", "descuento automatico"],
         });
@@ -320,50 +622,54 @@ export default function UserGuidePage() {
     // Excel Maestro
     list.push({
       id: "excel",
+      anchorId: "guia-excel",
       title: `${num++}. Carga y Respaldo en Excel Maestro`,
       subtitle: "Crea o actualiza todo tu catálogo e inventario desde un archivo .xlsx",
       icon: FileSpreadsheet,
       roles: ["admin"],
-      route: usesRecipes ? "/admin/insumos" : "/admin/products",
-      routeLabel: "Abrir Excel Maestro",
+      route: "/admin/guia?tab=excel",
+      routeLabel: "Ver Diccionario de Columnas",
+      videoTopicId: "excel-maestro",
       purpose:
-        "Permite cargar decenas o cientos de productos (con códigos de barras, SKU, precios y stock) en minutos y descargar un respaldo completo de tu negocio.",
+        "Permite cargar decenas o cientos de productos (con códigos de barras, SKU, precios, costos y stock) en minutos y descargar un respaldo completo de tu negocio.",
       steps: [
-        "Haz clic en el botón 'Excel Maestro' desde Productos.",
+        "Haz clic en el botón 'Excel Maestro' desde Productos o desde la pestaña 'Excel Maestro (Columnas)' de esta guía.",
         "Descarga la 'Plantilla con ejemplos' si empiezas de cero, o 'Exportar datos actuales' si deseas editar o respaldar tu catálogo.",
         isRetailMode
-          ? "Llena la hoja 3_Productos con Nombre, Categoría, Código de Barras, SKU, Modo ('direct'), Costo, Precio, Stock Inicial y Stock Mínimo."
-          : "Llena las hojas en orden (Insumos, Modificadores, Productos y Recetas) asegurando coincidencia exacta de nombres.",
-        "Sube el archivo, verifica la vista previa y ejecuta la importación.",
+          ? "Llena la hoja 3_Productos con Nombre*, Categoria*, Codigo_Barras, SKU, Modo_Inventario ('directo'), Costo, Precio*, Stock_Inicial y Stock_Minimo."
+          : "Llena las hojas en orden (1_Insumos, 2_Modificadores, 3_Productos y 4_Recetas) asegurando coincidencia exacta de nombres (si aún no usas recetas, puedes llenar solo 3_Productos).",
+        "Sube el archivo, verifica la vista previa sin errores y ejecuta la importación.",
       ],
       tips: [
         "Puedes volver a subir el archivo sin duplicar registros existentes en modo 'Omitir existentes'.",
-        "Guarda un respaldo exportado antes de hacer cambios masivos de precios.",
+        "Consulta la pestaña 'Excel Maestro (Columnas)' aquí arriba si tienes duda sobre qué escribir en cualquier columna.",
       ],
-      keywords: ["excel", "plantilla", "importar", "exportar", "masivo", "respaldo", "sku"],
+      keywords: ["excel", "plantilla", "importar", "exportar", "masivo", "respaldo", "sku", "columnas"],
     });
 
     // Caja / POS
     if (!usesKitchen) {
       list.push({
         id: "caja-rapida",
-        title: `${num++}. Caja Rápida POS (Lector de Barras y Cobro en 1 Paso)`,
-        subtitle: "Escaneo instantáneo, cálculo de devuelta e impresión de recibo 80mm",
+        anchorId: "guia-caja-rapida",
+        title: `${num++}. Caja Rápida POS (Lector de Barras, Pago Mixto y 80mm)`,
+        subtitle: "Escaneo instantáneo, pago único o mixto, cálculo de devuelta e impresión",
         icon: ShoppingCart,
         roles: ["admin", "cajero"],
         route: "/restaurant/counter",
         routeLabel: "Ir a Caja POS",
+        videoTopicId: "caja-pos",
         purpose:
-          "Diseñada para atender rápido en mostrador: escanea el producto con lector láser, calcula el cambio en segundos, cierra la venta en un paso e imprime la tirilla térmica.",
+          "Diseñada para atender rápido en mostrador: escanea el producto con lector láser, permite cobrar con un medio o Pago Mixto (ej. Efectivo + Nequi), calcula el cambio e imprime tirilla térmica.",
         steps: [
           "Abre POS / Caja (/restaurant/counter): el campo de escaneo rápido queda enfocado automáticamente.",
-          "Escanea el código de barras con tu lector láser USB/Bluetooth (+ Enter): el producto suma +1 al carrito con confirmación sonora.",
-          "Presiona 'Cobrar y Cerrar Venta', elige el método de pago y, si pagan en Efectivo, toca un billete rápido ($10.000, $20.000, $50.000, $100.000) o escribe el monto recibido para ver el Cambio / Devuelta al instante.",
-          "Deja marcada la opción 'Imprimir recibo de venta (80mm)' y confirma: el sistema cierra la venta, descuenta el stock en Kardex e imprime el comprobante con los datos fiscales de tu negocio.",
+          "Escanea el código de barras con tu lector láser USB/Bluetooth (+ Enter) o busca por nombre/SKU.",
+          "Presiona 'Cobrar y Cerrar Venta', elige un método (o activa 'Pago Mixto' para combinar 2 medios) y si pagan en Efectivo toca un billete rápido para ver el Cambio / Devuelta.",
+          "Confirma la venta: el sistema descuenta el stock en Kardex, suma al arqueo e imprime la tirilla 80mm con tus datos fiscales.",
         ],
         tips: [
-          "Si tienes impresora térmica USB conectada al PC, el navegador abrirá automáticamente la tirilla 80mm lista para imprimir sin instalar programas extra.",
-          "Si el producto no tiene código de barras, puedes buscarlo por nombre o SKU en el mismo buscador.",
+          "Si tienes impresora térmica USB conectada al PC, el navegador abrirá la tirilla 80mm lista para imprimir sin instalar programas extra.",
+          "En Configuración → General puedes apagar 'Impresión automática' si solo deseas imprimir cuando el cliente pida tirilla.",
         ],
         keywords: [
           "caja",
@@ -371,6 +677,7 @@ export default function UserGuidePage() {
           "lector",
           "codigo de barras",
           "cobrar",
+          "pago mixto",
           "devuelta",
           "cambio",
           "recibo",
@@ -381,8 +688,9 @@ export default function UserGuidePage() {
     } else {
       list.push({
         id: "ordenes",
+        anchorId: "guia-ordenes",
         title: `${num++}. Órdenes: Mostrador${usesTables ? ", Mesas" : ""}${usesDelivery ? " y Domicilios" : ""}`,
-        subtitle: "Operación diaria del Punto de Venta (POS), comandas y cobro",
+        subtitle: "Atención diaria en POS, comandas a cocina, dividir cuenta y cobro mixto",
         icon: ShoppingCart,
         roles: [
           "admin",
@@ -392,63 +700,166 @@ export default function UserGuidePage() {
         ],
         route: "/restaurant/counter",
         routeLabel: "Ir a Órdenes",
+        videoTopicId: usesTables ? "mesas" : "caja-pos",
         purpose:
-          "Gestiona la atención diaria al cliente: ventas en mostrador, control de cuentas abiertas, comandas de cocina y cobro con cálculo de cambio.",
+          "Gestiona la atención diaria al cliente: ventas rápidas en mostrador, cuentas abiertas en mesas con división de cuenta, comandas de cocina y cobro con Pago Mixto.",
         steps: [
           "Mostrador (/restaurant/counter): crea pedidos rápidos, agrega productos, envía a preparación y cobra al entregar.",
           ...(usesTables
             ? [
-                "Mesas (/restaurant/tables): toca una mesa libre para abrir orden, añade productos, imprime pre-cuenta o divide la cuenta.",
+                "Mesas (/restaurant/tables): toca una mesa libre para abrir orden, añade productos, imprime pre-cuenta o usa 'Dividir Cuenta' cuando los clientes pagan por separado.",
               ]
             : []),
           ...(usesDelivery
             ? [
-                "Domicilios (/restaurant/delivery): gestiona pedidos telefónicos y de Tienda Online, asigna domiciliario y liquida el recaudo.",
+                "Domicilios (/restaurant/delivery): gestiona pedidos telefónicos y de Tienda Online, asigna domiciliario y liquida el recaudo al finalizar.",
               ]
             : []),
-          "Al cobrar en Efectivo, usa los botones rápidos de billete para calcular el cambio exacto e imprimir el recibo de venta 80mm.",
+          "Al cobrar elige pago único o 'Pago Mixto' (combinar 2 métodos); en Efectivo usa los botones rápidos de billete para calcular el cambio exacto.",
         ],
         tips: [
           "Al cerrar una orden, el inventario se descuenta automáticamente una sola vez.",
-          "Si necesitas cancelar un producto ya preparado, márcalo como 'Merma' para que quede auditado en el Kardex.",
+          "Si necesitas cancelar un producto ya preparado, márcalo como 'Merma' para que quede auditado en el Kardex y en P&G.",
         ],
-        keywords: ["ordenes", "pos", "mostrador", "mesas", "domicilio", "cobrar", "comanda", "cambio"],
+        keywords: ["ordenes", "pos", "mostrador", "mesas", "domicilio", "cobrar", "comanda", "dividir cuenta", "pago mixto"],
       });
     }
 
     // Ventas y Arqueos
     list.push({
       id: "ventas-arqueo",
-      title: `${num++}. Ventas y Arqueos de Caja`,
-      subtitle: "Control de turnos, cuadre de gaveta diaria, reimpresión y conciliación",
+      anchorId: "guia-ventas-arqueo",
+      title: `${num++}. Ventas, Cambio de Método de Pago y Arqueos`,
+      subtitle: "Control de turnos, cuadre de gaveta diaria, corrección auditada y reimpresión",
       icon: DollarSign,
       roles: ["admin", "cajero"],
       route: "/admin/sales",
       routeLabel: "Ir a Ventas y Arqueos",
+      videoTopicId: "ventas-arqueos",
       purpose:
-        "Consulta el historial detallado de todas las ventas por fecha o método de pago, reimprime recibos y cuadra el efectivo real al abrir y cerrar cada turno.",
+        "Consulta el historial detallado de todas las ventas, reimprime recibos, corrige un método de pago mal cobrado dejando traza auditable y cuadra el efectivo real al abrir y cerrar cada turno.",
       steps: [
         "Al iniciar el turno, ve a Ventas → Arqueos → Abrir Caja e ingresa la base inicial en efectivo de la gaveta.",
-        "Durante el día, las ventas en Efectivo y egresos de caja actualizan el 'Efectivo Esperado', mientras Transferencias y Tarjetas se muestran aparte.",
-        "En la pestaña 'Ventas' puedes filtrar por fecha o método de pago, reimprimir cualquier recibo 80mm y exportar a Excel.",
+        "Durante el día, las ventas en Efectivo (incluyendo la parte en efectivo de Pagos Mixtos) y egresos de caja actualizan el 'Efectivo Esperado'.",
+        "En Ventas puedes filtrar por fecha o medio de pago, reimprimir cualquier recibo 80mm o usar 'Cambiar Método de Pago' (Admin/Subadmin) si un cajero cobró en Transferencia lo que pagaron en Efectivo.",
         "Al cerrar el turno, cuenta los billetes físicos e ingresa el monto en Cerrar Caja para validar si quedó cuadrada ($0), con sobrante o faltante.",
       ],
       tips: [
+        "Al cambiar el método de pago de una venta, el sistema actualiza automáticamente Ventas, el Arqueo de ese turno (incluso si ya estaba cerrado) y los créditos si aplica.",
         "El Arqueo cuadra el efectivo físico del turno; para ver tu ganancia real del mes usa la pestaña Rentabilidad (P&G).",
-        "Usa el botón 'Conciliar Transferencias' para verificar uno a uno los pagos por Nequi, Daviplata o banco.",
       ],
-      keywords: ["ventas", "arqueo", "caja", "abrir caja", "cerrar caja", "reimprimir", "transferencias"],
+      keywords: [
+        "ventas",
+        "arqueo",
+        "caja",
+        "abrir caja",
+        "cerrar caja",
+        "reimprimir",
+        "cambiar metodo de pago",
+        "pago mixto",
+      ],
     });
+
+    // TransferYA (condicional)
+    if (usesTransferYa) {
+      list.push({
+        id: "transferya",
+        anchorId: "guia-transferya",
+        title: `${num++}. Conciliación de Transferencias (TransferYA)`,
+        subtitle: "Verifica pagos de Nequi, Daviplata y banco 1 a 1 sin entregar claves bancarias",
+        icon: ArrowLeftRight,
+        roles: ["admin", "cajero"],
+        route: "/admin/sales",
+        routeLabel: "Ir a Ventas / Conciliar",
+        videoTopicId: "transferya",
+        purpose:
+          "Evita comprobantes falsos o capturas editadas cruzando automáticamente las transferencias reportadas en caja contra los abonos reales recibidos en tu cuenta.",
+        steps: [
+          "Verifica que el Merchant ID de tu negocio esté conectado en Configuración → General.",
+          "Cuando un cliente pague por Nequi, Daviplata o transferencia bancaria, regístralo normalmente en POS / Caja.",
+          "Abre 'Conciliar Transferencias' desde Ventas / Arqueos para emparejar cada venta con el abono real confirmado en banco.",
+        ],
+        tips: [
+          "Si corriges una venta de Transferencia → Efectivo con 'Cambiar Método de Pago', el cruce anterior de TransferYA se libera automáticamente.",
+        ],
+        keywords: ["transferya", "transferencias", "nequi", "daviplata", "conciliar", "comprobante"],
+      });
+    }
+
+    // Clientes y Créditos (condicional)
+    if (usesCustomers || usesCredits) {
+      list.push({
+        id: "clientes-creditos",
+        anchorId: "guia-clientes-creditos",
+        title: `${num++}. Clientes${usesCredits ? ", Créditos (Fiados) y Abonos" : ""}`,
+        subtitle: usesCredits
+          ? "Directorio de clientes, ventas fiadas, abonos en caja y cobros por WhatsApp"
+          : "Directorio de clientes con teléfono WhatsApp, dirección e historial",
+        icon: BookOpenCheck,
+        roles: ["admin", "cajero"],
+        route: usesCredits ? "/admin/credits" : "/admin/customers",
+        routeLabel: usesCredits ? "Ir a Créditos" : "Ir a Clientes",
+        videoTopicId: "clientes-creditos",
+        purpose: usesCredits
+          ? "Gestiona tu base de clientes, permite cobrar ventas a Crédito (total o en Pago Mixto), lleva la cartera por cobrar y registra abonos que entran directo al arqueo."
+          : "Centraliza datos de contacto, direcciones habituales para domicilios e historial de compras de tus clientes frecuentes.",
+        steps: [
+          "Crea clientes desde Clientes o directamente al cobrar desde el buscador rápido en Caja / Mostrador.",
+          ...(usesCredits
+            ? [
+                "Para fiar una venta, elige método 'Crédito' (o úsalo dentro de Pago Mixto) y selecciona el cliente obligatorio.",
+                "En Créditos revisa cuánto debe cada cliente, registra 'Nuevo Abono' (eligiendo si entra a la caja abierta o a banco) y envía recordatorios de saldo por WhatsApp.",
+              ]
+            : [
+                "Usa el directorio para agilizar pedidos de domicilio autocompletando teléfono y dirección habitual.",
+              ]),
+        ],
+        tips: usesCredits
+          ? [
+              "Los abonos que entran a la caja abierta suman automáticamente al efectivo/transferencia del arqueo sin duplicar ventas en Rentabilidad.",
+            ]
+          : ["Mantén el teléfono con indicativo para enviar mensajes de WhatsApp en 1 clic."],
+        keywords: ["clientes", "creditos", "fiados", "cartera", "abonos", "whatsapp", "deuda"],
+      });
+    }
+
+    // Proveedores (condicional)
+    if (usesSuppliers) {
+      list.push({
+        id: "proveedores",
+        anchorId: "guia-proveedores",
+        title: `${num++}. Proveedores, Compras con Stock y Cuentas por Pagar`,
+        subtitle: "Directorio por producto/rubro, facturas con entrada automática al Kardex y abonos",
+        icon: Building2,
+        roles: ["admin"],
+        route: "/admin/suppliers",
+        routeLabel: "Ir a Proveedores",
+        videoTopicId: "proveedores",
+        purpose:
+          "Identifica rápidamente quién te surte cada producto o categoría, registra facturas de compra que cargan inventario/CPP de forma automática y controla vencimientos y abonos.",
+        steps: [
+          "Crea tus proveedores (NIT, WhatsApp, días de crédito, datos bancarios) y asígnales qué categorías, productos o insumos surten.",
+          "Al recibir mercancía, entra a la ficha del proveedor y registra la factura detallando los productos o insumos comprados: el stock y el Costo Promedio (CPP) se actualizan solos.",
+          "Revisa el semáforo de facturas ('Vencidas', 'Por vencer', 'Al día') y registra abonos indicando si salen de la caja abierta o desde banco.",
+        ],
+        tips: [
+          "Usa el buscador de Proveedores por producto o categoría (ej. 'pan' o 'lociones') para saber en segundos a quién pedir reposición.",
+        ],
+        keywords: ["proveedores", "facturas", "cuentas por pagar", "compras", "abonos", "vencimientos"],
+      });
+    }
 
     // Gastos
     list.push({
       id: "gastos",
+      anchorId: "guia-gastos",
       title: `${num++}. Gastos y Plantilla de Gastos Fijos Mensuales`,
       subtitle: "Registro de egresos diarios y carga en 1 clic de Arriendo, Nómina y Servicios",
       icon: Receipt,
       roles: ["admin", "cajero"],
       route: "/admin/gastos",
       routeLabel: "Ir a Gastos",
+      videoTopicId: "gastos-rentabilidad",
       purpose:
         "Registra todos los egresos operativos y fijos de tu negocio separando claramente cuáles salieron de la caja del turno y cuáles se pagaron desde banco.",
       steps: [
@@ -458,7 +869,7 @@ export default function UserGuidePage() {
         "Usa 'Ver Rentabilidad (P&G)' para ver el impacto directo de los gastos en tu utilidad neta.",
       ],
       tips: [
-        "Si pagaste una compra de mercancía desde tu cuenta bancaria, regístrala como entrada de stock (no como gasto) para no descontarla doble.",
+        "Si pagaste una compra de mercancía desde tu cuenta bancaria, regístrala como entrada de stock o factura de proveedor (no como gasto) para no descontarla doble.",
       ],
       keywords: ["gastos", "arriendo", "nomina", "servicios", "plantilla", "fijos", "egresos"],
     });
@@ -466,41 +877,54 @@ export default function UserGuidePage() {
     // Rentabilidad
     list.push({
       id: "rentabilidad",
+      anchorId: "guia-rentabilidad",
       title: `${num++}. Rentabilidad y Ganancia Neta (P&G)`,
       subtitle: "Estado de Resultados real mensual, punto de equilibrio y exportación a Excel",
       icon: TrendingUp,
       roles: ["admin"],
       route: "/admin/sales?tab=rentabilidad",
       routeLabel: "Ir a Rentabilidad (P&G)",
+      videoTopicId: "gastos-rentabilidad",
       purpose:
-        "Calcula cuánto dinero real ganó o perdió el negocio en el mes después de descontar el costo de la mercancía vendida, mermas y gastos fijos.",
+        "Calcula cuánto dinero real ganó o perdió el negocio en el mes después de descontar el costo de la mercancía vendida (por Kardex o por Costo Unitario histórico), mermas y gastos fijos.",
       steps: [
         "Entra a Ventas → Rentabilidad (P&G) y elige el mes a analizar.",
-        "Revisa la cascada contable: (+) Ventas Cerradas → (-) Costo Real de Ventas → (-) Mermas → (=) Utilidad Bruta → (-) Gastos Fijos y Operativos → (=) Ganancia Neta.",
-        "Consulta el 'Punto de Equilibrio Mensual' y el Ranking de Productos más vendidos y más rentables.",
-        "Exporta el reporte completo a Excel para tu contabilidad o control gerencial.",
+        "Revisa la cascada contable: (+) Ventas Cerradas → (-) Costo Real en Kardex → (-) Costo Unitario de Referencia (para productos sin receta/stock directo) → (-) Mermas → (=) Utilidad Bruta → (-) Gastos Fijos y Operativos → (=) Ganancia Neta.",
+        "Revisa la tarjeta 'Calidad del Cálculo': te muestra con total transparencia qué productos aún tienen costo $0 o cuáles se costearon con ficha por no tener receta.",
+        "Consulta el 'Punto de Equilibrio Mensual', el Ranking de Productos más rentables y exporta todo a Excel.",
       ],
       tips: [
-        "Si ves alertas de productos sin costo, revisa tu catálogo para asegurar que todos los artículos vendidos tengan su costo de compra configurado.",
+        "Prioridad de costo automática (sin doble conteo): 1° Kardex real (recetas/stock directo) → 2° Costo histórico congelado en la venta → 3° Costo de ficha del producto.",
+        "Por eso puedes ver tu Rentabilidad real desde el Día 1 poniendo solo el Costo Unitario, y luego agregar recetas cuando quieras controlar gramos e ingredientes.",
       ],
-      keywords: ["rentabilidad", "ganancia neta", "pyg", "p&g", "estado de resultados", "punto de equilibrio"],
+      keywords: [
+        "rentabilidad",
+        "ganancia neta",
+        "pyg",
+        "p&g",
+        "estado de resultados",
+        "punto de equilibrio",
+        "costo unitario",
+      ],
     });
 
     // Tienda Online y Configuración
     list.push({
       id: "tienda-config",
+      anchorId: "guia-tienda-config",
       title: `${num++}. ${usesWebStore ? "Tienda Online y " : ""}Configuración del Negocio`,
       subtitle: "Datos fiscales en recibos, catálogo web, equipo de trabajo e impresoras",
       icon: Store,
       roles: ["admin"],
       route: usesWebStore ? "/admin/online-store" : "/admin/settings",
       routeLabel: usesWebStore ? "Ir a Tienda Online" : "Ir a Configuración",
+      videoTopicId: usesWebStore ? "domicilios-web" : "configuracion",
       purpose: usesWebStore
         ? `Personaliza los datos fiscales de tus recibos, administra tu equipo de trabajo y comparte tu catálogo web público (${storeUrl}) para recibir pedidos sin intermediarios.`
         : "Personaliza los datos fiscales que aparecen en tus recibos de venta, métodos de pago, permisos del equipo e impresoras térmicas.",
       steps: [
         "Configuración → General (/admin/settings): actualiza nombre comercial, NIT, dirección, teléfono y mensaje de pie de recibo (se reflejan en todas tus tirillas 80mm).",
-        "Configuración → Equipo y Permisos (/admin/team, /admin/permissions): crea cuentas para tus cajeros o vendedores y controla qué módulos puede ver cada rol.",
+        "Configuración → Equipo y Permisos (/admin/team, /admin/permissions): crea cuentas para tus cajeros, meseros o domiciliarios y controla qué módulos ve cada rol.",
         "Configuración → Impresoras (/admin/printers): registra impresoras térmicas de red (IP) si trabajas con red local, o imprime directamente por USB desde el navegador.",
         ...(usesWebStore
           ? [
@@ -515,10 +939,30 @@ export default function UserGuidePage() {
     });
 
     return list;
-  }, [isRetailMode, usesRecipes, usesKitchen, usesTables, usesDelivery, usesWebStore, storeUrl]);
+  }, [
+    isRetailMode,
+    usesRecipes,
+    usesKitchen,
+    usesTables,
+    usesDelivery,
+    usesWebStore,
+    usesCustomers,
+    usesCredits,
+    usesSuppliers,
+    usesTransferYa,
+    storeUrl,
+  ]);
 
   const guideFaqs = useMemo<GuideFaq[]>(() => {
     const faqs: GuideFaq[] = [
+      {
+        id: "faq-costo-sin-receta",
+        question:
+          "¿Si pongo el Precio de Costo en un producto pero todavía no creo su receta, sí funciona Rentabilidad (P&G)?",
+        answer:
+          "Sí. Rentabilidad (P&G) usa una jerarquía inteligente: si el producto tiene receta o stock directo en Kardex, toma ese costo real; si no tiene movimientos en Kardex, toma automáticamente el Costo Unitario congelado en cada venta (o el costo actual de la ficha del producto) para que veas tu ganancia neta desde el Día 1 sin duplicar costos.",
+        keywords: ["rentabilidad", "costo", "receta", "sin receta", "pyg", "historico"],
+      },
       {
         id: "faq-compra-gasto",
         question:
@@ -528,17 +972,25 @@ export default function UserGuidePage() {
         keywords: ["compra", "gastos", "ganancia", "inventario", "doble"],
       },
       {
+        id: "faq-cambio-pago",
+        question:
+          "¿Qué hago si el cajero cobró una venta en Transferencia pero el cliente pagó en Efectivo (o en Pago Mixto)?",
+        answer:
+          "Un Administrador o Subadministrador puede abrir Ventas, seleccionar esa venta y pulsar 'Cambiar Método de Pago' indicando el motivo. El sistema actualiza la venta, deja nota de auditoría, recalcula el Arqueo de ese turno (aunque ya esté cerrado) y libera cruces anteriores de TransferYA o Crédito si aplica.",
+        keywords: ["cambiar metodo", "pago mixto", "transferencia", "efectivo", "arqueo", "error cajero"],
+      },
+      {
         id: "faq-cpp",
         question: "¿Cómo funciona el Costo Promedio Ponderado (CPP) cuando cambia el precio de compra?",
         answer:
-          "Cada vez que registras una Compra / Entrada, el sistema suma el valor de las unidades que ya tenías más el valor de la nueva compra y divide entre el nuevo stock total. Así, tu costo unitario se ajusta de forma realista y las siguientes ventas reflejan el margen verdadero.",
+          "Cada vez que registras una Compra / Entrada (o una factura de Proveedor), el sistema suma el valor de las unidades que ya tenías más el valor de la nueva compra y divide entre el nuevo stock total. Así, tu costo unitario se ajusta de forma realista y las siguientes ventas reflejan el margen verdadero.",
         keywords: ["costo promedio", "ponderado", "cpp", "precio", "kardex"],
       },
       {
         id: "faq-recibo",
         question: "¿Cómo imprimo recibos de venta en una impresora térmica USB de 80mm?",
         answer:
-          "Al cobrar una venta en Caja, deja marcada la casilla 'Imprimir recibo de venta (80mm)'. Si no hay una impresora IP de red configurada, el sistema abre automáticamente una tirilla optimizada de 80mm en tu navegador (compatible con cualquier impresora térmica USB instalada en Windows o Mac). También puedes reimprimir cualquier recibo desde Ventas.",
+          "Al cobrar una venta en Caja, deja marcada la casilla 'Imprimir recibo de venta (80mm)' (o actívala por defecto en Configuración → General). Si no hay impresora IP de red, el sistema abre una tirilla optimizada de 80mm compatible con cualquier impresora USB instalada en Windows o Mac. También puedes reimprimir desde Ventas.",
         keywords: ["impresora", "usb", "80mm", "tirilla", "recibo", "reimprimir"],
       },
       {
@@ -558,6 +1010,26 @@ export default function UserGuidePage() {
       },
     ];
 
+    if (usesCredits) {
+      faqs.push({
+        id: "faq-creditos-abono",
+        question: "¿Cuando un cliente paga un abono de crédito (fiado), suma en Ventas o en Arqueos?",
+        answer:
+          "Suma en el Arqueo de Caja del turno (si eliges que entró a la caja abierta) para que te cuadre el efectivo o transferencia recibida hoy, pero NO duplica la venta en Rentabilidad porque la venta ya se contó el día que entregaste el producto.",
+        keywords: ["creditos", "fiado", "abono", "cartera", "arqueo", "doble"],
+      });
+    }
+
+    if (usesSuppliers) {
+      faqs.push({
+        id: "faq-proveedores-stock",
+        question: "¿Si registro una factura en Proveedores debo también sumar el stock manualmente en Productos?",
+        answer:
+          "No. Cuando agregas productos o insumos dentro de la factura del proveedor en Proveedores, el sistema suma automáticamente las cantidades al inventario, actualiza el Costo Promedio Ponderado (CPP) y registra el movimiento en el Kardex.",
+        keywords: ["proveedores", "factura", "stock", "kardex", "compra"],
+      });
+    }
+
     if (usesKitchen) {
       faqs.splice(3, 0, {
         id: "faq-cancelacion",
@@ -570,7 +1042,7 @@ export default function UserGuidePage() {
     }
 
     return faqs;
-  }, [isRetailMode, usesKitchen]);
+  }, [isRetailMode, usesKitchen, usesCredits, usesSuppliers]);
 
   const filteredModules = useMemo(() => {
     const q = normalize(search.trim());
@@ -604,6 +1076,16 @@ export default function UserGuidePage() {
     });
   }, [guideFaqs, search]);
 
+  const availableExcelSheets = useMemo<ExcelSheetId[]>(
+    () =>
+      isRetailMode
+        ? ["3_Productos"]
+        : ["1_Insumos", "2_Modificadores", "3_Productos", "4_Recetas"],
+    [isRetailMode]
+  );
+
+  const currentSheetSpec = EXCEL_MASTER_DICTIONARY[selectedExcelSheet];
+
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
       {/* Hero Header */}
@@ -623,8 +1105,8 @@ export default function UserGuidePage() {
                 </Badge>
               </div>
               <p className="text-sm text-muted-foreground mt-1">
-                Manual práctico adaptado a los módulos activos de tu negocio, desde la carga del
-                catálogo hasta tu ganancia neta mensual.
+                Centro de capacitación paso a paso con micro-videos, diccionario del Excel Maestro y
+                rutas por rol para todo tu equipo.
               </p>
             </div>
           </div>
@@ -636,234 +1118,531 @@ export default function UserGuidePage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 isRetailMode
-                  ? "Buscar tema (ej. barras, kardex, recibo, arriendo)..."
-                  : "Buscar tema (ej. recetas, arqueo, merma, excel)..."
+                  ? "Buscar tema (ej. barras, pago mixto, excel)..."
+                  : "Buscar tema (ej. recetas, arqueo, créditos, excel)..."
               }
               className="h-10 pl-9 rounded-xl bg-background border-border/60"
             />
           </div>
         </div>
 
-        {/* Role Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/40">
-          <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5 mr-1">
-            <Users className="h-3.5 w-3.5" />
-            Filtrar por rol:
-          </span>
-          {roleOptions.map((opt) => {
-            const active = selectedRole === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setSelectedRole(opt.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-                  active
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary"
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+        {/* Role Filter Pills + Compartir por rol */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/40">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5 mr-1">
+              <Users className="h-3.5 w-3.5" />
+              Filtrar por rol:
+            </span>
+            {roleOptions.map((opt) => {
+              const active = selectedRole === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleRoleChange(opt.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCopyGuideLink}
+              className="rounded-xl text-xs gap-1.5 h-8"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copiar enlace
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleShareWhatsApp}
+              className="rounded-xl text-xs gap-1.5 h-8 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Enviar por WhatsApp
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Ruta de Arranque Rápido */}
-      {!search.trim() && (
+      {/* Checklist en vivo de Puesta en Marcha */}
+      {tenantId && (
         <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft space-y-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="font-headline text-lg font-bold text-foreground">
-              Ruta de Arranque Rápido (Orden recomendado)
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            {quickStartSteps.map((item) => (
-              <button
-                key={item.step}
-                type="button"
-                onClick={() => navigate(item.route)}
-                className="text-left rounded-xl border border-border/60 bg-background/70 hover:border-primary/50 hover:bg-primary/5 p-3.5 transition-all flex flex-col justify-between gap-2 group"
-              >
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold">
-                    {item.step}
-                  </span>
-                  <h3 className="text-xs font-bold text-foreground leading-snug">
-                    {item.title}
-                  </h3>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    {item.desc}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary group-hover:translate-x-0.5 transition-transform">
-                  Abrir paso
-                  <ArrowRight className="h-3 w-3" />
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Índice rápido de módulos */}
-      {filteredModules.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {filteredModules.map((mod) => (
-            <a
-              key={mod.id}
-              href={`#guia-${mod.id}`}
-              className="text-xs px-3 py-1.5 rounded-full bg-card border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors"
-            >
-              {mod.title}
-            </a>
-          ))}
-        </div>
-      )}
-
-      {/* Tarjetas detalladas por módulo */}
-      {filteredModules.length === 0 ? (
-        <div className="bg-card rounded-2xl border border-border/60 p-12 text-center space-y-2">
-          <BookOpen className="h-9 w-9 text-muted-foreground/40 mx-auto" />
-          <p className="text-sm font-semibold text-foreground">
-            No encontramos temas que coincidan con “{search}”
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Prueba buscando palabras como “kardex”, “arqueo”, “recibo”, “arriendo” o “excel”.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredModules.map((mod) => {
-            const Icon = mod.icon;
-            return (
-              <section
-                id={`guia-${mod.id}`}
-                key={mod.id}
-                className="bg-card rounded-2xl border border-border/60 shadow-premium-soft overflow-hidden scroll-mt-24"
-              >
-                <div className="p-5 border-b border-border/50 bg-secondary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h2 className="font-headline text-lg font-bold text-foreground">
-                        {mod.title}
-                      </h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">{mod.subtitle}</p>
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {mod.roles.map((r) => (
-                          <Badge
-                            key={r}
-                            variant="secondary"
-                            className="text-[10px] rounded-full bg-background border border-border/60 text-muted-foreground capitalize"
-                          >
-                            {r === "admin" ? "Administrador" : r}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigate(mod.route)}
-                    className="rounded-xl gap-1.5 shrink-0 self-start sm:self-center border-primary/35 text-primary hover:bg-primary/5"
-                  >
-                    {mod.routeLabel}
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-
-                <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  <div className="lg:col-span-8 space-y-4">
-                    <div>
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                        ¿Para qué sirve?
-                      </h3>
-                      <p className="text-sm text-foreground leading-relaxed">{mod.purpose}</p>
-                    </div>
-
-                    <div>
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                        Cómo se usa paso a paso
-                      </h3>
-                      <ol className="space-y-2">
-                        {mod.steps.map((step, i) => (
-                          <li key={i} className="flex items-start gap-2.5 text-sm text-foreground">
-                            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0 mt-0.5">
-                              {i + 1}
-                            </span>
-                            <span className="leading-relaxed">{step}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-4">
-                    <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/70 p-4 space-y-2.5 h-full">
-                      <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        Recomendaciones clave
-                      </div>
-                      <ul className="space-y-2">
-                        {mod.tips.map((tip, i) => (
-                          <li
-                            key={i}
-                            className="text-xs text-foreground/90 leading-relaxed flex items-start gap-2"
-                          >
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
-                            <span>{tip}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Preguntas Frecuentes (FAQ) */}
-      {filteredFaqs.length > 0 && (
-        <div className="bg-card rounded-2xl border border-border/60 p-6 shadow-premium-soft space-y-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-              <HelpCircle className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-headline text-xl font-bold text-foreground">
-                Preguntas Frecuentes (Operación y Contabilidad)
-              </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <h2 className="font-headline text-base sm:text-lg font-bold text-foreground">
+                  Progreso de Puesta en Marcha
+                </h2>
+                <Badge
+                  variant="secondary"
+                  className={
+                    checklistPct === 100
+                      ? "bg-emerald-100 text-emerald-800 text-xs"
+                      : "bg-pastel-pink/70 text-primary text-xs"
+                  }
+                >
+                  {checklistCompletedCount} de {checklistSteps.length} pasos ({checklistPct}%)
+                </Badge>
+              </div>
               <p className="text-xs text-muted-foreground">
-                Dudas comunes del día a día resueltas de forma directa
+                Completa estos hitos para dejar {businessName} operando al 100% desde el primer día.
               </p>
             </div>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setChecklistExpanded((v) => !v)}
+              className="rounded-xl text-xs gap-1 self-start sm:self-center"
+            >
+              {checklistExpanded ? (
+                <>
+                  Ocultar pasos
+                  <ChevronUp className="h-4 w-4" />
+                </>
+              ) : (
+                <>
+                  Ver pasos
+                  <ChevronDown className="h-4 w-4" />
+                </>
+              )}
+            </Button>
           </div>
 
-          <Accordion type="single" collapsible className="w-full">
-            {filteredFaqs.map((faq) => (
-              <AccordionItem key={faq.id} value={faq.id}>
-                <AccordionTrigger className="text-left text-sm font-semibold text-foreground hover:text-primary">
-                  {faq.question}
-                </AccordionTrigger>
-                <AccordionContent className="text-sm text-muted-foreground leading-relaxed">
-                  {faq.answer}
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
+          <Progress value={checklistPct} className="h-2.5 rounded-full" />
+
+          {checklistExpanded && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+              {checklistSteps.map((step) => (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => navigate(step.route)}
+                  className={`text-left rounded-xl border p-3 transition-all flex items-start gap-2.5 ${
+                    step.done
+                      ? "border-emerald-200/80 bg-emerald-50/40 hover:bg-emerald-50"
+                      : "border-border/60 bg-background/70 hover:border-primary/40 hover:bg-primary/5"
+                  }`}
+                >
+                  {step.done ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <Circle className="h-4 w-4 text-muted-foreground/50 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`text-xs font-semibold leading-snug ${
+                          step.done ? "text-emerald-900" : "text-foreground"
+                        }`}
+                      >
+                        {step.label}
+                      </span>
+                      {step.optional && !step.done && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-secondary text-muted-foreground">
+                          Opcional
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                      {step.hint}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
+
+      {/* Pestañas principales de la Guía */}
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
+        <TabsList className="bg-card border border-border/60 rounded-2xl p-1.5 h-auto flex flex-wrap gap-1 w-full sm:w-fit">
+          <TabsTrigger
+            value="modulos"
+            className="rounded-xl px-4 py-2 text-xs sm:text-sm gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            <Layers className="h-4 w-4" />
+            Módulos y Videos ({filteredModules.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="excel"
+            className="rounded-xl px-4 py-2 text-xs sm:text-sm gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Excel Maestro (Columnas)
+          </TabsTrigger>
+          <TabsTrigger
+            value="faq"
+            className="rounded-xl px-4 py-2 text-xs sm:text-sm gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            <HelpCircle className="h-4 w-4" />
+            Preguntas Frecuentes ({filteredFaqs.length})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: MÓDULOS Y VIDEOS */}
+        <TabsContent value="modulos" className="space-y-6 mt-0">
+          {/* Ruta progresiva en 3 Niveles */}
+          {!search.trim() && selectedRole === "todos" && (
+            <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft space-y-4">
+              <div>
+                <h2 className="font-headline text-lg font-bold text-foreground">
+                  Implementación recomendada en {implementationLevels.length} Niveles
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  No necesitas dominar todo el Día 1: sigue este orden para empezar a facturar en 30
+                  minutos y activar el resto gradualmente.
+                </p>
+              </div>
+
+              <div
+                className={`grid grid-cols-1 ${
+                  implementationLevels.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"
+                } gap-4`}
+              >
+                {implementationLevels.map((lvl) => (
+                  <div
+                    key={lvl.level}
+                    className={`rounded-2xl border p-4 space-y-3 ${lvl.accent}`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">{lvl.level}</span>
+                      <Badge variant="secondary" className={`text-[10px] ${lvl.badgeClass}`}>
+                        {lvl.badge}
+                      </Badge>
+                    </div>
+                    <div className="space-y-2">
+                      {lvl.items.map((item) => (
+                        <button
+                          key={item.title}
+                          type="button"
+                          onClick={() => navigate(item.route)}
+                          className="w-full text-left rounded-xl bg-white/85 hover:bg-white border border-border/50 px-3 py-2 text-xs font-medium text-foreground flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <span>{item.title}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-primary shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Índice rápido */}
+          {filteredModules.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {filteredModules.map((mod) => (
+                <a
+                  key={mod.id}
+                  href={`#${mod.anchorId}`}
+                  className="text-xs px-3 py-1.5 rounded-full bg-card border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors"
+                >
+                  {mod.title}
+                </a>
+              ))}
+            </div>
+          )}
+
+          {/* Tarjetas detalladas por módulo */}
+          {filteredModules.length === 0 ? (
+            <div className="bg-card rounded-2xl border border-border/60 p-12 text-center space-y-2">
+              <BookOpen className="h-9 w-9 text-muted-foreground/40 mx-auto" />
+              <p className="text-sm font-semibold text-foreground">
+                No encontramos temas que coincidan con “{search}”
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Prueba buscando palabras como “kardex”, “arqueo”, “pago mixto”, “créditos” o “excel”.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredModules.map((mod) => {
+                const Icon = mod.icon;
+                return (
+                  <section
+                    id={mod.anchorId}
+                    key={mod.id}
+                    className="bg-card rounded-2xl border border-border/60 shadow-premium-soft overflow-hidden scroll-mt-24"
+                  >
+                    <div className="p-5 border-b border-border/50 bg-secondary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                          <Icon className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h2 className="font-headline text-lg font-bold text-foreground">
+                            {mod.title}
+                          </h2>
+                          <p className="text-xs text-muted-foreground mt-0.5">{mod.subtitle}</p>
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {mod.roles.map((r) => (
+                              <Badge
+                                key={r}
+                                variant="secondary"
+                                className="text-[10px] rounded-full bg-background border border-border/60 text-muted-foreground capitalize"
+                              >
+                                {r === "admin" ? "Administrador" : r}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                        <GuideVideoButton
+                          topicId={mod.videoTopicId}
+                          className="rounded-xl text-xs border-primary/35 text-primary hover:bg-primary/5"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(mod.route)}
+                          className="rounded-xl gap-1.5 shrink-0"
+                        >
+                          {mod.routeLabel}
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      <div className="lg:col-span-8 space-y-4">
+                        <div>
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            ¿Para qué sirve?
+                          </h3>
+                          <p className="text-sm text-foreground leading-relaxed">{mod.purpose}</p>
+                        </div>
+
+                        <div>
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                            Cómo se usa paso a paso
+                          </h3>
+                          <ol className="space-y-2">
+                            {mod.steps.map((step, i) => (
+                              <li key={i} className="flex items-start gap-2.5 text-sm text-foreground">
+                                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0 mt-0.5">
+                                  {i + 1}
+                                </span>
+                                <span className="leading-relaxed">{step}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-4">
+                        <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/70 p-4 space-y-2.5 h-full">
+                          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            Recomendaciones clave
+                          </div>
+                          <ul className="space-y-2">
+                            {mod.tips.map((tip, i) => (
+                              <li
+                                key={i}
+                                className="text-xs text-foreground/90 leading-relaxed flex items-start gap-2"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                                <span>{tip}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* TAB 2: DICCIONARIO DEL EXCEL MAESTRO */}
+        <TabsContent value="excel" className="space-y-5 mt-0">
+          <div className="bg-card rounded-2xl border border-border/60 p-5 shadow-premium-soft space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-headline text-xl font-bold text-foreground">
+                  Diccionario de Columnas del Excel Maestro
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                  Consulta exactamente qué escribir en cada hoja y columna para importar tu catálogo
+                  sin errores.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <GuideVideoButton
+                  topicId="excel-maestro"
+                  label="Ver video del Excel Maestro"
+                  className="rounded-xl text-xs border-primary/35 text-primary hover:bg-primary/5"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setExcelModalOpen(true)}
+                  className="rounded-xl gap-1.5 text-xs"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Abrir Excel Maestro
+                </Button>
+              </div>
+            </div>
+
+            {/* Selector de hoja */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {availableExcelSheets.map((sheetId) => {
+                const active = selectedExcelSheet === sheetId;
+                return (
+                  <button
+                    key={sheetId}
+                    type="button"
+                    onClick={() => setSelectedExcelSheet(sheetId)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                      active
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-secondary/60 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {sheetId}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl bg-secondary/25 border border-border/50 p-3.5">
+              <p className="text-xs font-bold text-foreground">{currentSheetSpec.title}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{currentSheetSpec.whenToUse}</p>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-border/60">
+              <table className="w-full text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-secondary/30 border-b border-border/60 text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <th className="text-left py-3 px-4">Columna</th>
+                    <th className="text-left py-3 px-3">Requisito</th>
+                    <th className="text-left py-3 px-3">Qué llenar</th>
+                    <th className="text-left py-3 px-3">Valores válidos</th>
+                    <th className="text-left py-3 px-4">Ejemplo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {currentSheetSpec.columns.map((col) => (
+                    <tr key={col.column} className="hover:bg-secondary/15">
+                      <td className="py-3 px-4 font-mono text-xs font-bold text-foreground whitespace-nowrap">
+                        {col.column}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <Badge
+                          variant="secondary"
+                          className={
+                            col.required
+                              ? "bg-rose-100 text-rose-800 text-[10px]"
+                              : "bg-secondary text-muted-foreground text-[10px]"
+                          }
+                        >
+                          {col.required ? "Obligatoria" : "Opcional"}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3 text-xs text-foreground leading-relaxed min-w-[210px]">
+                        {col.description}
+                      </td>
+                      <td className="py-3 px-3 text-xs text-muted-foreground min-w-[170px]">
+                        {col.validValues}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-primary whitespace-nowrap">
+                        {col.example}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Errores comunes al llenar el Excel */}
+          <div className="bg-amber-50/70 rounded-2xl border border-amber-200 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-amber-900">
+              <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0" />
+              <h3 className="font-headline text-base font-bold">
+                5 errores comunes al llenar el Excel (y cómo evitarlos)
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {EXCEL_COMMON_ERRORS.map((err, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl bg-white/90 border border-amber-200/80 p-3.5 text-xs space-y-1"
+                >
+                  <p className="font-bold text-amber-950">
+                    {i + 1}. {err.mistake}
+                  </p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    <strong className="text-emerald-700">Solución:</strong> {err.fix}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* TAB 3: PREGUNTAS FRECUENTES */}
+        <TabsContent value="faq" className="mt-0">
+          <div className="bg-card rounded-2xl border border-border/60 p-6 shadow-premium-soft space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                <HelpCircle className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-headline text-xl font-bold text-foreground">
+                  Preguntas Frecuentes (Operación y Contabilidad)
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Dudas comunes del día a día resueltas de forma directa
+                </p>
+              </div>
+            </div>
+
+            {filteredFaqs.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                No hay preguntas que coincidan con “{search}”.
+              </p>
+            ) : (
+              <Accordion type="single" collapsible className="w-full">
+                {filteredFaqs.map((faq) => (
+                  <AccordionItem key={faq.id} value={faq.id}>
+                    <AccordionTrigger className="text-left text-sm font-semibold text-foreground hover:text-primary">
+                      {faq.question}
+                    </AccordionTrigger>
+                    <AccordionContent className="text-sm text-muted-foreground leading-relaxed">
+                      {faq.answer}
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
 
       {/* Footer note */}
       <div className="text-center text-xs text-muted-foreground flex items-center justify-center gap-1.5 pt-2">
@@ -873,6 +1652,8 @@ export default function UserGuidePage() {
           <strong>{BRAND_ENDORSED_NAME}</strong>.
         </span>
       </div>
+
+      <MasterExcelModal open={excelModalOpen} onOpenChange={setExcelModalOpen} />
     </div>
   );
 }

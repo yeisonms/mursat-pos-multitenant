@@ -30,6 +30,8 @@ import { ROUTE_ROLE_GROUPS, hasAllowedRole } from "@/lib/roleAccess";
 import type { TenantModuleKey } from "@/types/database";
 import { BRAND, buildPanelDocumentTitle } from "@/config/brand";
 import { BrandFooterCredit } from "@/components/BrandMark";
+import { GuideVideoButton } from "@/components/admin/GuideVideoDialog";
+import { resolveGuideTopicForPath } from "@/config/guideVideos";
 
 interface NavSection {
   title: string;
@@ -268,6 +270,7 @@ export default function AdminLayout() {
   const pageTitle = currentPath.startsWith("/admin/guia")
     ? "Guía de Utilización"
     : currentSection?.title ?? "Admin";
+  const contextualTopic = resolveGuideTopicForPath(currentPath, location.search);
 
   if (isMobile) {
     return (
@@ -407,6 +410,15 @@ export default function AdminLayout() {
             </nav>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {contextualTopic && (
+              <GuideVideoButton
+                topicId={contextualTopic}
+                label="Video"
+                size="sm"
+                variant="ghost"
+                className="rounded-full text-xs text-primary hover:bg-pastel-pink/60 gap-1.5"
+              />
+            )}
             <NavLink
               to="/admin/guia"
               title="Guía de Utilización del Sistema"
