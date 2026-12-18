@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Minus, Plus, X, Receipt, ShoppingCart, ArrowLeft, RotateCcw, ArrowRightLeft } from "lucide-react";
+import { Loader2, Minus, Plus, X, Receipt, ShoppingCart, ArrowLeft, RotateCcw, ArrowRightLeft, Bell, Check, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,7 +34,7 @@ import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import type { Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { useFavoriteProducts } from "@/hooks/useOrders";
-import { useCategories } from "@/hooks/useCategories";
+import { usePendingTableRequests, useApproveTableRequest, useRejectTableRequest } from "@/hooks/useTableOrderRequests";
 import { printComanda } from "@/lib/printService";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -72,6 +72,9 @@ export default function TablesMapPage() {
   const [activeAreaId, setActiveAreaId] = useState<string | null>(null);
   const selectedAreaId = activeAreaId || (areas.length > 0 ? areas[0].id : null);
   const { data: tables = [] } = useTablesByArea(selectedAreaId);
+  const { data: pendingTableRequests = [] } = usePendingTableRequests();
+  const approveTableRequest = useApproveTableRequest();
+  const rejectTableRequest = useRejectTableRequest();
 
   // Fetch waiter names for occupied tables
   const waiterIds = tables
@@ -158,6 +161,10 @@ export default function TablesMapPage() {
 
   const activeOrdersForSelectedTable = selectedTable
     ? allActiveOrders.filter(o => o.table_id === selectedTable.id)
+    : [];
+
+  const pendingRequestsForSelectedTable = selectedTable
+    ? pendingTableRequests.filter((r) => r.table_id === selectedTable.id)
     : [];
 
   const selectedOrder = activeOrderId
@@ -358,6 +365,90 @@ export default function TablesMapPage() {
       </div>
 
       <div className="flex-1 px-4 space-y-3 pb-8">
+        {pendingRequestsForSelectedTable.length > 0 && (
+          <div className="space-y-2.5 mb-4">
+            <Label className="text-sm text-amber-700 px-2 font-semibold flex items-center gap-1.5">
+              <Bell className="h-4 w-4" />
+              Pedidos desde App Comensal ({pendingRequestsForSelectedTable.length})
+            </Label>
+            {pendingRequestsForSelectedTable.map((req) => {
+              const fallbackOrder =
+                activeOrdersForSelectedTable.find((o) => o.id === req.order_id) ||
+                activeOrdersForSelectedTable[0] ||
+                null;
+              return (
+                <div
+                  key={req.id}
+                  className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 space-y-2.5 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wide text-amber-900">
+                      Ronda pendiente {req.diner_name ? `· ${req.diner_name}` : ""}
+                    </span>
+                    <span className="text-sm font-extrabold text-amber-950">
+                      ${Number(req.total_amount || 0).toLocaleString("es-CO")}
+                    </span>
+                  </div>
+                  <ul className="text-xs text-amber-950 space-y-1">
+                    {(req.items || []).map((it, idx) => (
+                      <li key={idx}>
+                        • <strong>{it.quantity}x {it.product_name}</strong>
+                        {it.modifiers && it.modifiers.length > 0
+                          ? ` (${it.modifiers.map((m) => m.option_name).join(", ")})`
+                          : ""}
+                        {it.notes ? ` — "${it.notes}"` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {req.notes && (
+                    <p className="text-xs text-amber-900 italic">Nota: {req.notes}</p>
+                  )}
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      className="flex-1 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                      disabled={approveTableRequest.isPending}
+                      onClick={async () => {
+                        try {
+                          await approveTableRequest.mutateAsync({
+                            request: req,
+                            tableName: selectedTable?.name,
+                            fallbackOrderId: fallbackOrder?.id ?? null,
+                            orderNumber: fallbackOrder?.order_number ?? null,
+                          });
+                          toast.success(`Pedido agregado a Mesa ${selectedTable?.name}`);
+                        } catch (err: any) {
+                          toast.error(err?.message || "No se pudo aprobar el pedido");
+                        }
+                      }}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Aprobar y enviar a cocina
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                      disabled={rejectTableRequest.isPending}
+                      onClick={async () => {
+                        try {
+                          await rejectTableRequest.mutateAsync({ requestId: req.id });
+                          toast.info("Solicitud rechazada");
+                        } catch (err: any) {
+                          toast.error(err?.message || "No se pudo rechazar");
+                        }
+                      }}
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                      Rechazar
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <Label className="text-sm text-muted-foreground px-2 font-medium">Cuentas Activas ({activeOrdersForSelectedTable.length})</Label>
 
         {activeOrdersForSelectedTable.length === 0 ? (
@@ -414,17 +505,23 @@ export default function TablesMapPage() {
         const isOccupied = orderCount > 0;
         const isSelected = selectedTable?.id === table.id;
         const isPrinted = table.printed_control; // O simplified check
+        const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
         return (
           <button
             key={table.id}
             onClick={() => handleTableClick(table)}
-            className={`flex flex-col items-center justify-center gap-1 text-white font-bold aspect-square transition-all hover:scale-[1.02] active:scale-95 shadow-md ${table.shape === "round" ? "rounded-full" : "rounded-2xl"
+            className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold aspect-square transition-all hover:scale-[1.02] active:scale-95 shadow-md ${table.shape === "round" ? "rounded-full" : "rounded-2xl"
               } ${isSelected ? "ring-4 ring-primary ring-offset-2 ring-offset-background shadow-premium" : ""}`}
             style={{
               backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981", // Blue if printed, Emerald if free
               minHeight: 72,
             }}
           >
+            {pendingReqCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
+                {pendingReqCount}
+              </span>
+            )}
             <span className="text-xl leading-none tracking-tight">{table.name}</span>
             {isOccupied && table.current_waiter_id && waiterNameMap[table.current_waiter_id] && (
               <span className="text-[10px] uppercase font-medium leading-tight opacity-90 max-w-full truncate px-2 text-center bg-black/20 rounded-full py-0.5 mt-1">
@@ -455,6 +552,35 @@ export default function TablesMapPage() {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Pending App Comensal Requests Banner */}
+      {pendingTableRequests.length > 0 && (
+        <div className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 text-amber-900 text-sm font-medium">
+            <Bell className="h-4 w-4 text-amber-600 animate-bounce" />
+            <span>
+              Tienes <strong>{pendingTableRequests.length}</strong> pedido(s) pendiente(s) de App Comensal
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {pendingTableRequests.map((req) => {
+              const targetTable = tables.find((t) => t.id === req.table_id);
+              if (!targetTable) return null;
+              return (
+                <Button
+                  key={req.id}
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+                  onClick={() => handleTableClick(targetTable)}
+                >
+                  Revisar Mesa {targetTable.name}
+                </Button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -551,11 +677,12 @@ export default function TablesMapPage() {
                     const activeCount = allActiveOrders.filter(o => o.table_id === table.id).length;
                     const isOccupied = activeCount > 0;
                     const isPrinted = table.printed_control;
+                    const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
                     return (
                       <button
                         key={`${x}-${y}`}
                         onClick={() => handleTableClick(table)}
-                        className={`flex flex-col items-center justify-center gap-1 text-white font-bold transition-all hover:scale-[1.05] active:scale-95 shadow-md hover:shadow-premium-hover ${table.shape === "round" ? "rounded-full" : "rounded-[1.25rem]"
+                        className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold transition-all hover:scale-[1.05] active:scale-95 shadow-md hover:shadow-premium-hover ${table.shape === "round" ? "rounded-full" : "rounded-[1.25rem]"
                           }`}
                         style={{
                           backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981",
@@ -564,6 +691,11 @@ export default function TablesMapPage() {
                           margin: "auto",
                         }}
                       >
+                        {pendingReqCount > 0 && (
+                          <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
+                            {pendingReqCount}
+                          </span>
+                        )}
                         <span className="text-xl leading-none tracking-tight">{table.name}</span>
                         {isOccupied && table.current_waiter_id && waiterNameMap[table.current_waiter_id] && (
                           <span className="text-[9px] uppercase font-medium leading-tight opacity-90 max-w-full truncate px-2 text-center bg-black/20 rounded-full py-0.5 mt-0.5">

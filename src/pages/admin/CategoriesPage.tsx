@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { Plus, Pencil, Trash2, Eye, EyeOff, Loader2, LayoutGrid, Printer } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, LayoutGrid, Printer } from "lucide-react";
 import { useCategories, useCreateCategory, useUpdateCategory, useDeleteCategory } from "@/hooks/useCategories";
 import { usePrinters, useCategoryPrinters } from "@/hooks/usePrinters";
 import { supabase } from "@/integrations/supabase/client";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -12,6 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import type { Category } from "@/types/database";
+
+// App Comensal V1 habilitada para visibilidad por categoría en /t/:slug/mesa/:tableToken.
+const ENABLE_DINER_APP_VISIBILITY = true;
 
 interface CategoryForm {
   name: string;
@@ -81,12 +85,16 @@ export default function CategoriesPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
+      const payload = {
+        ...form,
+        is_visible_online: form.show_in_store || form.show_in_qr || form.show_in_app,
+      };
       let categoryId: string;
       if (editing) {
-        await updateCategory.mutateAsync({ id: editing.id, ...form });
+        await updateCategory.mutateAsync({ id: editing.id, ...payload });
         categoryId = editing.id;
       } else {
-        const created = await createCategory.mutateAsync(form);
+        const created = await createCategory.mutateAsync(payload);
         categoryId = created.id;
       }
 
@@ -151,7 +159,7 @@ export default function CategoriesPage() {
               <tr className="bg-muted text-left text-xs text-muted-foreground uppercase tracking-wider">
                 <th className="px-4 py-2.5 w-16">#</th>
                 <th className="px-4 py-2.5">Nombre</th>
-                <th className="px-4 py-2.5 w-32 text-center">Visible Online</th>
+                <th className="px-4 py-2.5 w-64 text-center">Visibilidad</th>
                 <th className="px-4 py-2.5 w-24 text-right">Acciones</th>
               </tr>
             </thead>
@@ -161,11 +169,26 @@ export default function CategoriesPage() {
                   <td className="px-4 py-3 text-sm text-muted-foreground font-mono">{cat.sort_order}</td>
                   <td className="px-4 py-3 font-medium text-foreground">{cat.name}</td>
                   <td className="px-4 py-3 text-center">
-                    {cat.is_visible_online ? (
-                      <Eye className="h-4 w-4 text-primary mx-auto" />
-                    ) : (
-                      <EyeOff className="h-4 w-4 text-muted-foreground mx-auto" />
-                    )}
+                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                      <Badge
+                        variant={cat.show_in_store ? "default" : "outline"}
+                        className={cat.show_in_store ? "" : "text-muted-foreground opacity-55"}
+                      >
+                        Tienda
+                      </Badge>
+                      <Badge
+                        variant={cat.show_in_qr ? "secondary" : "outline"}
+                        className={cat.show_in_qr ? "" : "text-muted-foreground opacity-55"}
+                      >
+                        Carta QR
+                      </Badge>
+                      <Badge
+                        variant={cat.show_in_app ? "secondary" : "outline"}
+                        className={cat.show_in_app ? "bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/20 border-emerald-200" : "text-muted-foreground opacity-55"}
+                      >
+                        App Comensal
+                      </Badge>
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-0.5">
@@ -253,24 +276,41 @@ export default function CategoriesPage() {
             <div className="space-y-3">
               <Label className="text-sm font-semibold">Visibilidad en plataformas</Label>
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="sw-app" className="font-normal">App comensal</Label>
-                  <Switch
-                    id="sw-app"
-                    checked={form.show_in_app}
-                    onCheckedChange={(v) => setForm({ ...form, show_in_app: v })}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="sw-store" className="font-normal">Tienda Online</Label>
+                {ENABLE_DINER_APP_VISIBILITY && (
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label htmlFor="sw-app" className="font-normal">App comensal</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Autopedido desde la mesa al escanear el QR de mesa
+                      </p>
+                    </div>
+                    <Switch
+                      id="sw-app"
+                      checked={form.show_in_app}
+                      onCheckedChange={(v) => setForm({ ...form, show_in_app: v })}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label htmlFor="sw-store" className="font-normal">Tienda Online</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Pedidos web a domicilio o para recoger
+                    </p>
+                  </div>
                   <Switch
                     id="sw-store"
                     checked={form.show_in_store}
                     onCheckedChange={(v) => setForm({ ...form, show_in_store: v })}
                   />
                 </div>
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="sw-qr" className="font-normal">Carta QR</Label>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label htmlFor="sw-qr" className="font-normal">Carta QR</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Menú digital de solo lectura para mesas y mostrador
+                    </p>
+                  </div>
                   <Switch
                     id="sw-qr"
                     checked={form.show_in_qr}

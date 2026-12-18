@@ -1,0 +1,443 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CartProvider } from "@/contexts/CartContext";
+import type { Area, Category, Product, Table, TableOrderRequest } from "@/types/database";
+
+const mockTenant = {
+  id: "t-bistro",
+  name: "Bistró Central",
+  slug: "bistro-central",
+  business_type: "restaurante" as const,
+  logo_url: null,
+  theme_preset: "amber-bistro" as const,
+  is_active: true,
+  active_modules: { usa_mesas: true, usa_pedidos_web: true, usa_comandas_cocina: true },
+};
+
+const mockAreas: Area[] = [{ id: "area-1", tenant_id: "t-bistro", name: "Salón" }];
+
+const mockTables: Table[] = [
+  {
+    id: "table-4",
+    tenant_id: "t-bistro",
+    name: "4",
+    area_id: "area-1",
+    capacity: 4,
+    status: "ocupada",
+    x_position: 0,
+    y_position: 0,
+    shape: "square",
+    size_label: "small",
+    current_order_id: "ord-100",
+    current_waiter_id: null,
+    qr_token: "tok-mesa-4",
+  },
+];
+
+const mockQrCategories: Category[] = [
+  {
+    id: "cat-menu",
+    tenant_id: "t-bistro",
+    name: "Entradas",
+    sort_order: 1,
+    is_visible_online: true,
+    show_in_app: false,
+    show_in_store: true,
+    show_in_qr: true,
+  },
+];
+
+const mockAppCategories: Category[] = [
+  {
+    id: "cat-app",
+    tenant_id: "t-bistro",
+    name: "Bebidas Mesa",
+    sort_order: 2,
+    is_visible_online: true,
+    show_in_app: true,
+    show_in_store: false,
+    show_in_qr: true,
+  },
+];
+
+const mockProducts: Product[] = [
+  {
+    id: "prod-qr",
+    tenant_id: "t-bistro",
+    name: "Empanadas x3",
+    description: "Con ají casero",
+    price: 12000,
+    cost: 4000,
+    category_id: "cat-menu",
+    image_url: null,
+    is_available: true,
+    is_tax_included: true,
+    is_favorite: false,
+    is_visible_online: true,
+    inventory_mode: "none",
+  },
+  {
+    id: "prod-app",
+    tenant_id: "t-bistro",
+    name: "Limonada Cerezada",
+    description: "Vaso grande 400ml",
+    price: 9000,
+    cost: 2500,
+    category_id: "cat-app",
+    image_url: null,
+    is_available: true,
+    is_tax_included: true,
+    is_favorite: false,
+    is_visible_online: false,
+    inventory_mode: "none",
+  },
+];
+
+const mockPendingRequests: TableOrderRequest[] = [
+  {
+    id: "req-1",
+    tenant_id: "t-bistro",
+    table_id: "table-4",
+    order_id: "ord-100",
+    diner_name: "Laura",
+    notes: "Sin pitillo",
+    items: [
+      {
+        product_id: "prod-app",
+        product_name: "Limonada Cerezada",
+        quantity: 2,
+        unit_price: 9000,
+        extras_total: 0,
+      },
+    ],
+    total_amount: 18000,
+    status: "pendiente",
+    rejection_reason: null,
+    processed_by: null,
+    processed_at: null,
+    created_at: "2026-12-17T12:00:00Z",
+  },
+];
+
+const mockRpc = vi.fn();
+const mockApproveMutate = vi.fn();
+const mockRejectMutate = vi.fn();
+const mockAuthValue = {
+  user: { id: "u-admin", email: "admin@bistro.co" },
+  role: "admin",
+  tenantId: "t-bistro",
+  tenant: mockTenant,
+  hasModule: () => true,
+};
+
+let tableSessionIsOpen = true;
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => mockAuthValue,
+}));
+
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => false,
+}));
+
+vi.mock("@/hooks/useRestaurantInfo", () => ({
+  useRestaurantInfo: () => ({ info: { default_tip_percentage: 0 } }),
+}));
+
+vi.mock("@/hooks/useOpenTable", () => ({
+  useOpenTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock("@/hooks/useOrders", () => ({
+  useFavoriteProducts: () => ({ data: [] }),
+}));
+
+vi.mock("@/hooks/useTables", () => ({
+  useAreas: () => ({ data: mockAreas, isLoading: false }),
+  useCreateArea: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTablesByArea: () => ({ data: mockTables }),
+  useUpsertTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMoveTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock("@/hooks/useTableOrderRequests", () => ({
+  usePendingTableRequests: () => ({ data: mockPendingRequests }),
+  useApproveTableRequest: () => ({ mutateAsync: mockApproveMutate, isPending: false }),
+  useRejectTableRequest: () => ({ mutateAsync: mockRejectMutate, isPending: false }),
+}));
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    rpc: (...args: any[]) => mockRpc(...args),
+    from: (tableName: string) => ({
+      select: () => ({
+        eq: () => ({
+          single: async () => ({ data: { full_name: "Admin Bistró" }, error: null }),
+          order: async () => ({ data: [], error: null }),
+        }),
+        in: () => ({
+          neq: () => ({
+            neq: () => ({
+              order: async () => ({
+                data:
+                  tableName === "orders"
+                    ? [
+                        {
+                          id: "ord-100",
+                          order_number: 12,
+                          table_id: "table-4",
+                          status: "en_preparacion",
+                          total_amount: 0,
+                          diner_count: 2,
+                        },
+                      ]
+                    : [],
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  },
+}));
+
+import QrHubPage from "@/pages/store/QrHubPage";
+import TableDinerPage from "@/pages/store/TableDinerPage";
+import TablesPage from "@/pages/admin/TablesPage";
+import TablesMapPage from "@/pages/restaurant/TablesMapPage";
+
+function createQueryClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+}
+
+describe("QR Único y App Comensal V1", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tableSessionIsOpen = true;
+
+    mockRpc.mockImplementation(async (fnName: string) => {
+      if (fnName === "get_public_table_session") {
+        return {
+          data: {
+            tenant: mockTenant,
+            info: {
+              id: "t-bistro",
+              restaurant_name: "Bistró Central",
+              description: "Bistró Central",
+              slogan: "Cocina artesanal",
+              address: "Cra 10 # 20-30",
+            },
+            table: mockTables[0],
+            qr_categories: mockQrCategories,
+            app_categories: mockAppCategories,
+            products: mockProducts,
+            modifier_groups: [],
+            modifier_options: [],
+            product_modifiers: [],
+            current_order: tableSessionIsOpen
+              ? {
+                  id: "ord-100",
+                  order_number: 12,
+                  status: "en_preparacion",
+                  total_amount: 12000,
+                  diner_count: 2,
+                  created_at: "2026-12-17T11:50:00Z",
+                }
+              : null,
+            current_order_items: tableSessionIsOpen
+              ? [
+                  {
+                    id: "oi-1",
+                    product_id: "prod-qr",
+                    product_name: "Empanadas x3",
+                    quantity: 1,
+                    unit_price: 12000,
+                    notes: null,
+                    status: "activo",
+                  },
+                ]
+              : [],
+            recent_requests: tableSessionIsOpen ? mockPendingRequests : [],
+          },
+          error: null,
+        };
+      }
+
+      if (fnName === "submit_table_diner_request") {
+        return {
+          data: { id: "req-new", total_amount: 9000, status: "pendiente" },
+          error: null,
+        };
+      }
+
+      return {
+        data: {
+          tenant: mockTenant,
+          info: {
+            id: "t-bistro",
+            restaurant_name: "Bistró Central",
+            description: "Bistró Central",
+            slogan: "Cocina artesanal",
+            address: "Cra 10 # 20-30",
+            enable_pickup: true,
+            enable_delivery: true,
+          },
+          categories: mockQrCategories,
+          products: mockProducts,
+          modifier_groups: [],
+          modifier_options: [],
+          product_modifiers: [],
+        },
+        error: null,
+      };
+    });
+  });
+
+  it("QrHubPage muestra el selector único con Ver Menú Digital y Hacer Pedido Online", async () => {
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/t/bistro-central/inicio"]}>
+          <Routes>
+            <Route path="/t/:slug/inicio" element={<QrHubPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Bistró Central")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Ver Menú Digital")).toBeInTheDocument();
+    expect(screen.getByText("Hacer Pedido Online")).toBeInTheDocument();
+  });
+
+  it("TableDinerPage muestra Mesa 4, menú solo lectura, aviso si está cerrada, y envía ronda cuando está abierta", async () => {
+    tableSessionIsOpen = false;
+    const qcClosed = createQueryClient();
+    const { unmount } = render(
+      <QueryClientProvider client={qcClosed}>
+        <CartProvider>
+          <MemoryRouter initialEntries={["/t/bistro-central/mesa/tok-mesa-4"]}>
+            <Routes>
+              <Route path="/t/:slug/mesa/:tableToken" element={<TableDinerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </CartProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Mesa 4")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Esperando mesero")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Pedir a mi Mesa"));
+    expect(screen.getByText(/Mesa pendiente de apertura/i)).toBeInTheDocument();
+    unmount();
+
+    // Ahora con mesa abierta
+    tableSessionIsOpen = true;
+    const qcOpen = createQueryClient();
+    render(
+      <QueryClientProvider client={qcOpen}>
+        <CartProvider>
+          <MemoryRouter initialEntries={["/t/bistro-central/mesa/tok-mesa-4"]}>
+            <Routes>
+              <Route path="/t/:slug/mesa/:tableToken" element={<TableDinerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </CartProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Mesa abierta")).toBeInTheDocument();
+    });
+
+    // Ir a Menú (solo lectura)
+    fireEvent.click(screen.getByText("Ver Menú Digital"));
+    expect(screen.getByText("Empanadas x3")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Empanadas x3"));
+    expect(
+      screen.getByText(/Consulta disponibilidad y realiza tu pedido con nuestro personal/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+
+    // Cambiar a pestaña Pedir y armar ronda
+    fireEvent.click(screen.getByRole("button", { name: "Pedir" }));
+    expect(screen.getByText("Limonada Cerezada")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Limonada Cerezada"));
+    fireEvent.click(screen.getByRole("button", { name: /Agregar a mi pedido/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Ver mi ronda \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Enviar pedido a Mesa 4/i }));
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith(
+        "submit_table_diner_request",
+        expect.objectContaining({
+          p_slug: "bistro-central",
+          p_table_token: "tok-mesa-4",
+        })
+      );
+    });
+
+    // Queda en Mi Cuenta mostrando cuenta abierta y rondas
+    await waitFor(() => {
+      expect(screen.getByText(/Cuenta actual · Mesa 4/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Pendiente de confirmación/i)).toBeInTheDocument();
+  });
+
+  it("TablesPage muestra la sección de QR de Mesa al seleccionar una mesa", () => {
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <TablesPage />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByRole("button", { name: /QRs de Mesas/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+
+    expect(screen.getByText(/QR de Mesa \(App Comensal\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue(`${window.location.origin}/t/bistro-central/mesa/tok-mesa-4`)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Descargar/i })).toBeInTheDocument();
+  });
+
+  it("TablesMapPage muestra solicitudes pendientes de App Comensal y permite aprobar o rechazar", async () => {
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <TablesMapPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/pedido\(s\) pendiente\(s\) de App Comensal/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Revisar Mesa 4/i }));
+
+    expect(screen.getByText(/Pedidos desde App Comensal \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/2x Limonada Cerezada/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Aprobar y enviar a cocina/i }));
+    await waitFor(() => {
+      expect(mockApproveMutate).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Rechazar/i }));
+    await waitFor(() => {
+      expect(mockRejectMutate).toHaveBeenCalledWith({ requestId: "req-1" });
+    });
+  });
+});

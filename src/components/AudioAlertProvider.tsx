@@ -17,6 +17,8 @@ export function AudioAlertProvider({ children }: { children: React.ReactNode }) 
     const isNonPosRoute =
         location.pathname.startsWith("/home") ||
         location.pathname.startsWith("/menu") ||
+        location.pathname.startsWith("/carta") ||
+        location.pathname.startsWith("/inicio") ||
         location.pathname.startsWith("/t/") ||
         location.pathname.startsWith("/login/") ||
         location.pathname.startsWith("/auth") ||

@@ -162,6 +162,33 @@ export interface Table {
   current_order_id: string | null;
   current_waiter_id: string | null;
   printed_control?: boolean;
+  qr_token?: string | null;
+}
+
+export interface TableOrderRequestItem {
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+  extras_total?: number;
+  notes?: string | null;
+  modifiers?: SelectedModifier[];
+}
+
+export interface TableOrderRequest {
+  id: string;
+  tenant_id: string;
+  table_id: string;
+  order_id: string | null;
+  diner_name: string | null;
+  notes: string | null;
+  items: TableOrderRequestItem[];
+  total_amount: number;
+  status: 'pendiente' | 'aprobado' | 'rechazado';
+  rejection_reason: string | null;
+  processed_by: string | null;
+  processed_at: string | null;
+  created_at: string;
 }
 
 export interface Area {

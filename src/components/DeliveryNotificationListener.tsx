@@ -23,6 +23,8 @@ export function DeliveryNotificationListener() {
     location.pathname.startsWith("/login/") ||
     location.pathname.startsWith("/superadmin") ||
     location.pathname.startsWith("/menu") ||
+    location.pathname.startsWith("/carta") ||
+    location.pathname.startsWith("/inicio") ||
     location.pathname.startsWith("/reset-password") ||
     location.pathname.startsWith("/auth");
   const shouldListen =

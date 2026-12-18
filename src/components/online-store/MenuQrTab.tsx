@@ -1,24 +1,40 @@
 import { useState, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
-import { Copy, Download, CheckCircle2, ExternalLink } from "lucide-react";
+import { Copy, Download, CheckCircle2, ExternalLink, QrCode } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { copyToClipboard } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-export function MenuQrTab({ info }: { info: any }) {
-  const { tenant } = useAuth();
+interface QrShareCardProps {
+  title: string;
+  description: string;
+  url: string;
+  downloadFilename: string;
+  logoUrl?: string;
+  openTitle: string;
+  featured?: boolean;
+  badgeText?: string;
+}
+
+function QrShareCard({
+  title,
+  description,
+  url,
+  downloadFilename,
+  logoUrl,
+  openTitle,
+  featured = false,
+  badgeText,
+}: QrShareCardProps) {
   const [copied, setCopied] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
 
-  const menuUrl = tenant?.slug
-    ? `${window.location.origin}/t/${tenant.slug}`
-    : `${window.location.origin}/menu`;
-
   const handleCopy = async () => {
-    const ok = await copyToClipboard(menuUrl);
+    const ok = await copyToClipboard(url);
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -32,35 +48,41 @@ export function MenuQrTab({ info }: { info: any }) {
     const pngUrl = canvas.toDataURL("image/png");
     const downloadLink = document.createElement("a");
     downloadLink.href = pngUrl;
-    downloadLink.download = `QR_${tenant?.slug || "Catalogo_Online"}.png`;
+    downloadLink.download = downloadFilename;
     document.body.appendChild(downloadLink);
     downloadLink.click();
     document.body.removeChild(downloadLink);
   };
 
   return (
-    <Card className="max-w-xl mx-auto shadow-sm">
+    <Card className={`shadow-sm flex flex-col justify-between ${featured ? "border-primary/40 ring-1 ring-primary/15" : ""}`}>
       <CardHeader className="text-center pb-2">
-        <CardTitle className="text-2xl font-bold flex items-center justify-center gap-2">
-          Código QR y Enlace de tu Tienda
+        {badgeText && (
+          <div className="flex justify-center mb-1">
+            <Badge className="gap-1">
+              <QrCode className="h-3 w-3" />
+              {badgeText}
+            </Badge>
+          </div>
+        )}
+        <CardTitle className="text-xl font-bold flex items-center justify-center gap-2">
+          {title}
         </CardTitle>
-        <CardDescription>
-          Comparte este código QR o enlace exclusivo de tu negocio para que tus clientes vean el catálogo y hagan pedidos en línea.
-        </CardDescription>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-8 flex flex-col items-center pt-4">
+      <CardContent className="space-y-6 flex flex-col items-center pt-4">
         <div className="w-full max-w-md space-y-2">
-          <Label className="text-muted-foreground font-semibold">Enlace Público Exclusivo</Label>
+          <Label className="text-muted-foreground font-semibold">Enlace Público</Label>
           <div className="flex gap-2">
             <Input
               readOnly
-              value={menuUrl}
+              value={url}
               className="bg-muted focus-visible:ring-0 cursor-text font-mono text-xs"
             />
             <Button
               variant="secondary"
               onClick={handleCopy}
-              className="shrink-0 gap-2 min-w-[130px] transition-all"
+              className="shrink-0 gap-2 min-w-[110px] transition-all"
             >
               {copied ? (
                 <>
@@ -78,9 +100,9 @@ export function MenuQrTab({ info }: { info: any }) {
               variant="outline"
               size="icon"
               asChild
-              title="Abrir tienda en nueva pestaña"
+              title={openTitle}
             >
-              <a href={menuUrl} target="_blank" rel="noreferrer">
+              <a href={url} target="_blank" rel="noreferrer">
                 <ExternalLink className="h-4 w-4" />
               </a>
             </Button>
@@ -88,22 +110,22 @@ export function MenuQrTab({ info }: { info: any }) {
         </div>
 
         <div
-          className="p-6 bg-white rounded-2xl shadow-sm border border-border/50 flex flex-col items-center justify-center transition-all hover:shadow-md"
+          className="p-5 bg-white rounded-2xl shadow-sm border border-border/50 flex flex-col items-center justify-center transition-all hover:shadow-md"
           ref={qrRef}
         >
           <QRCodeCanvas
-            value={menuUrl}
-            size={250}
+            value={url}
+            size={featured ? 240 : 190}
             bgColor={"#ffffff"}
             fgColor={"#000000"}
             level={"H"}
             includeMargin={true}
             imageSettings={
-              info?.logo_url || tenant?.logo_url
+              logoUrl
                 ? {
-                    src: info?.logo_url || tenant?.logo_url || "",
-                    height: 60,
-                    width: 60,
+                    src: logoUrl,
+                    height: featured ? 56 : 44,
+                    width: featured ? 56 : 44,
                     excavate: true,
                   }
                 : undefined
@@ -114,12 +136,74 @@ export function MenuQrTab({ info }: { info: any }) {
         <Button
           onClick={downloadQRCode}
           size="lg"
-          className="w-full max-w-sm gap-2 h-12 text-md font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+          className="w-full max-w-sm gap-2 h-11 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
         >
-          <Download className="h-5 w-5" />
+          <Download className="h-4 w-4" />
           Descargar Código QR
         </Button>
       </CardContent>
     </Card>
+  );
+}
+
+export function MenuQrTab({ info }: { info: any }) {
+  const { tenant } = useAuth();
+  const slug = tenant?.slug;
+  const logoUrl = info?.logo_url || tenant?.logo_url || undefined;
+
+  const hubUrl = slug
+    ? `${window.location.origin}/t/${slug}/inicio`
+    : `${window.location.origin}/inicio`;
+  const storeUrl = slug
+    ? `${window.location.origin}/t/${slug}`
+    : `${window.location.origin}/menu`;
+  const qrMenuUrl = slug
+    ? `${window.location.origin}/t/${slug}/carta`
+    : `${window.location.origin}/carta`;
+
+  return (
+    <div className="space-y-8">
+      <div className="max-w-xl mx-auto">
+        <QrShareCard
+          featured
+          badgeText="Recomendado"
+          title="QR Único del Negocio"
+          description="Un solo código para tus clientes: al escanearlo eligen entre Ver Menú Digital (solo lectura) o Hacer Pedido Online."
+          url={hubUrl}
+          downloadFilename={`QR_Unico_${slug || "Negocio"}.png`}
+          logoUrl={logoUrl}
+          openTitle="Abrir QR Único en nueva pestaña"
+        />
+      </div>
+
+      <div className="space-y-3">
+        <div className="text-center">
+          <h2 className="text-sm font-semibold text-foreground">
+            Enlaces y QRs directos (opcional)
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Úsalos si prefieres llevar al cliente directamente a uno de los dos modos sin pasar por el selector.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <QrShareCard
+            title="Tienda Online (Pedidos Web)"
+            description="Lleva directo al catálogo con carrito para pedidos a domicilio o para recoger."
+            url={storeUrl}
+            downloadFilename={`QR_Tienda_${slug || "Catalogo_Online"}.png`}
+            logoUrl={logoUrl}
+            openTitle="Abrir Tienda Online en nueva pestaña"
+          />
+          <QrShareCard
+            title="Carta QR (Solo lectura)"
+            description="Lleva directo al menú digital de solo lectura sin carrito ni pedidos."
+            url={qrMenuUrl}
+            downloadFilename={`QR_Carta_${slug || "Menu_Digital"}.png`}
+            logoUrl={logoUrl}
+            openTitle="Abrir Carta QR en nueva pestaña"
+          />
+        </div>
+      </div>
+    </div>
   );
 }

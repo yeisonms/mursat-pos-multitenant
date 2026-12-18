@@ -19,6 +19,8 @@ const FALLBACK_HOURS: OpeningHours = {
   domingo: { enabled: true, slots: [{ open: "08:00", close: "22:00" }] },
 };
 
+export type PublicStoreMode = "store" | "qr";
+
 export interface PublicStoreCatalog {
   categories: Category[];
   products: Product[];
@@ -32,6 +34,36 @@ export interface PublicStoreContextData {
   info: RestaurantInfo | null;
   catalog: PublicStoreCatalog | null;
   notFound: boolean;
+}
+
+function mapRpcPayloadToContext(
+  rpcData: any,
+  filterQrFallback = false
+): PublicStoreContextData {
+  if (!rpcData) {
+    return { tenant: null, info: null, catalog: null, notFound: true };
+  }
+  const tenant = rpcData.tenant as Tenant;
+  const rawCategories = (rpcData.categories ?? []) as Category[];
+  const categories = filterQrFallback
+    ? rawCategories.filter((c) => c.show_in_qr !== false)
+    : rawCategories;
+
+  return {
+    tenant,
+    info: buildFallbackInfo(tenant, rpcData.info),
+    catalog: {
+      categories,
+      products: (rpcData.products ?? []) as Product[],
+      modifierGroups: (rpcData.modifier_groups ?? []) as ModifierGroup[],
+      modifierOptions: (rpcData.modifier_options ?? []) as ModifierOption[],
+      productModifiers: (rpcData.product_modifiers ?? []) as {
+        product_id: string;
+        group_id: string;
+      }[],
+    },
+    notFound: false,
+  };
 }
 
 function buildFallbackInfo(tenant: Tenant, infoData: any): RestaurantInfo {
@@ -68,40 +100,40 @@ function buildFallbackInfo(tenant: Tenant, infoData: any): RestaurantInfo {
   };
 }
 
-export function usePublicStore(slug?: string) {
+export function usePublicStore(slug?: string, mode: PublicStoreMode = "store") {
   return useQuery<PublicStoreContextData>({
-    queryKey: ["public-store", slug || "default"],
+    queryKey: ["public-store", mode, slug || "default"],
     queryFn: async () => {
       if (slug) {
         const cleanSlug = slug.trim().toLowerCase();
 
-        // Camino principal (seguro tanto para anon como para authenticated): RPC SECURITY DEFINER
-        const { data: rpcData, error: rpcErr } = await supabase.rpc(
-          "get_public_storefront_data" as any,
-          { p_slug: cleanSlug }
-        );
-
-        if (!rpcErr) {
-          if (!rpcData) {
-            return { tenant: null, info: null, catalog: null, notFound: true };
+        if (mode === "qr") {
+          const { data: qrData, error: qrErr } = await supabase.rpc(
+            "get_public_qr_menu_data" as any,
+            { p_slug: cleanSlug }
+          );
+          if (!qrErr) {
+            return mapRpcPayloadToContext(qrData);
           }
-          const payload = rpcData as any;
-          const tenant = payload.tenant as Tenant;
-          return {
-            tenant,
-            info: buildFallbackInfo(tenant, payload.info),
-            catalog: {
-              categories: (payload.categories ?? []) as Category[],
-              products: (payload.products ?? []) as Product[],
-              modifierGroups: (payload.modifier_groups ?? []) as ModifierGroup[],
-              modifierOptions: (payload.modifier_options ?? []) as ModifierOption[],
-              productModifiers: (payload.product_modifiers ?? []) as {
-                product_id: string;
-                group_id: string;
-              }[],
-            },
-            notFound: false,
-          };
+
+          // Respaldo si aún no se ha ejecutado 11_carta_qr_public_menu.sql en Supabase
+          const { data: storeData, error: storeErr } = await supabase.rpc(
+            "get_public_storefront_data" as any,
+            { p_slug: cleanSlug }
+          );
+          if (!storeErr) {
+            return mapRpcPayloadToContext(storeData, true);
+          }
+        } else {
+          // Camino principal (seguro tanto para anon como para authenticated): RPC SECURITY DEFINER
+          const { data: rpcData, error: rpcErr } = await supabase.rpc(
+            "get_public_storefront_data" as any,
+            { p_slug: cleanSlug }
+          );
+
+          if (!rpcErr) {
+            return mapRpcPayloadToContext(rpcData);
+          }
         }
 
         // Respaldo solo si aún no se ha ejecutado 04_strict_tenant_rls_fix.sql

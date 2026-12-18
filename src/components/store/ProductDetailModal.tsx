@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
-import { useCart } from "@/contexts/CartContext";
+import { useCart, type CartItem } from "@/contexts/CartContext";
 import type { Product, SelectedModifier, ModifierGroup, ModifierOption } from "@/types/database";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -24,18 +24,27 @@ function formatPrice(n: number) {
 interface Props {
   product: Product;
   prefetchedModifierGroups?: (ModifierGroup & { options: ModifierOption[] })[];
+  readOnly?: boolean;
+  onAddCustomItem?: (item: Omit<CartItem, "id">) => void;
+  customAlreadyInCart?: number;
   onClose: () => void;
 }
 
 export default function ProductDetailModal({
   product,
   prefetchedModifierGroups,
+  readOnly = false,
+  onAddCustomItem,
+  customAlreadyInCart,
   onClose,
 }: Props) {
   const { items: cartItems, addItem } = useCart();
   const isTrackedDirect = hasDirectStockControl(product);
   const totalAvailable = getAvailableStock(product);
-  const alreadyInCart = getCartQuantityForProduct(cartItems, product.id);
+  const alreadyInCart =
+    onAddCustomItem !== undefined
+      ? customAlreadyInCart ?? 0
+      : getCartQuantityForProduct(cartItems, product.id);
   const remainingAvailable = isTrackedDirect
     ? Math.max(0, totalAvailable - alreadyInCart)
     : Infinity;
@@ -108,7 +117,7 @@ export default function ProductDetailModal({
       toast.error(stockCheck.message || "Este producto no tiene suficiente stock disponible.");
       return;
     }
-    addItem({
+    const itemPayload: Omit<CartItem, "id"> = {
       product_id: product.id,
       product_name: product.name,
       image_url: product.image_url,
@@ -117,7 +126,12 @@ export default function ProductDetailModal({
       extras_total: extrasTotal,
       notes,
       modifiers: selectedModifiers,
-    });
+    };
+    if (onAddCustomItem) {
+      onAddCustomItem(itemPayload);
+    } else {
+      addItem(itemPayload);
+    }
     onClose();
   };
 
@@ -142,114 +156,165 @@ export default function ProductDetailModal({
             )}
           </DialogHeader>
 
-          {/* Quantity */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-center gap-4 border border-border rounded-lg py-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                disabled={quantity <= 1}
-              >
-                <Minus className="w-4 h-4" />
-              </Button>
-              <span className="text-lg font-bold w-8 text-center">{quantity}</span>
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={isTrackedDirect && quantity >= remainingAvailable}
-                onClick={() => {
-                  if (isTrackedDirect && quantity + 1 > remainingAvailable) {
-                    toast.error(`Solo hay ${remainingAvailable} unidades disponibles.`);
-                    return;
-                  }
-                  setQuantity(quantity + 1);
-                }}
-              >
-                <Plus className="w-4 h-4" />
-              </Button>
-            </div>
-            {isTrackedDirect && (
-              <p className="text-xs text-center text-muted-foreground">
-                {remainingAvailable <= 0
-                  ? "No quedan más unidades disponibles de este producto."
-                  : `Disponibles: ${remainingAvailable} ${remainingAvailable === 1 ? "unidad" : "unidades"}`}
-              </p>
-            )}
-          </div>
+          {readOnly ? (
+            <>
+              {isTrackedDirect && (
+                <p className="text-xs font-medium text-muted-foreground">
+                  {totalAvailable <= 0
+                    ? "Producto temporalmente agotado."
+                    : `Disponibles: ${totalAvailable} ${totalAvailable === 1 ? "unidad" : "unidades"}`}
+                </p>
+              )}
 
-          {/* Modifier groups */}
-          {modifierGroups.map((group) => {
-            const sel = selections[group.id] || [];
-            const isSingle = group.max_selection === 1;
-            return (
-              <div key={group.id} className="space-y-2">
-                <div>
-                  <h4 className="font-semibold text-sm">{group.public_name || group.name}</h4>
-                  <p className="text-xs text-muted-foreground">
-                    Selecciona {group.min_selection === group.max_selection
-                      ? `${group.min_selection}`
-                      : `entre ${group.min_selection} y ${group.max_selection}`}{" "}
-                    {group.max_selection === 1 ? "opción" : "opciones"}
-                    {group.min_selection > 0 && <span className="text-destructive ml-1">*</span>}
-                  </p>
-                </div>
-                {isSingle ? (
-                  <RadioGroup value={sel[0] || ""} onValueChange={(v) => toggleOption(group.id, v, 1)}>
-                    {group.options.map((opt) => (
-                      <div key={opt.id} className="flex items-center justify-between py-1.5">
-                        <div className="flex items-center gap-2">
-                          <RadioGroupItem value={opt.id} id={`opt-${opt.id}`} />
-                          <Label htmlFor={`opt-${opt.id}`} className="text-sm cursor-pointer">{opt.name}</Label>
-                        </div>
-                        {opt.price_extra > 0 && <span className="text-xs text-muted-foreground">+{formatPrice(opt.price_extra)}</span>}
-                      </div>
-                    ))}
-                  </RadioGroup>
-                ) : (
-                  <div className="space-y-1">
-                    {group.options.map((opt) => (
-                      <div key={opt.id} className="flex items-center justify-between py-1.5">
-                        <div className="flex items-center gap-2">
-                          <Checkbox
-                            id={`opt-${opt.id}`}
-                            checked={sel.includes(opt.id)}
-                            onCheckedChange={() => toggleOption(group.id, opt.id, group.max_selection)}
-                            disabled={!sel.includes(opt.id) && sel.length >= group.max_selection}
-                          />
-                          <Label htmlFor={`opt-${opt.id}`} className="text-sm cursor-pointer">{opt.name}</Label>
-                        </div>
-                        {opt.price_extra > 0 && <span className="text-xs text-muted-foreground">+{formatPrice(opt.price_extra)}</span>}
-                      </div>
-                    ))}
+              {modifierGroups.map((group) => (
+                <div key={group.id} className="space-y-1.5 border-t border-border pt-3">
+                  <div>
+                    <h4 className="font-semibold text-sm">{group.public_name || group.name}</h4>
+                    <p className="text-xs text-muted-foreground">
+                      {group.min_selection > 0
+                        ? `Obligatorio · elige ${
+                            group.min_selection === group.max_selection
+                              ? group.min_selection
+                              : `entre ${group.min_selection} y ${group.max_selection}`
+                          }`
+                        : `Opcional · hasta ${group.max_selection}`}
+                    </p>
                   </div>
+                  <ul className="space-y-1">
+                    {group.options.map((opt) => (
+                      <li key={opt.id} className="flex items-center justify-between text-sm py-1">
+                        <span className="text-foreground">{opt.name}</span>
+                        {opt.price_extra > 0 && (
+                          <span className="text-xs text-muted-foreground">
+                            +{formatPrice(opt.price_extra)}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+
+              <p className="text-xs text-center text-muted-foreground bg-muted/50 rounded-lg px-3 py-2">
+                Consulta disponibilidad y realiza tu pedido con nuestro personal.
+              </p>
+
+              <Button variant="outline" className="w-full" size="lg" onClick={onClose}>
+                Cerrar
+              </Button>
+            </>
+          ) : (
+            <>
+              {/* Quantity */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-center gap-4 border border-border rounded-lg py-2">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    disabled={quantity <= 1}
+                  >
+                    <Minus className="w-4 h-4" />
+                  </Button>
+                  <span className="text-lg font-bold w-8 text-center">{quantity}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    disabled={isTrackedDirect && quantity >= remainingAvailable}
+                    onClick={() => {
+                      if (isTrackedDirect && quantity + 1 > remainingAvailable) {
+                        toast.error(`Solo hay ${remainingAvailable} unidades disponibles.`);
+                        return;
+                      }
+                      setQuantity(quantity + 1);
+                    }}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </Button>
+                </div>
+                {isTrackedDirect && (
+                  <p className="text-xs text-center text-muted-foreground">
+                    {remainingAvailable <= 0
+                      ? "No quedan más unidades disponibles de este producto."
+                      : `Disponibles: ${remainingAvailable} ${remainingAvailable === 1 ? "unidad" : "unidades"}`}
+                  </p>
                 )}
               </div>
-            );
-          })}
 
-          {/* Notes */}
-          <div className="space-y-1">
-            <h4 className="font-semibold text-sm">Comentarios</h4>
-            <Textarea
-              placeholder="Agrega comentarios"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="min-h-[60px]"
-            />
-          </div>
+              {/* Modifier groups */}
+              {modifierGroups.map((group) => {
+                const sel = selections[group.id] || [];
+                const isSingle = group.max_selection === 1;
+                return (
+                  <div key={group.id} className="space-y-2">
+                    <div>
+                      <h4 className="font-semibold text-sm">{group.public_name || group.name}</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Selecciona {group.min_selection === group.max_selection
+                          ? `${group.min_selection}`
+                          : `entre ${group.min_selection} y ${group.max_selection}`}{" "}
+                        {group.max_selection === 1 ? "opción" : "opciones"}
+                        {group.min_selection > 0 && <span className="text-destructive ml-1">*</span>}
+                      </p>
+                    </div>
+                    {isSingle ? (
+                      <RadioGroup value={sel[0] || ""} onValueChange={(v) => toggleOption(group.id, v, 1)}>
+                        {group.options.map((opt) => (
+                          <div key={opt.id} className="flex items-center justify-between py-1.5">
+                            <div className="flex items-center gap-2">
+                              <RadioGroupItem value={opt.id} id={`opt-${opt.id}`} />
+                              <Label htmlFor={`opt-${opt.id}`} className="text-sm cursor-pointer">{opt.name}</Label>
+                            </div>
+                            {opt.price_extra > 0 && <span className="text-xs text-muted-foreground">+{formatPrice(opt.price_extra)}</span>}
+                          </div>
+                        ))}
+                      </RadioGroup>
+                    ) : (
+                      <div className="space-y-1">
+                        {group.options.map((opt) => (
+                          <div key={opt.id} className="flex items-center justify-between py-1.5">
+                            <div className="flex items-center gap-2">
+                              <Checkbox
+                                id={`opt-${opt.id}`}
+                                checked={sel.includes(opt.id)}
+                                onCheckedChange={() => toggleOption(group.id, opt.id, group.max_selection)}
+                                disabled={!sel.includes(opt.id) && sel.length >= group.max_selection}
+                              />
+                              <Label htmlFor={`opt-${opt.id}`} className="text-sm cursor-pointer">{opt.name}</Label>
+                            </div>
+                            {opt.price_extra > 0 && <span className="text-xs text-muted-foreground">+{formatPrice(opt.price_extra)}</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
-          {/* Add button */}
-          <Button
-            className="w-full"
-            size="lg"
-            disabled={!isValid || !stockCheck.allowed}
-            onClick={handleAdd}
-          >
-            {!stockCheck.allowed
-              ? "Agotado"
-              : `Agregar a mi pedido · ${formatPrice(totalPrice)}`}
-          </Button>
+              {/* Notes */}
+              <div className="space-y-1">
+                <h4 className="font-semibold text-sm">Comentarios</h4>
+                <Textarea
+                  placeholder="Agrega comentarios"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="min-h-[60px]"
+                />
+              </div>
+
+              {/* Add button */}
+              <Button
+                className="w-full"
+                size="lg"
+                disabled={!isValid || !stockCheck.allowed}
+                onClick={handleAdd}
+              >
+                {!stockCheck.allowed
+                  ? "Agotado"
+                  : `Agregar a mi pedido · ${formatPrice(totalPrice)}`}
+              </Button>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>

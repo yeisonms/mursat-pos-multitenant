@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { usePublicStore } from "@/hooks/usePublicStore";
+import { usePublicStore, type PublicStoreMode } from "@/hooks/usePublicStore";
 import { type OpeningHours } from "@/hooks/useRestaurantInfo";
 import { useCart, type ScheduleOption } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,6 +19,7 @@ import {
   Phone,
   Mail,
   Store,
+  QrCode,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -62,10 +63,11 @@ function formatPrice(n: number) {
   }).format(n);
 }
 
-export default function StorePage() {
+export default function StorePage({ mode = "store" }: { mode?: PublicStoreMode }) {
+  const isQrMode = mode === "qr";
   const { slug } = useParams<{ slug?: string }>();
   const { tenant: authTenant } = useAuth();
-  const { data: publicStore, isLoading: storeLoading } = usePublicStore(slug);
+  const { data: publicStore, isLoading: storeLoading } = usePublicStore(slug, mode);
   const {
     syncStoreSlug,
     itemCount,
@@ -83,8 +85,10 @@ export default function StorePage() {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   useEffect(() => {
-    syncStoreSlug(slug || null);
-  }, [slug, syncStoreSlug]);
+    if (!isQrMode) {
+      syncStoreSlug(slug || null);
+    }
+  }, [slug, syncStoreSlug, isQrMode]);
 
   const publicTenant = publicStore?.tenant ?? null;
   const info = publicStore?.info ?? null;
@@ -93,9 +97,11 @@ export default function StorePage() {
 
   useEffect(() => {
     if (publicTenant?.name || info?.description) {
-      document.title = `${publicTenant?.name || info?.description} — Tienda en Línea`;
+      document.title = `${publicTenant?.name || info?.description} — ${
+        isQrMode ? "Carta Digital" : "Tienda en Línea"
+      }`;
     }
-  }, [publicTenant?.name, info?.description]);
+  }, [publicTenant?.name, info?.description, isQrMode]);
 
   // Mundo B: la tienda pública se instala con el nombre, logo y color del COMERCIO.
   const brandingSlug = publicTenant?.slug || slug || null;
@@ -113,13 +119,13 @@ export default function StorePage() {
   }, [brandingSlug, brandingName, brandingLogo, brandingTheme]);
 
   const { data: fallbackCategories = [], isLoading: catLoading } = useQuery<Category[]>({
-    queryKey: ["store-categories", targetTenantId || "legacy"],
+    queryKey: ["store-categories", mode, targetTenantId || "legacy"],
     enabled: !rpcCatalog && (!slug || !!targetTenantId),
     queryFn: async () => {
       let q = supabase
         .from("categories")
         .select("*")
-        .eq("show_in_store", true)
+        .eq(isQrMode ? "show_in_qr" : "show_in_store", true)
         .order("sort_order");
       if (targetTenantId) {
         q = q.eq("tenant_id", targetTenantId);
@@ -165,9 +171,9 @@ export default function StorePage() {
         .filter((g): g is NonNullable<typeof g> => g !== null)
     : undefined;
 
-  // Si entran a /menu sin slug pero hay un usuario autenticado con tenant.slug, redirigir a su tienda /t/:slug
+  // Si entran a /menu o /carta sin slug pero hay un usuario autenticado con tenant.slug, redirigir a su tienda /t/:slug
   if (!slug && authTenant?.slug) {
-    return <Navigate to={`/t/${authTenant.slug}`} replace />;
+    return <Navigate to={isQrMode ? `/t/${authTenant.slug}/carta` : `/t/${authTenant.slug}`} replace />;
   }
 
   if (!storeLoading && slug && publicStore?.notFound) {
@@ -175,11 +181,14 @@ export default function StorePage() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md w-full bg-white rounded-3xl border border-gray-200 shadow-sm p-8 text-center space-y-3">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-            <Store className="h-7 w-7" />
+            {isQrMode ? <QrCode className="h-7 w-7" /> : <Store className="h-7 w-7" />}
           </div>
-          <h1 className="text-xl font-bold text-gray-900">Tienda no disponible</h1>
+          <h1 className="text-xl font-bold text-gray-900">
+            {isQrMode ? "Carta no disponible" : "Tienda no disponible"}
+          </h1>
           <p className="text-sm text-gray-500">
-            No encontramos un catálogo activo en el enlace <strong>/t/{slug}</strong>. Verifica la dirección con el comercio.
+            No encontramos {isQrMode ? "una carta digital activa" : "un catálogo activo"} en el enlace{" "}
+            <strong>{isQrMode ? `/t/${slug}/carta` : `/t/${slug}`}</strong>. Verifica la dirección con el comercio.
           </p>
         </div>
       </div>
@@ -190,7 +199,8 @@ export default function StorePage() {
   const storeCategoryIds = new Set(storeCategories.map((c) => c.id));
 
   const filteredProducts = products.filter((p) => {
-    if (p.is_visible_online === false) return false;
+    if (!isQrMode && p.is_visible_online === false) return false;
+    if (isQrMode && !p.category_id && p.is_visible_online === false) return false;
     if (p.category_id && !storeCategoryIds.has(p.category_id)) return false;
     if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
@@ -250,44 +260,53 @@ export default function StorePage() {
             </Badge>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Select
-              value={deliveryMethod}
-              onValueChange={(v: "pickup" | "delivery") => setDeliveryMethod(v)}
-            >
-              <SelectTrigger className="w-auto md:w-[140px] h-9 text-sm bg-gray-50 border-gray-200">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {info?.enable_pickup !== false && (
-                  <SelectItem value="pickup">
-                    <MapPin className="inline w-3.5 h-3.5 mr-1" />
-                    Retirar
-                  </SelectItem>
-                )}
-                {info?.enable_delivery !== false && (
-                  <SelectItem value="delivery">
-                    <MapPin className="inline w-3.5 h-3.5 mr-1" />
-                    Domicilio
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-            <div className="hidden sm:block">
-              <ScheduleButton schedule={schedule} onScheduleChange={setSchedule} />
-            </div>
-            <Button
-              variant="default"
-              size="sm"
-              className="relative h-9 w-9 p-0 rounded-full shadow-md hover:shadow-lg transition-all"
-              onClick={() => setCartOpen(true)}
-            >
-              <ShoppingCart className="w-4 h-4" />
-              {itemCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 bg-destructive text-destructive-foreground text-[10px] rounded-full w-5 h-5 flex items-center justify-center font-bold ring-2 ring-white">
-                  {itemCount}
-                </span>
-              )}
-            </Button>
+            {isQrMode ? (
+              <Badge variant="secondary" className="gap-1.5 px-3 py-1.5 text-xs font-semibold">
+                <QrCode className="w-3.5 h-3.5" />
+                Carta Digital
+              </Badge>
+            ) : (
+              <>
+                <Select
+                  value={deliveryMethod}
+                  onValueChange={(v: "pickup" | "delivery") => setDeliveryMethod(v)}
+                >
+                  <SelectTrigger className="w-auto md:w-[140px] h-9 text-sm bg-gray-50 border-gray-200">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {info?.enable_pickup !== false && (
+                      <SelectItem value="pickup">
+                        <MapPin className="inline w-3.5 h-3.5 mr-1" />
+                        Retirar
+                      </SelectItem>
+                    )}
+                    {info?.enable_delivery !== false && (
+                      <SelectItem value="delivery">
+                        <MapPin className="inline w-3.5 h-3.5 mr-1" />
+                        Domicilio
+                      </SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+                <div className="hidden sm:block">
+                  <ScheduleButton schedule={schedule} onScheduleChange={setSchedule} />
+                </div>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="relative h-9 w-9 p-0 rounded-full shadow-md hover:shadow-lg transition-all"
+                  onClick={() => setCartOpen(true)}
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  {itemCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 bg-destructive text-destructive-foreground text-[10px] rounded-full w-5 h-5 flex items-center justify-center font-bold ring-2 ring-white">
+                      {itemCount}
+                    </span>
+                  )}
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -295,7 +314,7 @@ export default function StorePage() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
-              placeholder="Buscar productos..."
+              placeholder={isQrMode ? "Buscar en la carta..." : "Buscar productos..."}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9 h-10 w-full bg-gray-100/50 border-gray-200/60 rounded-xl text-sm focus-visible:ring-primary/20 transition-all placeholder:text-gray-400"
@@ -344,6 +363,7 @@ export default function StorePage() {
                       <ProductCard
                         key={product.id}
                         product={product}
+                        readOnly={isQrMode}
                         onClick={() => setSelectedProduct(product)}
                       />
                     ))}
@@ -358,6 +378,7 @@ export default function StorePage() {
                       <ProductCard
                         key={product.id}
                         product={product}
+                        readOnly={isQrMode}
                         onClick={() => setSelectedProduct(product)}
                       />
                     ))}
@@ -374,7 +395,7 @@ export default function StorePage() {
         </main>
       </div>
 
-      {itemCount > 0 && (
+      {!isQrMode && itemCount > 0 && (
         <div className="md:hidden fixed bottom-0 left-0 right-0 p-3 bg-background border-t border-border z-30">
           <Button className="w-full" onClick={() => setCartOpen(true)}>
             Continuar · {formatPrice(subtotal)}
@@ -494,31 +515,44 @@ export default function StorePage() {
         <ProductDetailModal
           product={selectedProduct}
           prefetchedModifierGroups={selectedProductModifiers}
+          readOnly={isQrMode}
           onClose={() => setSelectedProduct(null)}
         />
       )}
-      <CartPanel
-        open={cartOpen}
-        onClose={() => setCartOpen(false)}
-        slug={slug}
-        deliveryFeeAmount={deliveryFeeAmount}
-      />
+      {!isQrMode && (
+        <CartPanel
+          open={cartOpen}
+          onClose={() => setCartOpen(false)}
+          slug={slug}
+          deliveryFeeAmount={deliveryFeeAmount}
+        />
+      )}
     </div>
   );
 }
 
-function ProductCard({ product, onClick }: { product: Product; onClick: () => void }) {
+function ProductCard({
+  product,
+  readOnly = false,
+  onClick,
+}: {
+  product: Product;
+  readOnly?: boolean;
+  onClick: () => void;
+}) {
   const isTrackedDirect = hasDirectStockControl(product);
   const availStock = getAvailableStock(product);
   const isSoldOut = isTrackedDirect && availStock <= 0;
 
   return (
     <button
-      onClick={isSoldOut ? undefined : onClick}
-      disabled={isSoldOut}
+      onClick={!readOnly && isSoldOut ? undefined : onClick}
+      disabled={!readOnly && isSoldOut}
       className={`relative text-left bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm transition-all flex flex-row w-full group ${
         isSoldOut
-          ? "opacity-60 cursor-not-allowed"
+          ? readOnly
+            ? "opacity-60 hover:shadow-md cursor-pointer"
+            : "opacity-60 cursor-not-allowed"
           : "hover:shadow-md active:scale-[0.98] cursor-pointer"
       }`}
     >
@@ -553,7 +587,7 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
             </p>
           )}
         </div>
-        <div className="mt-2 flex items-end justify-between gap-2 pr-9">
+        <div className={`mt-2 flex items-end justify-between gap-2 ${readOnly ? "" : "pr-9"}`}>
           <p className="text-base font-extrabold text-gray-900">
             {formatPrice(product.price)}
           </p>
@@ -565,7 +599,7 @@ function ProductCard({ product, onClick }: { product: Product; onClick: () => vo
         </div>
       </div>
 
-      {!isSoldOut && (
+      {!readOnly && !isSoldOut && (
         <div className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-sm">
           <svg
             xmlns="http://www.w3.org/2000/svg"
