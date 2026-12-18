@@ -72,6 +72,19 @@ export default function TablesMapPage() {
   const [activeAreaId, setActiveAreaId] = useState<string | null>(null);
   const selectedAreaId = activeAreaId || (areas.length > 0 ? areas[0].id : null);
   const { data: tables = [] } = useTablesByArea(selectedAreaId);
+  const { data: allTenantTables = [] } = useQuery<Table[]>({
+    queryKey: ["all-tenant-tables", tenantId ?? "none"],
+    enabled: !!tenantId,
+    queryFn: async () => {
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("tables")
+        .select("*")
+        .eq("tenant_id", tenantId);
+      if (error) return [];
+      return (data ?? []) as Table[];
+    },
+  });
   const { data: pendingTableRequests = [] } = usePendingTableRequests();
   const approveTableRequest = useApproveTableRequest();
   const rejectTableRequest = useRejectTableRequest();
@@ -423,7 +436,9 @@ export default function TablesMapPage() {
                       }}
                     >
                       <Check className="h-3.5 w-3.5" />
-                      Aprobar y enviar a cocina
+                      {activeOrdersForSelectedTable.length === 0
+                        ? "Aprobar y abrir mesa"
+                        : "Aprobar y enviar a cocina"}
                     </Button>
                     <Button
                       size="sm"
@@ -566,15 +581,34 @@ export default function TablesMapPage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {pendingTableRequests.map((req) => {
-              const targetTable = tables.find((t) => t.id === req.table_id);
-              if (!targetTable) return null;
+              const targetTable =
+                tables.find((t) => t.id === req.table_id) ||
+                allTenantTables.find((t) => t.id === req.table_id);
+              if (!targetTable) {
+                return (
+                  <Button
+                    key={req.id}
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+                    onClick={() => toast.info("Selecciona la sala de la mesa para revisar este pedido.")}
+                  >
+                    Pedido pendiente
+                  </Button>
+                );
+              }
               return (
                 <Button
                   key={req.id}
                   size="sm"
                   variant="outline"
                   className="h-7 text-xs border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
-                  onClick={() => handleTableClick(targetTable)}
+                  onClick={() => {
+                    if (targetTable.area_id && targetTable.area_id !== selectedAreaId) {
+                      setActiveAreaId(targetTable.area_id);
+                    }
+                    handleTableClick(targetTable);
+                  }}
                 >
                   Revisar Mesa {targetTable.name}
                 </Button>

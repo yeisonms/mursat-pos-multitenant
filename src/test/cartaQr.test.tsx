@@ -241,26 +241,20 @@ describe("Carta QR y visibilidad de categorías", () => {
     expect(screen.getByLabelText("Carta QR")).toBeInTheDocument();
   });
 
-  it("muestra el QR único con selector y los enlaces directos en MenuQrTab", () => {
+  it("muestra solo el QR y enlace directo de Tienda Online en MenuQrTab", () => {
     render(<MenuQrTab info={{ logo_url: null }} />);
 
-    expect(screen.getByText("QR Único del Negocio")).toBeInTheDocument();
-    expect(screen.getByText("Tienda Online (Pedidos Web)")).toBeInTheDocument();
-    expect(screen.getByText("Carta QR (Solo lectura)")).toBeInTheDocument();
-
-    expect(
-      screen.getByDisplayValue(`${window.location.origin}/t/bistro-central/inicio`)
-    ).toBeInTheDocument();
+    expect(screen.getByText("Código QR y Enlace de tu Tienda Online")).toBeInTheDocument();
     expect(
       screen.getByDisplayValue(`${window.location.origin}/t/bistro-central`)
     ).toBeInTheDocument();
     expect(
-      screen.getByDisplayValue(`${window.location.origin}/t/bistro-central/carta`)
-    ).toBeInTheDocument();
+      screen.queryByDisplayValue(`${window.location.origin}/t/bistro-central/inicio`)
+    ).not.toBeInTheDocument();
 
     expect(
       screen.getAllByRole("button", { name: /Descargar Código QR/i })
-    ).toHaveLength(3);
+    ).toHaveLength(1);
   });
 
   it("renderiza /t/:slug/carta en modo solo lectura sin carrito ni botones de compra", async () => {

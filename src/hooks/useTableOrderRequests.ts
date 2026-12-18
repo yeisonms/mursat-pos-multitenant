@@ -52,8 +52,13 @@ export function usePendingTableRequests(enabled = true) {
         .order("created_at", { ascending: true });
 
       if (error) {
-        // Silencioso si aún no se ha ejecutado 12_app_comensal_v1.sql
-        return [];
+        const msg = (error.message || "").toLowerCase();
+        if (error.code === "42P01" || msg.includes("does not exist")) {
+          // Silencioso si aún no se ha ejecutado 12_app_comensal_v1.sql
+          return [];
+        }
+        console.error("Error cargando pedidos de App Comensal:", error);
+        throw error;
       }
       return (data ?? []) as TableOrderRequest[];
     },
@@ -73,6 +78,7 @@ export function useApproveTableRequest() {
     }) => {
       const { request, tableName, fallbackOrderId, orderNumber } = params;
       let targetOrderId = request.order_id || fallbackOrderId || null;
+      let resolvedOrderNumber: number | null = orderNumber ?? null;
 
       if (!targetOrderId) {
         const { data: tableRow } = await supabase
@@ -84,7 +90,61 @@ export function useApproveTableRequest() {
       }
 
       if (!targetOrderId) {
-        throw new Error("La mesa no tiene una cuenta abierta activa para agregar este pedido.");
+        const { data: activeOrderRow } = await supabase
+          .from("orders")
+          .select("id, order_number")
+          .eq("table_id", request.table_id)
+          .neq("status", "cerrado")
+          .neq("status", "cancelado")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (activeOrderRow) {
+          targetOrderId = activeOrderRow.id;
+          resolvedOrderNumber = activeOrderRow.order_number;
+        }
+      }
+
+      // Si la mesa estaba libre, se abre automáticamente al aprobar el pedido del comensal
+      if (!targetOrderId) {
+        const { data: newOrder, error: createOrderErr } = await supabase
+          .from("orders")
+          .insert({
+            table_id: request.table_id,
+            waiter_id: user?.id ?? null,
+            status: "en_preparacion",
+            type: "mesa",
+            total_amount: 0,
+            tip_amount: 0,
+            diner_count: 1,
+            client_name: request.diner_name || null,
+            general_notes: request.notes || null,
+            customer_id: null,
+          })
+          .select("id, order_number")
+          .single();
+        if (createOrderErr) throw createOrderErr;
+
+        targetOrderId = newOrder.id;
+        resolvedOrderNumber = newOrder.order_number;
+
+        const { error: occupyErr } = await supabase
+          .from("tables")
+          .update({
+            status: "ocupada",
+            current_order_id: newOrder.id,
+            current_waiter_id: user?.id ?? null,
+            printed_control: false,
+          })
+          .eq("id", request.table_id);
+        if (occupyErr) throw occupyErr;
+      } else if (resolvedOrderNumber == null) {
+        const { data: ordRow } = await supabase
+          .from("orders")
+          .select("order_number")
+          .eq("id", targetOrderId)
+          .maybeSingle();
+        resolvedOrderNumber = ordRow?.order_number ?? null;
       }
 
       const items = (request.items || []) as TableOrderRequestItem[];
@@ -170,7 +230,7 @@ export function useApproveTableRequest() {
 
         printComanda({
           items: printItems,
-          orderLabel: `MESA ${tableName || "?"} (App Comensal) - Pedido #${orderNumber ?? "?"}`,
+          orderLabel: `MESA ${tableName || "?"} (App Comensal) - Pedido #${resolvedOrderNumber ?? "?"}`,
           clientName: request.diner_name || undefined,
           orderType: "mesa",
           generalNotes: request.notes || undefined,

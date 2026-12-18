@@ -14,7 +14,6 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
-  AlertCircle,
   Store,
 } from "lucide-react";
 import { useTableDinerSession, useSubmitTableDinerRequest } from "@/hooks/useTableDinerSession";
@@ -208,7 +207,9 @@ export default function TableDinerPage() {
             <div className="flex items-center justify-center gap-2 flex-wrap">
               <Badge className="text-sm px-3 py-1">Mesa {table.name}</Badge>
               <Badge variant={isTableOpen ? "secondary" : "outline"} className="text-xs">
-                {isTableOpen ? "Mesa abierta" : "Esperando mesero"}
+                {isTableOpen && session.currentOrder
+                  ? `Cuenta #${session.currentOrder.order_number}`
+                  : "Disponible para pedir"}
               </Badge>
             </div>
             {info?.slogan && <p className="text-sm text-gray-600">{info.slogan}</p>}
@@ -371,7 +372,9 @@ export default function TableDinerPage() {
 
               {!session.currentOrder ? (
                 <p className="text-sm text-gray-500">
-                  Esta mesa aún no tiene una cuenta abierta. Solicita al mesero abrir tu mesa.
+                  {session.recentRequests.length > 0
+                    ? "Tu pedido fue enviado y está esperando confirmación del personal para abrir la cuenta de tu mesa."
+                    : "Todavía no hay una cuenta abierta en esta mesa. Puedes enviar tu pedido desde la pestaña Pedir."}
                 </p>
               ) : session.currentOrderItems.length === 0 ? (
                 <p className="text-sm text-gray-500">
@@ -464,18 +467,6 @@ export default function TableDinerPage() {
           </div>
         ) : (
           <>
-            {isOrderMode && !isTableOpen && (
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-amber-900">
-                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
-                <div className="text-sm">
-                  <p className="font-semibold">Mesa pendiente de apertura</p>
-                  <p className="text-xs text-amber-800 mt-0.5">
-                    La mesa aún no ha sido abierta por el personal. Pide al mesero abrir tu mesa para poder enviar pedidos.
-                  </p>
-                </div>
-              </div>
-            )}
-
             {productsByCategory.length === 0 ? (
               <div className="bg-white rounded-2xl border border-dashed border-gray-200 p-10 text-center text-sm text-gray-500">
                 {isOrderMode
@@ -491,7 +482,7 @@ export default function TableDinerPage() {
                       const isTrackedDirect = hasDirectStockControl(product);
                       const availStock = getAvailableStock(product);
                       const isSoldOut = isTrackedDirect && availStock <= 0;
-                      const blockedOrder = isOrderMode && (!isTableOpen || isSoldOut);
+                      const blockedOrder = isOrderMode && isSoldOut;
                       return (
                         <button
                           key={product.id}
@@ -501,7 +492,7 @@ export default function TableDinerPage() {
                             setSelectedProduct(product);
                           }}
                           className={`relative text-left bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm transition-all flex flex-row w-full ${
-                            blockedOrder && isSoldOut
+                            blockedOrder
                               ? "opacity-60 cursor-not-allowed"
                               : "hover:shadow-md cursor-pointer"
                           }`}
@@ -534,7 +525,7 @@ export default function TableDinerPage() {
                               <span className="text-sm font-extrabold text-gray-900">
                                 {formatPrice(product.price)}
                               </span>
-                              {isOrderMode && isTableOpen && !isSoldOut && (
+                              {isOrderMode && !isSoldOut && (
                                 <span className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center">
                                   <Plus className="w-4 h-4" />
                                 </span>
@@ -569,8 +560,8 @@ export default function TableDinerPage() {
         <ProductDetailModal
           product={selectedProduct}
           prefetchedModifierGroups={selectedProductModifiers}
-          readOnly={!isOrderMode || !isTableOpen}
-          onAddCustomItem={isOrderMode && isTableOpen ? handleAddRoundItem : undefined}
+          readOnly={!isOrderMode}
+          onAddCustomItem={isOrderMode ? handleAddRoundItem : undefined}
           customAlreadyInCart={
             isOrderMode
               ? getCartQuantityForProduct(roundItems, selectedProduct.id)
@@ -668,9 +659,15 @@ export default function TableDinerPage() {
               <span>{formatPrice(roundTotal)}</span>
             </div>
 
+            {!isTableOpen && (
+              <p className="text-xs text-muted-foreground bg-muted/60 rounded-lg px-3 py-2">
+                Tu pedido llegará a caja para confirmar y abrir la cuenta de tu mesa.
+              </p>
+            )}
+
             <Button
               className="w-full h-12 text-base font-bold rounded-xl"
-              disabled={!isTableOpen || roundItems.length === 0 || submitRequest.isPending}
+              disabled={roundItems.length === 0 || submitRequest.isPending}
               onClick={handleSendRound}
             >
               {submitRequest.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}

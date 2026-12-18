@@ -174,10 +174,16 @@ vi.mock("@/integrations/supabase/client", () => ({
     rpc: (...args: any[]) => mockRpc(...args),
     from: (tableName: string) => ({
       select: () => ({
-        eq: () => ({
-          single: async () => ({ data: { full_name: "Admin Bistró" }, error: null }),
-          order: async () => ({ data: [], error: null }),
-        }),
+        eq: () => {
+          const resultPromise = Promise.resolve({
+            data: tableName === "tables" ? mockTables : [],
+            error: null,
+          });
+          return Object.assign(resultPromise, {
+            single: async () => ({ data: { full_name: "Admin Bistró" }, error: null }),
+            order: async () => ({ data: [], error: null }),
+          });
+        },
         in: () => ({
           neq: () => ({
             neq: () => ({
@@ -299,30 +305,27 @@ describe("QR Único y App Comensal V1", () => {
     });
   });
 
-  it("QrHubPage muestra el selector único con Ver Menú Digital y Hacer Pedido Online", async () => {
+  it("QrHubPage redirige /t/:slug/inicio directamente hacia /t/:slug (Tienda Online)", () => {
     const qc = createQueryClient();
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={["/t/bistro-central/inicio"]}>
           <Routes>
             <Route path="/t/:slug/inicio" element={<QrHubPage />} />
+            <Route path="/t/:slug" element={<div>Tienda Online Directa</div>} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("Bistró Central")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Ver Menú Digital")).toBeInTheDocument();
-    expect(screen.getByText("Hacer Pedido Online")).toBeInTheDocument();
+    expect(screen.getByText("Tienda Online Directa")).toBeInTheDocument();
   });
 
-  it("TableDinerPage muestra Mesa 4, menú solo lectura, aviso si está cerrada, y envía ronda cuando está abierta", async () => {
+  it("TableDinerPage permite ver menú o pedir directo en mesa libre y también con mesa abierta", async () => {
     tableSessionIsOpen = false;
-    const qcClosed = createQueryClient();
+    const qcFree = createQueryClient();
     const { unmount } = render(
-      <QueryClientProvider client={qcClosed}>
+      <QueryClientProvider client={qcFree}>
         <CartProvider>
           <MemoryRouter initialEntries={["/t/bistro-central/mesa/tok-mesa-4"]}>
             <Routes>
@@ -336,13 +339,33 @@ describe("QR Único y App Comensal V1", () => {
     await waitFor(() => {
       expect(screen.getByText("Mesa 4")).toBeInTheDocument();
     });
-    expect(screen.getByText("Esperando mesero")).toBeInTheDocument();
+    expect(screen.getByText("Disponible para pedir")).toBeInTheDocument();
 
+    // Con la mesa libre, el cliente puede pedir directamente sin esperar al mesero
     fireEvent.click(screen.getByText("Pedir a mi Mesa"));
-    expect(screen.getByText(/Mesa pendiente de apertura/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Mesa pendiente de apertura/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Limonada Cerezada")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Limonada Cerezada"));
+    fireEvent.click(screen.getByRole("button", { name: /Agregar a mi pedido/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Ver mi ronda \(1\)/i }));
+    expect(
+      screen.getByText(/Tu pedido llegará a caja para confirmar y abrir la cuenta de tu mesa/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Enviar pedido a Mesa 4/i }));
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith(
+        "submit_table_diner_request",
+        expect.objectContaining({
+          p_slug: "bistro-central",
+          p_table_token: "tok-mesa-4",
+        })
+      );
+    });
     unmount();
 
-    // Ahora con mesa abierta
+    // Ahora con mesa abierta: verificar también Cuenta #12, Menú solo lectura y Mi Cuenta
     tableSessionIsOpen = true;
     const qcOpen = createQueryClient();
     render(
@@ -358,7 +381,7 @@ describe("QR Único y App Comensal V1", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Mesa abierta")).toBeInTheDocument();
+      expect(screen.getByText("Cuenta #12")).toBeInTheDocument();
     });
 
     // Ir a Menú (solo lectura)
@@ -430,7 +453,10 @@ describe("QR Único y App Comensal V1", () => {
     expect(screen.getByText(/Pedidos desde App Comensal \(1\)/i)).toBeInTheDocument();
     expect(screen.getByText(/2x Limonada Cerezada/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Aprobar y enviar a cocina/i }));
+    const approveBtn = await screen.findByRole("button", {
+      name: /Aprobar y enviar a cocina/i,
+    });
+    fireEvent.click(approveBtn);
     await waitFor(() => {
       expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     });

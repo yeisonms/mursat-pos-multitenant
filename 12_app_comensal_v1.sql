@@ -63,6 +63,9 @@ CREATE POLICY "tenant_isolation_table_order_requests"
     OR (public.is_superadmin() AND public.get_my_tenant_id() IS NULL)
   );
 
+GRANT ALL ON public.table_order_requests TO postgres, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.table_order_requests TO authenticated;
+
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.table_order_requests;
@@ -205,6 +208,7 @@ BEGIN
       FROM public.table_order_requests req
       WHERE req.tenant_id = v_tenant.id
         AND req.table_id = v_table.id
+        AND req.order_id IS NULL
         AND req.created_at >= now() - interval '6 hours'
       ORDER BY req.created_at DESC
       LIMIT 20
@@ -363,10 +367,6 @@ BEGIN
     END IF;
   END IF;
 
-  IF NOT v_has_open_order THEN
-    RAISE EXCEPTION 'La mesa aún no ha sido abierta por el personal. Pide al mesero abrir tu mesa para enviar pedidos.';
-  END IF;
-
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
     RAISE EXCEPTION 'Debes agregar al menos un producto a tu pedido.';
   END IF;
@@ -455,7 +455,7 @@ BEGIN
   ) VALUES (
     v_tenant.id,
     v_table.id,
-    v_order.id,
+    CASE WHEN v_has_open_order THEN v_order.id ELSE NULL END,
     NULLIF(btrim(COALESCE(p_diner_name, '')), ''),
     NULLIF(btrim(COALESCE(p_notes, '')), ''),
     v_norm_items,
