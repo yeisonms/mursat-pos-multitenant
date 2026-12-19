@@ -383,12 +383,12 @@ BEGIN
 
   INSERT INTO public.tables (tenant_id, name, area_id, capacity, status, x_position, y_position, shape, size_label, is_active)
   VALUES
-    (v_tenant_id, 'Mesa 1',    v_area_salon,   4, 'libre', 40,  40,  'square', 'small',  true),
-    (v_tenant_id, 'Mesa 2',    v_area_salon,   4, 'libre', 180, 40,  'square', 'small',  true),
-    (v_tenant_id, 'Mesa 3',    v_area_salon,   6, 'libre', 320, 40,  'round',  'medium', true),
-    (v_tenant_id, 'Mesa 4',    v_area_salon,   2, 'libre', 40,  180, 'round',  'small',  true),
-    (v_tenant_id, 'Terraza 1', v_area_terraza, 4, 'libre', 40,  40,  'square', 'small',  true),
-    (v_tenant_id, 'Terraza 2', v_area_terraza, 6, 'libre', 200, 40,  'round',  'large',  true);
+    (v_tenant_id, 'Mesa 1',    v_area_salon,   4, 'libre', 0, 0, 'square', 'small',  true),
+    (v_tenant_id, 'Mesa 2',    v_area_salon,   4, 'libre', 1, 0, 'square', 'small',  true),
+    (v_tenant_id, 'Mesa 3',    v_area_salon,   6, 'libre', 2, 0, 'round',  'medium', true),
+    (v_tenant_id, 'Mesa 4',    v_area_salon,   2, 'libre', 0, 1, 'round',  'small',  true),
+    (v_tenant_id, 'Terraza 1', v_area_terraza, 4, 'libre', 0, 0, 'square', 'small',  true),
+    (v_tenant_id, 'Terraza 2', v_area_terraza, 6, 'libre', 1, 0, 'round',  'medium', true);
 
   -- 8. Clientes de Prueba
   INSERT INTO public.customers (tenant_id, name, phone, notes)

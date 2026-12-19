@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Plus, Pencil, Trash2, QrCode, Copy, Download, ExternalLink, CheckCircle2, Printer } from "lucide-react";
+import { Plus, Pencil, Trash2, QrCode, Copy, Download, ExternalLink, CheckCircle2, Printer, AlertTriangle, MapPin } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,16 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { useAreas, useCreateArea, useTablesByArea, useUpsertTable, useDeleteTable } from "@/hooks/useTables";
+import {
+  useAreas,
+  useCreateArea,
+  useTablesByArea,
+  useUpsertTable,
+  useDeleteTable,
+  sortTablesNaturally,
+  formatTableTitle,
+  isTableInsideGrid,
+} from "@/hooks/useTables";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { copyToClipboard, generateUUID } from "@/lib/utils";
@@ -45,6 +54,12 @@ export default function TablesPage() {
   const activeArea = areas.find((a) => a.id === selectedAreaId);
 
   const { data: tables = [] } = useTablesByArea(selectedAreaId);
+  const visibleGridTables = sortTablesNaturally(
+    tables.filter((t) => isTableInsideGrid(t, GRID_COLS, GRID_ROWS))
+  );
+  const outOfGridTables = sortTablesNaturally(
+    tables.filter((t) => !isTableInsideGrid(t, GRID_COLS, GRID_ROWS))
+  );
   const upsertTable = useUpsertTable();
   const deleteTable = useDeleteTable();
 
@@ -162,6 +177,54 @@ export default function TablesPage() {
     document.body.removeChild(link);
   };
 
+  const findFirstFreeCell = (): { x: number; y: number } | null => {
+    for (let y = 0; y < GRID_ROWS; y++) {
+      for (let x = 0; x < GRID_COLS; x++) {
+        if (!tableAt(x, y)) return { x, y };
+      }
+    }
+    return null;
+  };
+
+  const handlePlaceOutOfGridTable = async (table: Table) => {
+    if (!selectedAreaId) return;
+    const freeCell = findFirstFreeCell();
+    if (!freeCell) {
+      toast.error("No hay celdas libres en la cuadrícula de esta sala.");
+      return;
+    }
+    try {
+      await upsertTable.mutateAsync({
+        id: table.id,
+        name: table.name,
+        area_id: selectedAreaId,
+        x_position: freeCell.x,
+        y_position: freeCell.y,
+        shape: table.shape || "square",
+        size_label: table.size_label === "medium" ? "medium" : "small",
+        capacity: table.capacity || 4,
+        qr_token: table.qr_token || generateUUID().replace(/-/g, "").slice(0, 16),
+      });
+      toast.success(`${formatTableTitle(table.name)} ubicada en la cuadrícula`);
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo ubicar la mesa");
+    }
+  };
+
+  const handleDeleteOutOfGridTable = async (table: Table) => {
+    if (!selectedAreaId) return;
+    try {
+      await deleteTable.mutateAsync({ id: table.id, areaId: selectedAreaId });
+      if (selectedTable?.id === table.id) {
+        setSelectedTable(null);
+        setSelectedCell(null);
+      }
+      toast.success(`${formatTableTitle(table.name)} eliminada`);
+    } catch {
+      toast.error("No se pudo eliminar la mesa");
+    }
+  };
+
   const handlePrintAllQrs = () => {
     const container = batchQrGridRef.current;
     if (!container) return;
@@ -170,13 +233,13 @@ export default function TablesPage() {
 
     const itemsHtml = cards
       .map((card) => {
-        const tableName = card.getAttribute("data-table-name") || "";
+        const tableLabel = card.getAttribute("data-table-name") || "";
         const canvas = card.querySelector("canvas");
         const imgSrc = canvas ? canvas.toDataURL("image/png") : "";
         return `
           <div style="border:1px solid #d1d5db;border-radius:16px;padding:18px;text-align:center;break-inside:avoid;">
             <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#6b7280;margin-bottom:4px;">${tenant?.name || "Menú y Pedido"}</div>
-            <div style="font-size:22px;font-weight:800;margin-bottom:10px;">MESA ${tableName}</div>
+            <div style="font-size:22px;font-weight:800;margin-bottom:10px;">${tableLabel}</div>
             ${imgSrc ? `<img src="${imgSrc}" style="width:180px;height:180px;margin:0 auto 10px;" />` : ""}
             <div style="font-size:12px;color:#374151;font-weight:600;">Escanea para ver el menú o pedir a tu mesa</div>
           </div>
@@ -215,7 +278,7 @@ export default function TablesPage() {
       <div className="flex items-center justify-between px-6 py-4 border-b border-border gap-3 flex-wrap">
         <h1 className="text-xl font-bold text-foreground">Salas y Mesas</h1>
         <div className="flex items-center gap-2">
-          {tables.length > 0 && (
+          {visibleGridTables.length > 0 && (
             <Button size="sm" variant="outline" onClick={() => setQrGridOpen(true)}>
               <QrCode className="h-4 w-4 mr-1.5" /> QRs de Mesas
             </Button>
@@ -255,7 +318,56 @@ export default function TablesPage() {
       {/* Main Content: Grid + Inspector */}
       <div className="flex flex-1 overflow-hidden">
         {/* Grid Canvas */}
-        <div className="flex-1 p-6 overflow-auto">
+        <div className="flex-1 p-6 overflow-auto space-y-4">
+          {outOfGridTables.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3 max-w-4xl">
+              <div className="flex items-start gap-2 text-amber-900">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                <div className="text-sm">
+                  <p className="font-semibold">
+                    Se encontraron {outOfGridTables.length} mesa(s) fuera de la cuadrícula
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    Estas mesas existen en la base de datos con coordenadas fuera del mapa {GRID_COLS}×{GRID_ROWS}. Puedes ubicarlas en una celda libre o eliminarlas para que no dupliquen códigos QR.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {outOfGridTables.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="font-semibold text-foreground">
+                      {formatTableTitle(t.name)}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px] gap-1"
+                      disabled={upsertTable.isPending}
+                      onClick={() => handlePlaceOutOfGridTable(t)}
+                    >
+                      <MapPin className="h-3 w-3" />
+                      Ubicar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px] gap-1 text-destructive border-destructive/30 hover:bg-destructive/10"
+                      disabled={deleteTable.isPending}
+                      onClick={() => handleDeleteOutOfGridTable(t)}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Eliminar
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {areasLoading ? (
             <div className="flex items-center justify-center h-full text-muted-foreground">Cargando...</div>
           ) : !selectedAreaId ? (
@@ -340,7 +452,7 @@ export default function TablesPage() {
               <div className="space-y-4">
                 {selectedTable && (
                   <div className="bg-muted rounded-md px-3 py-2 font-bold text-sm text-foreground flex items-center justify-between">
-                    <span>MESA {selectedTable.name}</span>
+                    <span>{formatTableTitle(selectedTable.name)}</span>
                     <div className="flex gap-1">
                       <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                       <Trash2
@@ -494,17 +606,24 @@ export default function TablesPage() {
             </DialogDescription>
           </DialogHeader>
 
+          {outOfGridTables.length > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              Se omitieron {outOfGridTables.length} mesa(s) fuera de la cuadrícula {GRID_COLS}×{GRID_ROWS}. Puedes ubicarlas o eliminarlas desde el aviso amarillo en la sala.
+            </p>
+          )}
+
           <div ref={batchQrGridRef} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 py-2">
-            {tables.map((t) => {
+            {visibleGridTables.map((t) => {
               const url = buildTableQrUrl(t);
+              const tableTitle = formatTableTitle(t.name);
               return (
                 <div
                   key={t.id}
                   data-table-qr-card
-                  data-table-name={t.name}
+                  data-table-name={tableTitle}
                   className="border border-border rounded-xl p-4 bg-card flex flex-col items-center gap-3 text-center"
                 >
-                  <p className="font-bold text-base">MESA {t.name}</p>
+                  <p className="font-bold text-base">{tableTitle}</p>
                   <div className="p-2 bg-white rounded-lg border border-border">
                     <QRCodeCanvas value={url} size={140} level="M" includeMargin />
                   </div>

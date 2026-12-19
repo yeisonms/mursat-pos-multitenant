@@ -154,14 +154,20 @@ vi.mock("@/hooks/useOrders", () => ({
   useFavoriteProducts: () => ({ data: [] }),
 }));
 
-vi.mock("@/hooks/useTables", () => ({
-  useAreas: () => ({ data: mockAreas, isLoading: false }),
-  useCreateArea: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useTablesByArea: () => ({ data: mockTables }),
-  useUpsertTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useDeleteTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useMoveTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
+let mockTablesOverride: Table[] | null = null;
+
+vi.mock("@/hooks/useTables", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useTables")>();
+  return {
+    ...actual,
+    useAreas: () => ({ data: mockAreas, isLoading: false }),
+    useCreateArea: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useTablesByArea: () => ({ data: mockTablesOverride ?? mockTables }),
+    useUpsertTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useDeleteTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useMoveTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  };
+});
 
 vi.mock("@/hooks/useTableOrderRequests", () => ({
   usePendingTableRequests: () => ({ data: mockPendingRequests }),
@@ -211,6 +217,11 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
+import {
+  sortTablesNaturally,
+  formatTableTitle,
+  isTableInsideGrid,
+} from "@/hooks/useTables";
 import QrHubPage from "@/pages/store/QrHubPage";
 import TableDinerPage from "@/pages/store/TableDinerPage";
 import TablesPage from "@/pages/admin/TablesPage";
@@ -226,6 +237,7 @@ describe("QR Único y App Comensal V1", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tableSessionIsOpen = true;
+    mockTablesOverride = null;
 
     mockRpc.mockImplementation(async (fnName: string) => {
       if (fnName === "get_public_table_session") {
@@ -465,5 +477,55 @@ describe("QR Único y App Comensal V1", () => {
     await waitFor(() => {
       expect(mockRejectMutate).toHaveBeenCalledWith({ requestId: "req-1" });
     });
+  });
+
+  it("sortTablesNaturally, formatTableTitle e isTableInsideGrid manejan orden numérico y nombres limpios", () => {
+    const sample = ["10", "2", "1", "12", "3"].map((name, idx) => ({
+      ...mockTables[0],
+      id: `t-${idx}`,
+      name,
+    }));
+    expect(sortTablesNaturally(sample).map((t) => t.name)).toEqual([
+      "1",
+      "2",
+      "3",
+      "10",
+      "12",
+    ]);
+
+    expect(formatTableTitle("Mesa 1")).toBe("MESA 1");
+    expect(formatTableTitle("4")).toBe("MESA 4");
+    expect(formatTableTitle("Terraza 1")).toBe("TERRAZA 1");
+
+    expect(isTableInsideGrid({ ...mockTables[0], x_position: 0, y_position: 0 })).toBe(true);
+    expect(isTableInsideGrid({ ...mockTables[0], x_position: 40, y_position: 40 })).toBe(false);
+  });
+
+  it("TablesPage alerta sobre mesas fuera de cuadrícula y ordena QRs visibles sin duplicar MESA", () => {
+    mockTablesOverride = [
+      { ...mockTables[0], id: "ghost-1", name: "Mesa 1", x_position: 40, y_position: 40, qr_token: "g1" },
+      { ...mockTables[0], id: "m-10", name: "10", x_position: 2, y_position: 0, qr_token: "t10" },
+      { ...mockTables[0], id: "m-2", name: "2", x_position: 1, y_position: 0, qr_token: "t2" },
+      { ...mockTables[0], id: "m-1", name: "1", x_position: 0, y_position: 0, qr_token: "t1" },
+    ];
+
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <TablesPage />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText(/Se encontraron 1 mesa\(s\) fuera de la cuadrícula/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ubicar/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Eliminar/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /QRs de Mesas/i }));
+
+    const cards = document.querySelectorAll("[data-table-qr-card]");
+    const titles = Array.from(cards).map((c) => c.getAttribute("data-table-name"));
+    expect(titles).toEqual(["MESA 1", "MESA 2", "MESA 10"]);
+    expect(screen.queryByText(/MESA Mesa 1/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Se omitieron 1 mesa\(s\) fuera de la cuadrícula/i)).toBeInTheDocument();
   });
 });

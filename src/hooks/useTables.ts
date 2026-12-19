@@ -37,6 +37,36 @@ export function useCreateArea() {
   });
 }
 
+export function sortTablesNaturally(tables: Table[]): Table[] {
+  return [...tables].sort((a, b) =>
+    (a.name || "").localeCompare(b.name || "", "es", {
+      numeric: true,
+      sensitivity: "base",
+    })
+  );
+}
+
+export function formatTableTitle(name: string): string {
+  const clean = (name || "").trim();
+  if (!clean) return "MESA";
+  if (/^mesa\b/i.test(clean)) {
+    return clean.toUpperCase();
+  }
+  if (/^\d+$/.test(clean) || /^[a-z]\d+$/i.test(clean) || clean.length <= 3) {
+    return `MESA ${clean.toUpperCase()}`;
+  }
+  return clean.toUpperCase();
+}
+
+export function isTableInsideGrid(table: Table, cols = 10, rows = 8): boolean {
+  const x = table.x_position;
+  const y = table.y_position;
+  if (x === null || y === null || !Number.isInteger(x) || !Number.isInteger(y)) {
+    return false;
+  }
+  return x >= 0 && x < cols && y >= 0 && y < rows;
+}
+
 export function useTablesByArea(areaId: string | null) {
   return useQuery<Table[]>({
     queryKey: ["tables", areaId],
@@ -47,7 +77,7 @@ export function useTablesByArea(areaId: string | null) {
         .select("*")
         .eq("area_id", areaId);
       if (error) throw error;
-      return data as Table[];
+      return sortTablesNaturally(data as Table[]);
     },
     enabled: !!areaId,
   });
