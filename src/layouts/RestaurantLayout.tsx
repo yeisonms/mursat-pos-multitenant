@@ -25,6 +25,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DateTimeHeader } from "@/components/ui/DateTimeHeader";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
+import { usePendingTableRequests } from "@/hooks/useTableOrderRequests";
 import { SupportModeBanner } from "@/components/SupportModeBanner";
 import {
   ROUTE_ROLE_GROUPS,
@@ -73,6 +74,8 @@ export default function RestaurantLayout() {
   const isMobile = useIsMobile();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const { data: pendingTableRequests = [] } = usePendingTableRequests(hasModule("usa_mesas"));
+  const pendingTableCount = pendingTableRequests.length;
 
   const brandName = tenant?.name || BRAND.productName;
   const BrandIcon =
@@ -155,7 +158,12 @@ export default function RestaurantLayout() {
                         }`}
                       >
                         <span className="text-lg">{item.emoji}</span>
-                        {item.title}
+                        <span className="flex-1">{item.title}</span>
+                        {item.url === "/restaurant/tables" && pendingTableCount > 0 && (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center animate-pulse">
+                            {pendingTableCount}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -248,6 +256,11 @@ export default function RestaurantLayout() {
                     {tab.title === "Mostrador" && !hasModule("usa_comandas_cocina")
                       ? "Caja Rápida (POS)"
                       : tab.title}
+                    {tab.url === "/restaurant/tables" && pendingTableCount > 0 && (
+                      <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold animate-pulse">
+                        {pendingTableCount}
+                      </span>
+                    )}
                   </NavLink>
                 );
               })}

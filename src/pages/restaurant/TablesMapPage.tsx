@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Minus, Plus, X, Receipt, ShoppingCart, ArrowLeft, RotateCcw, ArrowRightLeft, Bell, Check, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import type { Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { useFavoriteProducts } from "@/hooks/useOrders";
-import { usePendingTableRequests, useApproveTableRequest, useRejectTableRequest } from "@/hooks/useTableOrderRequests";
+import { usePendingTableRequests, useApproveTableRequest, useRejectTableRequest, useTenantTablesMap } from "@/hooks/useTableOrderRequests";
 import { printComanda } from "@/lib/printService";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -47,6 +47,7 @@ const GRID_COLS = 10;
 // ──────────────────────────────────────────────────────────────
 export default function TablesMapPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const { user, role, tenantId } = useAuth();
   const isMobile = useIsMobile();
@@ -72,19 +73,7 @@ export default function TablesMapPage() {
   const [activeAreaId, setActiveAreaId] = useState<string | null>(null);
   const selectedAreaId = activeAreaId || (areas.length > 0 ? areas[0].id : null);
   const { data: tables = [] } = useTablesByArea(selectedAreaId);
-  const { data: allTenantTables = [] } = useQuery<Table[]>({
-    queryKey: ["all-tenant-tables", tenantId ?? "none"],
-    enabled: !!tenantId,
-    queryFn: async () => {
-      if (!tenantId) return [];
-      const { data, error } = await supabase
-        .from("tables")
-        .select("*")
-        .eq("tenant_id", tenantId);
-      if (error) return [];
-      return (data ?? []) as Table[];
-    },
-  });
+  const { data: allTenantTables = [] } = useTenantTablesMap(!!tenantId);
   const { data: pendingTableRequests = [] } = usePendingTableRequests();
   const approveTableRequest = useApproveTableRequest();
   const rejectTableRequest = useRejectTableRequest();
@@ -131,6 +120,24 @@ export default function TablesMapPage() {
   const [closing, setClosing] = useState(false);
 
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
+
+  // Auto-seleccionar mesa cuando se navega desde notificación/campana (/restaurant/tables?mesa=<id>)
+  const requestedMesaId = searchParams.get("mesa");
+  useEffect(() => {
+    if (!requestedMesaId) return;
+    const target =
+      tables.find((t) => t.id === requestedMesaId) ||
+      allTenantTables.find((t) => t.id === requestedMesaId);
+    if (!target) return;
+    if (target.area_id && target.area_id !== selectedAreaId) {
+      setActiveAreaId(target.area_id);
+    }
+    setSelectedTable(target);
+    setActiveOrderId(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete("mesa");
+    setSearchParams(next, { replace: true });
+  }, [requestedMesaId, tables, allTenantTables, selectedAreaId, searchParams, setSearchParams]);
 
   const handleSplitSuccess = async (newOrderId: string) => {
     try {

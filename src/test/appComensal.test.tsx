@@ -171,6 +171,7 @@ vi.mock("@/hooks/useTables", async (importOriginal) => {
 
 vi.mock("@/hooks/useTableOrderRequests", () => ({
   usePendingTableRequests: () => ({ data: mockPendingRequests }),
+  useTenantTablesMap: () => ({ data: mockTables }),
   useApproveTableRequest: () => ({ mutateAsync: mockApproveMutate, isPending: false }),
   useRejectTableRequest: () => ({ mutateAsync: mockRejectMutate, isPending: false }),
 }));

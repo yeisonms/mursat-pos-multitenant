@@ -3,7 +3,25 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { printComanda } from "@/lib/printService";
-import type { TableOrderRequest, TableOrderRequestItem } from "@/types/database";
+import type { Table, TableOrderRequest, TableOrderRequestItem } from "@/types/database";
+
+export function useTenantTablesMap(enabled = true) {
+  const { tenantId } = useAuth();
+  return useQuery<Table[]>({
+    queryKey: ["all-tenant-tables", tenantId ?? "none"],
+    enabled: enabled && !!tenantId,
+    staleTime: 60000,
+    queryFn: async () => {
+      if (!tenantId) return [];
+      const { data, error } = await supabase
+        .from("tables")
+        .select("*")
+        .eq("tenant_id", tenantId);
+      if (error) return [];
+      return (data ?? []) as Table[];
+    },
+  });
+}
 
 export function usePendingTableRequests(enabled = true) {
   const { tenantId, hasModule } = useAuth();
@@ -41,7 +59,8 @@ export function usePendingTableRequests(enabled = true) {
   return useQuery<TableOrderRequest[]>({
     queryKey: ["table-order-requests", tenantId ?? "none"],
     enabled: active,
-    refetchInterval: 15000,
+    refetchInterval: active ? 5000 : false,
+    refetchIntervalInBackground: active,
     queryFn: async () => {
       if (!tenantId) return [];
       const { data, error } = await (supabase as any)

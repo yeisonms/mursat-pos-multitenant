@@ -7,6 +7,7 @@ import {
   Truck,
   AlertTriangle,
   Package,
+  UtensilsCrossed,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
@@ -17,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
 import { useLowStockSupplies, SUPPLY_CATEGORY_SHORT } from "@/hooks/useInventory";
 import { useLowStockProducts } from "@/hooks/useProducts";
+import { usePendingTableRequests, useTenantTablesMap } from "@/hooks/useTableOrderRequests";
+import { formatTableTitle } from "@/hooks/useTables";
 import { getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -47,14 +50,25 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
   const { role, hasModule } = useAuth();
   const navigate = useNavigate();
   const isAllowed = ["admin", "subadmin", "cajero"].includes(role || "");
+  const usesMesas = hasModule("usa_mesas");
+  const canSeeMesas = usesMesas && ["admin", "subadmin", "cajero", "mesero"].includes(role || "");
   const usesRecipes = hasModule("usa_recetas_insumos");
   const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
   const { notifications, markAllAsRead, clearAll } = useDeliveryNotificationStore();
   const { data: lowStockSupplies = [] } = useLowStockSupplies(isAllowed && usesRecipes);
   const { data: lowStockProducts = [] } = useLowStockProducts(isAllowed && usesDirectStock);
+  const { data: pendingTableRequests = [] } = usePendingTableRequests(canSeeMesas);
+  const { data: tenantTables = [] } = useTenantTablesMap(canSeeMesas);
 
   const [open, setOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"stock" | "deliveries">("stock");
+  const [activeTab, setActiveTab] = useState<"tables" | "stock" | "deliveries">(
+    canSeeMesas && !isAllowed ? "tables" : "stock"
+  );
+
+  const tableNameById = useMemo(
+    () => new Map(tenantTables.map((t) => [t.id, formatTableTitle(t.name)])),
+    [tenantTables]
+  );
 
   const lowStockAlerts = useMemo<UnifiedLowStockAlert[]>(() => {
     const productAlerts: UnifiedLowStockAlert[] = lowStockProducts.map((p) => ({
@@ -90,14 +104,15 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
     });
   }, [lowStockProducts, lowStockSupplies]);
 
-  if (!isAllowed) {
+  if (!isAllowed && !canSeeMesas) {
     return null;
   }
 
-  const unreadDeliveries = notifications.filter((n) => !n.read).length;
-  const lowStockCount = lowStockAlerts.length;
-  const hasOutOfStock = lowStockAlerts.some((item) => item.currentStock <= 0);
-  const totalBadgeCount = lowStockCount + unreadDeliveries;
+  const unreadDeliveries = isAllowed ? notifications.filter((n) => !n.read).length : 0;
+  const lowStockCount = isAllowed ? lowStockAlerts.length : 0;
+  const pendingTableCount = canSeeMesas ? pendingTableRequests.length : 0;
+  const hasOutOfStock = isAllowed && lowStockAlerts.some((item) => item.currentStock <= 0);
+  const totalBadgeCount = lowStockCount + unreadDeliveries + pendingTableCount;
 
   const stockDestinationUrl =
     lowStockProducts.length > 0 || !usesRecipes
@@ -108,16 +123,23 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
       ? "Ir a Productos y Stock Bajo"
       : "Ir a Inventario y Reposición";
 
-  const badgeColorClass = hasOutOfStock
-    ? "bg-destructive text-destructive-foreground"
-    : lowStockCount > 0
-    ? "bg-amber-500 text-white"
-    : "bg-emerald-500 text-white";
+  const badgeColorClass =
+    hasOutOfStock || pendingTableCount > 0
+      ? pendingTableCount > 0 && !hasOutOfStock
+        ? "bg-amber-500 text-white"
+        : "bg-destructive text-destructive-foreground"
+      : lowStockCount > 0
+      ? "bg-amber-500 text-white"
+      : "bg-emerald-500 text-white";
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (nextOpen) {
-      if (lowStockCount > 0 && unreadDeliveries === 0) {
+      if (pendingTableCount > 0) {
+        setActiveTab("tables");
+      } else if (!isAllowed) {
+        setActiveTab("tables");
+      } else if (lowStockCount > 0 && unreadDeliveries === 0) {
         setActiveTab("stock");
       } else if (unreadDeliveries > 0 && lowStockCount === 0) {
         setActiveTab("deliveries");
@@ -132,6 +154,9 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
       }
     }
   };
+
+  const tabCols =
+    isAllowed && canSeeMesas ? "grid-cols-3" : isAllowed ? "grid-cols-2" : "grid-cols-1";
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -184,55 +209,145 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
         </div>
 
         {/* Tab Switcher */}
-        <div className="grid grid-cols-2 border-b border-border bg-background">
-          <button
-            type="button"
-            onClick={() => setActiveTab("stock")}
-            className={cn(
-              "flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold border-b-2 transition-colors",
-              activeTab === "stock"
-                ? "border-primary text-primary bg-pastel-pink/25"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>Stock Bajo</span>
-            {lowStockCount > 0 && (
-              <span
-                className={cn(
-                  "px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none",
-                  hasOutOfStock
-                    ? "bg-destructive/15 text-destructive"
-                    : "bg-amber-100 text-amber-800"
-                )}
-              >
-                {lowStockCount}
-              </span>
-            )}
-          </button>
+        <div className={cn("grid border-b border-border bg-background", tabCols)}>
+          {canSeeMesas && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("tables")}
+              className={cn(
+                "flex items-center justify-center gap-1 py-2.5 text-xs font-semibold border-b-2 transition-colors",
+                activeTab === "tables"
+                  ? "border-primary text-primary bg-pastel-pink/25"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <UtensilsCrossed className="h-3.5 w-3.5" />
+              <span>Mesas</span>
+              {pendingTableCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none bg-amber-100 text-amber-800">
+                  {pendingTableCount}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("deliveries")}
-            className={cn(
-              "flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold border-b-2 transition-colors",
-              activeTab === "deliveries"
-                ? "border-primary text-primary bg-pastel-pink/25"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Truck className="h-3.5 w-3.5" />
-            <span>Domicilios</span>
-            {notifications.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none bg-emerald-100 text-emerald-800">
-                {notifications.length}
-              </span>
-            )}
-          </button>
+          {isAllowed && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("stock")}
+              className={cn(
+                "flex items-center justify-center gap-1 py-2.5 text-xs font-semibold border-b-2 transition-colors",
+                activeTab === "stock"
+                  ? "border-primary text-primary bg-pastel-pink/25"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>Stock Bajo</span>
+              {lowStockCount > 0 && (
+                <span
+                  className={cn(
+                    "px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none",
+                    hasOutOfStock
+                      ? "bg-destructive/15 text-destructive"
+                      : "bg-amber-100 text-amber-800"
+                  )}
+                >
+                  {lowStockCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {isAllowed && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("deliveries")}
+              className={cn(
+                "flex items-center justify-center gap-1 py-2.5 text-xs font-semibold border-b-2 transition-colors",
+                activeTab === "deliveries"
+                  ? "border-primary text-primary bg-pastel-pink/25"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Truck className="h-3.5 w-3.5" />
+              <span>Domicilios</span>
+              {notifications.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none bg-emerald-100 text-emerald-800">
+                  {notifications.length}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Body */}
-        {activeTab === "stock" ? (
+        {activeTab === "tables" ? (
+          <>
+            <ScrollArea className="max-h-80">
+              {pendingTableRequests.length === 0 ? (
+                <div className="py-8 px-4 text-center text-xs text-muted-foreground space-y-1">
+                  <UtensilsCrossed className="h-6 w-6 mx-auto text-muted-foreground/50 mb-1" />
+                  <p className="font-medium text-foreground">Sin pedidos pendientes</p>
+                  <p className="text-[11px]">
+                    Cuando un comensal envíe un pedido desde el QR de mesa, aparecerá aquí al instante.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-border">
+                  {pendingTableRequests.map((req) => {
+                    const tableLabel = tableNameById.get(req.table_id) || "MESA";
+                    const itemsSummary = (req.items || [])
+                      .map((it) => `${it.quantity}x ${it.product_name}`)
+                      .join(", ");
+                    return (
+                      <button
+                        key={req.id}
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          navigate(`/restaurant/tables?mesa=${req.table_id}`);
+                        }}
+                        className="w-full text-left px-4 py-3 hover:bg-amber-50/70 transition-colors space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-xs text-foreground truncate">
+                            {tableLabel}
+                            {req.diner_name ? ` · ${req.diner_name}` : ""}
+                          </span>
+                          <Badge className="text-[10px] rounded-full shrink-0 bg-amber-100 text-amber-800 hover:bg-amber-100 border border-amber-300">
+                            Pendiente
+                          </Badge>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span className="truncate">{itemsSummary}</span>
+                          <span className="font-bold text-foreground shrink-0">
+                            ${Number(req.total_amount || 0).toLocaleString("es-CO")}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </ScrollArea>
+
+            <div className="p-2 border-t border-border bg-muted/20">
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full h-8 text-xs font-semibold gap-1.5"
+                onClick={() => {
+                  setOpen(false);
+                  navigate("/restaurant/tables");
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Ir al Mapa de Mesas
+              </Button>
+            </div>
+          </>
+        ) : activeTab === "stock" ? (
           <>
             <ScrollArea className="max-h-80">
               {lowStockAlerts.length === 0 ? (
