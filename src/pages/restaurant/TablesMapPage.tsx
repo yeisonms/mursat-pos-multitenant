@@ -316,6 +316,7 @@ export default function TablesMapPage() {
       qc.invalidateQueries({ queryKey: ["active-orders"] });
       qc.invalidateQueries({ queryKey: ["tables"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
+      qc.invalidateQueries({ queryKey: ["committed-stock"] });
       toast.success("Mesa cerrada y cobro registrado");
       setCheckoutOpen(false);
 

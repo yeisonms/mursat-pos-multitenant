@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  applyCommittedStockToProducts,
   evaluateStockAddition,
   getCartQuantityForProduct,
   hasDirectStockControl,
@@ -171,5 +172,41 @@ describe("stockValidation — Control de stock en POS y Tienda Online", () => {
     });
     expect(catErr.title).toContain("categoría no se puede eliminar");
     expect(catErr.description).toContain("productos");
+  });
+
+  it("resta el stock comprometido en órdenes abiertas solo a productos con control directo", () => {
+    const water: StockTrackedProduct = {
+      id: "prod-water",
+      name: "Agua Embotellada 600ml",
+      inventory_mode: "direct",
+      track_inventory: true,
+      stock_quantity: 23,
+    };
+    const committedMap = {
+      "prod-water": 23,
+      "prod-helado": 5,
+    };
+
+    const adjusted = applyCommittedStockToProducts(
+      [water, HELADO_RECIPE_PRODUCT],
+      committedMap
+    );
+    expect(adjusted[0].stock_quantity).toBe(0);
+    expect(adjusted[1].stock_quantity).toBe(0);
+
+    const check = evaluateStockAddition({
+      product: adjusted[0],
+      requestedTotalForProduct: 1,
+      blockOutOfStock: true,
+    });
+    expect(check.allowed).toBe(false);
+    expect(check.status).toBe("blocked");
+    expect(check.message).toContain("agotado");
+
+    const partial = applyCommittedStockToProducts([water], { "prod-water": 20 });
+    expect(partial[0].stock_quantity).toBe(3);
+
+    const overCommitted = applyCommittedStockToProducts([water], { "prod-water": 30 });
+    expect(overCommitted[0].stock_quantity).toBe(0);
   });
 });

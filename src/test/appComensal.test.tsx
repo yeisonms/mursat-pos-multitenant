@@ -529,4 +529,73 @@ describe("QR Único y App Comensal V1", () => {
     expect(screen.queryByText(/MESA Mesa 1/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Se omitieron 1 mesa\(s\) fuera de la cuadrícula/i)).toBeInTheDocument();
   });
+
+  it("TableDinerPage muestra badge Agotado y Quedan X para productos con control directo", async () => {
+    mockRpc.mockImplementationOnce(async () => ({
+      data: {
+        tenant: mockTenant,
+        info: {
+          id: "t-bistro",
+          restaurant_name: "Bistró Central",
+          description: "Bistró Central",
+        },
+        table: mockTables[0],
+        qr_categories: mockQrCategories,
+        app_categories: mockAppCategories,
+        products: [
+          {
+            ...mockProducts[1],
+            id: "prod-agua-0",
+            name: "Agua Agotada",
+            inventory_mode: "direct",
+            track_inventory: true,
+            stock_quantity: 0,
+          },
+          {
+            ...mockProducts[1],
+            id: "prod-agua-3",
+            name: "Agua Poca",
+            inventory_mode: "direct",
+            track_inventory: true,
+            stock_quantity: 3,
+          },
+        ],
+        modifier_groups: [],
+        modifier_options: [],
+        product_modifiers: [],
+        current_order: null,
+        current_order_items: [],
+        recent_requests: [],
+      },
+      error: null,
+    }));
+
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <CartProvider>
+          <MemoryRouter initialEntries={["/t/bistro-central/mesa/tok-mesa-4"]}>
+            <Routes>
+              <Route path="/t/:slug/mesa/:tableToken" element={<TableDinerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </CartProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Mesa 4")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("Pedir a mi Mesa"));
+
+    expect(screen.getByText("Agua Agotada")).toBeInTheDocument();
+    expect(screen.getByText("Agotado")).toBeInTheDocument();
+    expect(screen.getByText("Agua Poca")).toBeInTheDocument();
+    expect(screen.getByText("Quedan 3")).toBeInTheDocument();
+
+    // Intentar abrir producto agotado en modo Pedir no debe abrir modal
+    fireEvent.click(screen.getByText("Agua Agotada"));
+    expect(screen.queryByRole("button", { name: /Agregar a mi pedido/i })).not.toBeInTheDocument();
+  });
 });

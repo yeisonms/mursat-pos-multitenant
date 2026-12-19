@@ -267,6 +267,7 @@ export function useApproveTableRequest() {
       qc.invalidateQueries({ queryKey: ["order-items", vars.request.order_id] });
       qc.invalidateQueries({ queryKey: ["order-items"] });
       qc.invalidateQueries({ queryKey: ["tables"] });
+      qc.invalidateQueries({ queryKey: ["committed-stock"] });
     },
   });
 }

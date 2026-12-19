@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFavoriteProducts, useSearchProducts } from "@/hooks/useOrders";
 import { useProducts, findProductByBarcodeOrSku } from "@/hooks/useProducts";
+import { useCommittedStock } from "@/hooks/useCommittedStock";
 import { useProductModifierGroups } from "@/hooks/useModifiers";
 import { useCategories } from "@/hooks/useCategories";
 import { useAuth } from "@/contexts/AuthContext";
@@ -26,6 +27,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  applyCommittedStockToProducts,
   evaluateStockAddition,
   getAvailableStock,
   getCartQuantityForProduct,
@@ -142,9 +144,14 @@ export function OrderStep2({
   const blockOutOfStock = hasModule("bloquear_venta_sin_stock");
 
   const { data: allProducts = [] } = useProducts();
+  const { data: committedStockMap = {} } = useCommittedStock();
+  const effectiveProducts = useMemo(
+    () => applyCommittedStockToProducts(allProducts, committedStockMap),
+    [allProducts, committedStockMap]
+  );
   const productsById = useMemo(
-    () => new Map(allProducts.map((p) => [p.id, p])),
-    [allProducts]
+    () => new Map(effectiveProducts.map((p) => [p.id, p])),
+    [effectiveProducts]
   );
   const { data: favorites = [], isLoading: loadFav } = useFavoriteProducts();
   const { data: searchResults = [] } = useSearchProducts(search);

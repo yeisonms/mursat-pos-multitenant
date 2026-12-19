@@ -497,17 +497,24 @@ export default function TableDinerPage() {
                               : "hover:shadow-md cursor-pointer"
                           }`}
                         >
-                          <div className="w-24 h-24 shrink-0 bg-gray-50 relative">
+                          <div className="w-24 h-24 shrink-0 bg-gray-50 relative overflow-hidden">
                             {product.image_url ? (
                               <img
                                 src={product.image_url}
                                 alt={product.name}
-                                className="w-full h-full object-cover"
+                                className={`w-full h-full object-cover ${
+                                  isSoldOut ? "grayscale" : ""
+                                }`}
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-[11px] text-gray-400">
                                 Sin imagen
                               </div>
+                            )}
+                            {isSoldOut && (
+                              <span className="absolute top-1.5 left-1.5 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow">
+                                Agotado
+                              </span>
                             )}
                           </div>
                           <div className="p-3 flex-1 flex flex-col justify-between min-w-0">
@@ -521,12 +528,19 @@ export default function TableDinerPage() {
                                 </p>
                               )}
                             </div>
-                            <div className="flex items-center justify-between mt-1.5">
-                              <span className="text-sm font-extrabold text-gray-900">
-                                {formatPrice(product.price)}
-                              </span>
+                            <div className="flex items-center justify-between mt-1.5 gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-extrabold text-gray-900">
+                                  {formatPrice(product.price)}
+                                </span>
+                                {isTrackedDirect && !isSoldOut && availStock <= 5 && (
+                                  <span className="text-[11px] font-semibold text-amber-700">
+                                    Quedan {availStock}
+                                  </span>
+                                )}
+                              </div>
                               {isOrderMode && !isSoldOut && (
-                                <span className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center">
+                                <span className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
                                   <Plus className="w-4 h-4" />
                                 </span>
                               )}

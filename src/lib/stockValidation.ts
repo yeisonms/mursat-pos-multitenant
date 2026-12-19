@@ -32,6 +32,26 @@ export function getAvailableStock(
   return Number(product?.stock_quantity ?? 0);
 }
 
+/**
+ * Resta el stock comprometido en órdenes abiertas (aún sin cobrar/descontar en Kardex)
+ * para calcular el stock disponible real de productos con control directo 1 a 1.
+ */
+export function applyCommittedStockToProducts<T extends StockTrackedProduct>(
+  products: T[],
+  committedByProductId: Record<string, number>
+): T[] {
+  return products.map((product) => {
+    if (!hasDirectStockControl(product)) return product;
+    const committed = Number(committedByProductId[product.id] ?? 0);
+    if (committed <= 0) return product;
+    const netStock = Math.max(
+      0,
+      Math.round((getAvailableStock(product) - committed) * 1000) / 1000
+    );
+    return { ...product, stock_quantity: netStock };
+  });
+}
+
 export function getCartQuantityForProduct(
   cart: Array<{ product_id: string; quantity: number }>,
   productId: string,
