@@ -688,6 +688,7 @@ export default function TablesMapPage() {
                     }}
                     onMoveTable={() => setMoveTableOpen(true)}
                     onSplitSuccess={handleSplitSuccess}
+                    onOrderCancelled={() => setActiveOrderId(null)}
                   />
                 ) : (
                   <>
@@ -780,6 +781,7 @@ export default function TablesMapPage() {
                   }}
                   onMoveTable={() => setMoveTableOpen(true)}
                   onSplitSuccess={handleSplitSuccess}
+                  onOrderCancelled={() => setActiveOrderId(null)}
                 />
               </div>
             ) : (
@@ -833,6 +835,7 @@ export default function TablesMapPage() {
                 }}
                 onMoveTable={() => setMoveTableOpen(true)}
                 onSplitSuccess={handleSplitSuccess}
+                onOrderCancelled={() => setActiveOrderId(null)}
               />
             ) : (
               renderTableDashboard()

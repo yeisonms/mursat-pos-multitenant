@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useHasPermission } from "@/hooks/useRolePermissions";
-import { Search, Plus, Check, Pencil, X, Minus, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw, MessageCircle, Phone } from "lucide-react";
+import { Search, Plus, Check, Pencil, X, Minus, Loader2, ArrowRightLeft, Printer, Scissors, RefreshCcw, MessageCircle, Phone, Ban } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +26,8 @@ import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SplitBillDialog } from "./SplitBillDialog";
+import { CancelOrderDialog } from "./CancelOrderDialog";
+import { canCancelOpenOrderByRole, isOpenOrderStatus } from "@/lib/orderCancellation";
 
 interface Props {
   order: Order;
@@ -33,22 +35,26 @@ interface Props {
   onCheckout: (order: Order, activeTotal: number) => void;
   onMoveTable?: () => void;
   onSplitSuccess?: (newOrderId: string) => void;
+  onOrderCancelled?: (order: Order) => void;
 }
 
-export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, onSplitSuccess }: Props) {
+export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, onSplitSuccess, onOrderCancelled }: Props) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { tenant } = useAuth();
+  const { tenant, role, isSuperadmin } = useAuth();
   const { info: restaurantInfo } = useRestaurantInfo();
   const [cancelItem, setCancelItem] = useState<OrderItemRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelQty, setCancelQty] = useState(1);
   const [wasPreparedWaste, setWasPreparedWaste] = useState(false);
+  const [cancelOrderOpen, setCancelOrderOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [editClientOpen, setEditClientOpen] = useState(false);
   const [editingClientName, setEditingClientName] = useState("");
   const [savingClient, setSavingClient] = useState(false);
   const { data: canCharge = false } = useHasPermission("charge_table");
+  const canCancelOrder =
+    canCancelOpenOrderByRole(role, isSuperadmin) && isOpenOrderStatus(order.status);
 
   const { data: items = [], isLoading: loadingItems } = useOrderItems(order.id);
   const cancelItemMut = useCancelOrderItem();
@@ -227,6 +233,17 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
           <Button onClick={() => { setEditingClientName(order.client_name || ""); setEditClientOpen(true); }} size="icon" variant="ghost" className="h-9 w-9 text-primary hover:bg-primary/20 hover:text-primary rounded-full transition-colors" title="Editar Cliente">
             <Pencil className="h-4 w-4" />
           </Button>
+          {canCancelOrder && (
+            <Button
+              onClick={() => setCancelOrderOpen(true)}
+              size="icon"
+              variant="ghost"
+              className="h-9 w-9 text-destructive hover:bg-destructive/15 hover:text-destructive rounded-full transition-colors"
+              title={order.type === "domicilio" ? "Cancelar domicilio" : "Cancelar orden"}
+            >
+              <Ban className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -386,6 +403,18 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
             </>
           )}
         </div>
+        {canCancelOrder && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCancelOrderOpen(true)}
+            className="mt-2.5 w-full h-9 rounded-xl text-xs font-semibold gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Ban className="h-3.5 w-3.5" />
+            {order.type === "domicilio" ? "Cancelar Domicilio" : "Cancelar Orden"}
+          </Button>
+        )}
       </div>
 
       {/* Edit client dialog */}
@@ -562,6 +591,14 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
         onSplitSuccess={(newId) => {
           if (onSplitSuccess) onSplitSuccess(newId);
         }}
+      />
+
+      <CancelOrderDialog
+        open={cancelOrderOpen}
+        onOpenChange={setCancelOrderOpen}
+        order={order}
+        activeItemsCount={activeItems.reduce((acc, i) => acc + i.quantity, 0)}
+        onSuccess={() => onOrderCancelled?.(order)}
       />
     </div>
   );

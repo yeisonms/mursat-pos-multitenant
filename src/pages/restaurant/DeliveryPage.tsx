@@ -687,6 +687,7 @@ export default function DeliveryPage() {
               <OrderDetailPanel
                 order={selectedOrder}
                 onCheckout={(order) => setCheckoutOrder(order)}
+                onOrderCancelled={() => setSelectedOrderId(null)}
               />
             </div>
           </div>
@@ -820,6 +821,7 @@ export default function DeliveryPage() {
                 <OrderDetailPanel
                   order={selectedOrder}
                   onCheckout={(order) => setCheckoutOrder(order)}
+                  onOrderCancelled={() => setSelectedOrderId(null)}
                 />
               </div>
             </div>

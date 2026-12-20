@@ -74,7 +74,7 @@ export function useAddOrderItem() {
   });
 }
 
-async function computeItemSupplyQuantities(params: {
+export async function computeItemSupplyQuantities(params: {
   productId: string;
   quantity: number;
   modifiers: any[];

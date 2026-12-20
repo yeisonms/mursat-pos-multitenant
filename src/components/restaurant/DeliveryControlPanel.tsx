@@ -16,6 +16,7 @@ import {
   MapPin,
   Phone,
   RotateCcw,
+  Ban,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -54,6 +55,11 @@ import {
 } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
+import { CancelOrderDialog } from "@/components/restaurant/CancelOrderDialog";
+import {
+  canCancelOpenOrderByRole,
+  isOpenOrderStatus,
+} from "@/lib/orderCancellation";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -67,11 +73,12 @@ type StateFilter = "all" | "entregados" | "en_ruta";
 type SettleFilter = "all" | "pending" | "settled";
 
 export function DeliveryControlPanel() {
-  const { user, role } = useAuth();
+  const { user, role, isSuperadmin } = useAuth();
   const qc = useQueryClient();
 
   const isDriverOnly = role === "domiciliario";
   const canSettle = ["admin", "subadmin", "cajero"].includes(role || "");
+  const canCancelOpen = canCancelOpenOrderByRole(role, isSuperadmin);
 
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [driverFilter, setDriverFilter] = useState<string>("all");
@@ -80,6 +87,7 @@ export function DeliveryControlPanel() {
   const [settleFilter, setSettleFilter] = useState<SettleFilter>("all");
   const [search, setSearch] = useState("");
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<Order | null>(null);
   const [reconcileOpen, setReconcileOpen] = useState(false);
 
   const fromIso = startOfDay(selectedDate).toISOString();
@@ -1008,10 +1016,36 @@ export function DeliveryControlPanel() {
                   </span>
                 </div>
               </div>
+
+              {canCancelOpen && isOpenOrderStatus(detailOrder.status) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCancelOrderTarget(detailOrder)}
+                  className="w-full h-9 text-xs font-semibold gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Cancelar Domicilio
+                </Button>
+              )}
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      <CancelOrderDialog
+        open={!!cancelOrderTarget}
+        onOpenChange={(open) => {
+          if (!open) setCancelOrderTarget(null);
+        }}
+        order={cancelOrderTarget}
+        activeItemsCount={detailItems.reduce((acc, i) => acc + Number(i.quantity || 0), 0)}
+        onSuccess={() => {
+          setCancelOrderTarget(null);
+          setDetailOrder(null);
+        }}
+      />
 
       {canSettle && (
         <TransferReconciliationDialog

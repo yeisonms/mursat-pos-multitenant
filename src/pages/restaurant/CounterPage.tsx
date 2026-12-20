@@ -460,6 +460,7 @@ export default function CounterPage() {
                 order={selectedOrder}
                 waiterName={waiterName}
                 onCheckout={(order) => setCheckoutOrder(order)}
+                onOrderCancelled={() => setSelectedOrderId(null)}
               />
             </div>
           </div>
@@ -742,6 +743,7 @@ export default function CounterPage() {
               order={selectedOrder}
               waiterName={waiterName}
               onCheckout={(order) => setCheckoutOrder(order)}
+              onOrderCancelled={() => setSelectedOrderId(null)}
             />
           ) : isExpressRetail ? (
             <>

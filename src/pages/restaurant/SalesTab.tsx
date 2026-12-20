@@ -1,30 +1,26 @@
 import { useState, useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
-import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, AlertTriangle, ArrowLeftRight } from "lucide-react";
+import { CalendarIcon, Loader2, Printer, Filter, ArrowLeft, FileSpreadsheet, RotateCcw, ArrowLeftRight, Ban } from "lucide-react";
 import {
   computeSalesPaymentBreakdown,
   exportSalesToExcel,
   type OrderPaymentSlice,
 } from "@/lib/salesExport";
 import { printSaleReceiptSmart } from "@/lib/printService";
-import { voidOrderCreditCharges } from "@/lib/creditUtils";
 import { ChangePaymentMethodDialog } from "@/components/restaurant/ChangePaymentMethodDialog";
+import { CancelOrderDialog } from "@/components/restaurant/CancelOrderDialog";
+import {
+  canCancelOrVoidOrder,
+  canVoidClosedOrderByRole,
+  isClosedOrderStatus,
+  isOpenOrderStatus,
+} from "@/lib/orderCancellation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -75,13 +71,10 @@ const typeLabels: Record<string, string> = { mesa: "Mesas", domicilio: "Domicili
 
 export default function SalesTab() {
   const isMobile = useIsMobile();
-  const qc = useQueryClient();
   const { tenant, tenantId, role, isSuperadmin } = useAuth();
-  const canVoidSales = isSuperadmin || role === "admin" || role === "subadmin";
+  const canVoidClosedSales = canVoidClosedOrderByRole(role, isSuperadmin);
   const { info: restaurantInfo } = useRestaurantInfo();
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
-  const [voidReason, setVoidReason] = useState("");
-  const [voiding, setVoiding] = useState(false);
   const [changePaymentOpen, setChangePaymentOpen] = useState(false);
   const now = new Date();
   const [hourFilter, setHourFilter] = useState("hora_cierre");
@@ -249,6 +242,11 @@ export default function SalesTab() {
   }, [filtered, paymentsByOrderId]);
 
   const selectedOrder = filtered.find((o) => o.id === selectedOrderId);
+  const selectedIsOpen = selectedOrder ? isOpenOrderStatus(selectedOrder.status) : false;
+  const selectedIsClosed = selectedOrder ? isClosedOrderStatus(selectedOrder.status) : false;
+  const canCancelSelectedOrder = selectedOrder
+    ? canCancelOrVoidOrder({ status: selectedOrder.status, role, isSuperadmin })
+    : false;
 
   const { data: orderItems = [], isLoading: loadingItems } = useQuery({
     queryKey: ["order-items", selectedOrderId],
@@ -280,62 +278,6 @@ export default function SalesTab() {
     },
     enabled: !!selectedOrderId,
   });
-
-  const handleConfirmVoidSale = async () => {
-    if (!selectedOrder) return;
-    const cleanReason = voidReason.trim();
-    if (cleanReason.length < 3) {
-      toast.error("Ingresa el motivo de la anulación o devolución.");
-      return;
-    }
-
-    setVoiding(true);
-    try {
-      const { error: delPayErr } = await supabase
-        .from("payments")
-        .delete()
-        .eq("order_id", selectedOrder.id);
-      if (delPayErr) throw delPayErr;
-
-      await voidOrderCreditCharges(selectedOrder.id, tenantId);
-
-      const { error: ordErr } = await supabase
-        .from("orders")
-        .update({
-          status: "cancelado",
-          rejection_reason: cleanReason,
-        })
-        .eq("id", selectedOrder.id);
-      if (ordErr) throw ordErr;
-
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["sales-orders"] }),
-        qc.invalidateQueries({ queryKey: ["sales-orders-payments"] }),
-        qc.invalidateQueries({ queryKey: ["sales-order-payments"] }),
-        qc.invalidateQueries({ queryKey: ["orders"] }),
-        qc.invalidateQueries({ queryKey: ["products"] }),
-        qc.invalidateQueries({ queryKey: ["supply_items"] }),
-        qc.invalidateQueries({ queryKey: ["inventory_movements"] }),
-        qc.invalidateQueries({ queryKey: ["product_kardex_movements"] }),
-        qc.invalidateQueries({ queryKey: ["cash-registers"] }),
-        qc.invalidateQueries({ queryKey: ["cash-register-payments"] }),
-        qc.invalidateQueries({ queryKey: ["credit-transactions"] }),
-        qc.invalidateQueries({ queryKey: ["credit-balance"] }),
-        qc.invalidateQueries({ queryKey: ["profitability-orders"] }),
-        qc.invalidateQueries({ queryKey: ["profitability-movements"] }),
-      ]);
-
-      toast.success(`Venta #${selectedOrder.order_number} anulada`, {
-        description: "El inventario fue revertido en Kardex y el pago descontado del arqueo.",
-      });
-      setVoidDialogOpen(false);
-      setVoidReason("");
-    } catch (err: any) {
-      toast.error(err?.message || "No se pudo anular la venta");
-    } finally {
-      setVoiding(false);
-    }
-  };
 
   const statusBorderColor = (status: string) => {
     if (["cerrado", "entregado"].includes(status)) return "border-l-green-500";
@@ -583,31 +525,40 @@ export default function SalesTab() {
           <span className="text-xs text-muted-foreground">Total:</span>
           <span className="text-base font-bold text-foreground">${selectedOrder.total_amount.toLocaleString()}</span>
         </div>
-        {canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+        {(canCancelSelectedOrder || (canVoidClosedSales && selectedIsClosed)) && (
           <div className="space-y-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setChangePaymentOpen(true)}
-              className="w-full h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              Cambiar Método de Pago
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setVoidReason("");
-                setVoidDialogOpen(true);
-              }}
-              className="w-full h-8 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Anular Venta / Devolución
-            </Button>
+            {canVoidClosedSales && selectedIsClosed && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setChangePaymentOpen(true)}
+                className="w-full h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                Cambiar Método de Pago
+              </Button>
+            )}
+            {canCancelSelectedOrder && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setVoidDialogOpen(true)}
+                className="w-full h-8 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                {selectedIsOpen ? (
+                  <Ban className="h-3.5 w-3.5" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+                {selectedIsOpen
+                  ? selectedOrder.type === "domicilio"
+                    ? "Cancelar Domicilio en Curso"
+                    : "Anular Orden en Curso"
+                  : "Anular Venta / Devolución"}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -788,18 +739,25 @@ export default function SalesTab() {
             {selectedOrder ? `Venta #${selectedOrder.order_number}` : "Venta"}
           </h2>
           <div className="flex items-center gap-0.5">
-            {selectedOrder && canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+            {selectedOrder && canCancelSelectedOrder && (
               <Button
                 variant="ghost"
                 size="icon"
-                title="Anular Venta / Devolución"
-                onClick={() => {
-                  setVoidReason("");
-                  setVoidDialogOpen(true);
-                }}
+                title={
+                  selectedIsOpen
+                    ? selectedOrder.type === "domicilio"
+                      ? "Cancelar Domicilio en Curso"
+                      : "Anular Orden en Curso"
+                    : "Anular Venta / Devolución"
+                }
+                onClick={() => setVoidDialogOpen(true)}
                 className="h-7 w-7 text-primary-foreground hover:bg-white/15"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                {selectedIsOpen ? (
+                  <Ban className="h-3.5 w-3.5" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
               </Button>
             )}
             {selectedOrder && (
@@ -834,18 +792,25 @@ export default function SalesTab() {
               </Button>
               <h2 className="text-sm font-bold uppercase tracking-wide text-primary-foreground">Venta #{selectedOrder?.order_number}</h2>
               <div className="flex items-center gap-0.5">
-                {selectedOrder && canVoidSales && ["cerrado", "entregado"].includes(selectedOrder.status) && (
+                {selectedOrder && canCancelSelectedOrder && (
                   <Button
                     variant="ghost"
                     size="icon"
-                    title="Anular Venta / Devolución"
-                    onClick={() => {
-                      setVoidReason("");
-                      setVoidDialogOpen(true);
-                    }}
+                    title={
+                      selectedIsOpen
+                        ? selectedOrder.type === "domicilio"
+                          ? "Cancelar Domicilio en Curso"
+                          : "Anular Orden en Curso"
+                        : "Anular Venta / Devolución"
+                    }
+                    onClick={() => setVoidDialogOpen(true)}
                     className="h-7 w-7 text-primary-foreground hover:bg-white/15"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    {selectedIsOpen ? (
+                      <Ban className="h-3.5 w-3.5" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
                   </Button>
                 )}
                 <Button
@@ -872,69 +837,16 @@ export default function SalesTab() {
         paymentMethods={paymentMethods}
       />
 
-      {/* Modal de confirmación de anulación / devolución */}
-      <Dialog open={voidDialogOpen} onOpenChange={(o) => { if (!voiding) setVoidDialogOpen(o); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangle className="h-5 w-5" />
-              Anular Venta #{selectedOrder?.order_number}
-            </DialogTitle>
-            <DialogDescription>
-              Esta acción revertirá automáticamente el stock en el Kardex y descontará el cobro del Arqueo de Caja del turno.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-1">
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
-              <p className="font-semibold">Resumen de reversión:</p>
-              <p>• Monto a anular: <strong>${Number(selectedOrder?.total_amount ?? 0).toLocaleString("es-CO")}</strong> ({selectedOrder?.payment_method || "Sin medio"})</p>
-              <p>• Artículos: <strong>{orderItems.reduce((acc, i) => acc + Number(i.quantity || 0), 0)} und</strong> retornarán al inventario.</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="void-reason" className="text-xs font-semibold">
-                Motivo de anulación o devolución *
-              </Label>
-              <div className="flex flex-wrap gap-1.5 pb-1">
-                {["Devolución del cliente", "Error de cobro / medio de pago", "Venta duplicada"].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setVoidReason(preset)}
-                    className="text-[11px] px-2.5 py-1 rounded-full bg-secondary hover:bg-secondary/80 text-foreground transition-colors"
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-              <Textarea
-                id="void-reason"
-                rows={2}
-                value={voidReason}
-                onChange={(e) => setVoidReason(e.target.value)}
-                placeholder="Describe brevemente por qué se anula esta venta..."
-                className="text-sm"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setVoidDialogOpen(false)} disabled={voiding}>
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleConfirmVoidSale}
-              disabled={voiding || voidReason.trim().length < 3}
-              className="gap-1.5"
-            >
-              {voiding ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-              Confirmar Anulación
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Modal de confirmación de cancelación / anulación */}
+      <CancelOrderDialog
+        open={voidDialogOpen}
+        onOpenChange={setVoidDialogOpen}
+        order={selectedOrder ?? null}
+        activeItemsCount={orderItems
+          .filter((i) => (i as any).status !== "cancelado")
+          .reduce((acc, i) => acc + Number(i.quantity || 0), 0)}
+        totalItemsCount={orderItems.reduce((acc, i) => acc + Number(i.quantity || 0), 0)}
+      />
     </div>
   );
 }
