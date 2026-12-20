@@ -328,4 +328,15 @@ app.listen(PORT, () => {
   console.log(`Modes: TCP/IP (LAN) + Windows RAW USB/BT (${IS_WINDOWS ? 'ACTIVE' : 'OFF'})`);
   console.log('=================================');
   console.log('Keep this window open to enable silent TCP & USB printing.');
+
+  // Pre-calentar worker PowerShell para que la primera consulta /printers o impresión USB sea instantánea
+  if (IS_WINDOWS) {
+    setTimeout(() => {
+      try {
+        ensureWindowsWorker();
+      } catch (err) {
+        console.error('[WORKER PREWARM ERROR]', err.message);
+      }
+    }, 250);
+  }
 });

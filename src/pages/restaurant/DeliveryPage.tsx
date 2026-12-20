@@ -40,7 +40,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationStore";
 import { getDeliveryPersonId, buildDriverOnWayWhatsAppUrl } from "@/lib/deliveryUtils";
 import { recordOrderCreditCharge } from "@/lib/creditUtils";
-import type { Order } from "@/types/database";
+import { printSaleReceiptSmart } from "@/lib/printService";
+import type { Order, OrderItem } from "@/types/database";
 import { format, startOfDay, endOfDay } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -61,7 +62,8 @@ const statusFilters = [
 
 export default function DeliveryPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
-  const { user, role, tenant, tenantId } = useAuth();
+  const { user, role, tenant, tenantId, hasModule } = useAuth();
+  const autoPrintReceipt = hasModule("auto_impresion_recibo");
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -223,6 +225,17 @@ export default function DeliveryPage() {
 
   const handleCheckout = async (data: CheckoutConfirmData) => {
     if (!checkoutOrder) return;
+    const orderSnapshot = checkoutOrder;
+    const itemsSnapshot: OrderItem[] = checkoutActiveItems.map((item) => ({
+      id: item.id,
+      order_id: item.order_id ?? orderSnapshot.id,
+      product_id: item.product_id,
+      product_name: item.product_name,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+      notes: item.notes ?? null,
+      modifiers: item.modifiers ?? [],
+    }));
     setClosing(true);
     try {
       // Marcar localmente antes del UPDATE para evitar duplicar el chime de notificación en este mismo equipo
@@ -334,12 +347,66 @@ export default function DeliveryPage() {
         qc.invalidateQueries({ queryKey: ["credit-balance"] });
       }
 
+      const netItemsSubtotal = Math.max(0, consumedTotal - effectiveDiscount);
+      const triggerReceiptPrint = () => {
+        void printSaleReceiptSmart({
+          tenantId,
+          tenantSettings: tenant?.settings,
+          order: {
+            ...orderSnapshot,
+            status: "cerrado",
+            // En buildSaleSummaryHtml se suma total_amount + delivery_fee + tip_amount
+            total_amount: netItemsSubtotal,
+            delivery_fee: orderSnapshot.delivery_fee,
+            tip_amount: data.tipAmount,
+            closed_at: closedAtIso,
+            payment_method: data.paymentMethod,
+            delivery_person_id: effectiveDriverId,
+            customer_id: data.creditCustomer?.id ?? orderSnapshot.customer_id,
+            client_name: data.creditCustomer?.name ?? orderSnapshot.client_name,
+          },
+          items: itemsSnapshot,
+          staffName:
+            (effectiveDriverId ? profileNameMap[effectiveDriverId] : undefined) ||
+            user?.email ||
+            "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      };
+
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["delivered-orders-today"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
       toast.success(
-        `Domicilio #${checkoutOrder.order_number} entregado (${data.paymentMethod})`
+        `Domicilio #${orderSnapshot.order_number} entregado (${data.paymentMethod})`,
+        !data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : undefined
       );
+      if (data.printReceipt) {
+        triggerReceiptPrint();
+      }
       setCheckoutOrder(null);
       setSelectedOrderId(null);
     } catch (err: any) {
@@ -358,6 +425,7 @@ export default function DeliveryPage() {
       consumedTotal={consumedTotal + (checkoutOrder?.delivery_fee ?? 0)}
       closing={closing}
       tipRate={tipRate}
+      defaultPrintReceipt={autoPrintReceipt}
       initialCustomerId={checkoutOrder?.customer_id}
       onConfirm={handleCheckout}
     />

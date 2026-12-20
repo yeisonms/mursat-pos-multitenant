@@ -306,7 +306,7 @@ export async function fetchLocalWindowsPrinters(): Promise<{
   error?: string;
 }> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch("http://localhost:8081/printers", {
       method: "GET",
@@ -667,20 +667,26 @@ async function sendViaHTTP(payload: Uint8Array, ip: string, port: number): Promi
  * Drops a formatted print job into the Supabase 'print_jobs' queue.
  * This is safe to call from any mobile phone or external device.
  */
-export async function printComanda(opts: PrintComandaOptions): Promise<void> {
+export async function printComanda(
+  opts: PrintComandaOptions,
+  tenantId?: string | null
+): Promise<boolean> {
   try {
     // Send to Supabase to be picked up by the desktop listener
-    const { error } = await supabase.from('print_jobs').insert({ 
+    const { error } = await supabase.from("print_jobs").insert({
+      ...(tenantId ? { tenant_id: tenantId } : {}),
       payload: opts as any,
-      status: 'pending'
+      status: "pending",
     });
     if (error) throw error;
     console.log("✅ Trabajo de impresión enviado a la nube");
+    return true;
   } catch (err) {
     console.error("❌ Error enviando trabajo de impresión:", err);
     toast.error("Error de impresión", {
       description: "No se pudo enviar el ticket a la cola en la nube.",
     });
+    return false;
   }
 }
 
@@ -900,7 +906,7 @@ export async function executePrintJob(
  * Convenience helper to pull an existing order and its active items from the database
  * and send them to printComanda(). Useful for printing web orders upon acceptance.
  */
-export async function reprintOrder(orderId: string): Promise<void> {
+export async function reprintOrder(orderId: string): Promise<boolean> {
   try {
     const { data: order, error: orderErr } = await supabase
       .from("orders")
@@ -910,7 +916,7 @@ export async function reprintOrder(orderId: string): Promise<void> {
 
     if (orderErr || !order) {
       console.error("❌ Elemento order no encontrado:", orderErr);
-      return;
+      return false;
     }
 
     const { data: itemsData, error: itemsErr } = await supabase
@@ -923,11 +929,11 @@ export async function reprintOrder(orderId: string): Promise<void> {
         )
       `)
       .eq("order_id", orderId)
-      .eq("status", "activo");
+      .neq("status", "cancelado");
 
     if (itemsErr || !itemsData || itemsData.length === 0) {
       console.warn("⚠️ Sin items para imprimir");
-      return;
+      return false;
     }
 
     let waiterName: string | undefined;
@@ -940,8 +946,25 @@ export async function reprintOrder(orderId: string): Promise<void> {
       waiterName = profile?.full_name || undefined;
     }
 
-    const typeLabel = order.type === "domicilio" ? "DOMICILIO" : order.type === "recoger" ? "RECOGER" : "MESA";
-    const orderLabel = `${typeLabel} #${order.order_number}`;
+    let orderLabel: string;
+    if (order.type === "domicilio") {
+      orderLabel = `DOMICILIO #${order.order_number}`;
+    } else if (order.type === "recoger") {
+      orderLabel = `MOSTRADOR #${order.order_number}`;
+    } else {
+      let tableName = "";
+      if (order.table_id) {
+        const { data: tbl } = await supabase
+          .from("tables")
+          .select("name")
+          .eq("id", order.table_id)
+          .maybeSingle();
+        tableName = tbl?.name || "";
+      }
+      orderLabel = tableName
+        ? `MESA ${tableName} #${order.order_number}`
+        : `MESA #${order.order_number}`;
+    }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const printItems: PrintItem[] = itemsData.map((row: any) => ({
@@ -953,19 +976,23 @@ export async function reprintOrder(orderId: string): Promise<void> {
       modifiers: row.modifiers || [],
     }));
 
-    await printComanda({
-      items: printItems,
-      orderLabel,
-      clientName: order.client_name || undefined,
-      waiterName,
-      orderType: order.type as "mesa" | "domicilio" | "recoger",
-      deliveryAddress: order.delivery_address,
-      deliveryPhone: order.delivery_phone,
-      generalNotes: order.general_notes,
-      totalAmount: order.total_amount,
-    });
+    return await printComanda(
+      {
+        items: printItems,
+        orderLabel,
+        clientName: order.client_name || undefined,
+        waiterName,
+        orderType: order.type as "mesa" | "domicilio" | "recoger",
+        deliveryAddress: order.delivery_address,
+        deliveryPhone: order.delivery_phone,
+        generalNotes: order.general_notes,
+        totalAmount: order.total_amount,
+      },
+      order.tenant_id
+    );
   } catch (err) {
     console.error("Error en reprintOrder:", err);
+    return false;
   }
 }
 

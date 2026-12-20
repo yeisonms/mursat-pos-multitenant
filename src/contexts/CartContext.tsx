@@ -62,7 +62,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const removeItem = useCallback((id: string) => {
-    setItems((prev) => prev.filter((i) => i !== id));
+    setItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
   const clearCart = useCallback(() => setItems([]), []);

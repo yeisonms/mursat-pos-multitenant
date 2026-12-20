@@ -14,7 +14,8 @@ import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/contexts/AuthContext";
-import { printComanda, printControlReceipt } from "@/lib/printService";
+import { printComanda, printControlReceipt, printSaleReceiptSmart } from "@/lib/printService";
+import type { Order, OrderItem } from "@/types/database";
 import { createRoot } from "react-dom/client";
 
 export default function TableTakeOrderPage() {
@@ -24,8 +25,9 @@ export default function TableTakeOrderPage() {
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
   const isMobile = useIsMobile();
-  const { role, user, tenantId, hasModule } = useAuth();
+  const { role, user, tenantId, tenant, hasModule } = useAuth();
   const usesKitchen = hasModule("usa_comandas_cocina");
+  const autoPrintReceipt = hasModule("auto_impresion_recibo");
   const canCheckout = role === "admin" || role === "cajero";
 
   const { data: order, isLoading: loadingOrder } = useQuery({
@@ -307,7 +309,7 @@ export default function TableTakeOrderPage() {
       // `consumedTotal` at the file scope maps to the *active* page order, not the override one.
       const { data: splitItems } = await supabase
         .from("order_items")
-        .select("quantity, unit_price")
+        .select("id, order_id, product_id, quantity, unit_price, notes, modifiers, products:product_id(name)")
         .eq("order_id", targetOrder.id)
         .neq("status", "cancelado");
 
@@ -315,13 +317,14 @@ export default function TableTakeOrderPage() {
       const effectiveDiscount = Math.max(0, Number(data.discountAmount || 0));
       const netSubtotal = Math.max(0, overrideConsumedTotal - effectiveDiscount);
 
+      const closedAt = new Date().toISOString();
       const { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
           total_amount: netSubtotal,
           tip_amount: data.tipAmount,
-          closed_at: new Date().toISOString(),
+          closed_at: closedAt,
           payment_method: data.paymentMethod,
           ...(data.creditCustomer
             ? {
@@ -364,7 +367,70 @@ export default function TableTakeOrderPage() {
         }
       }
 
-      toast.success("Pago registrado exitosamente");
+      const closedOrder: Order = {
+        ...(targetOrder as Order),
+        tenant_id: tenantId ?? targetOrder.tenant_id,
+        order_number: targetOrder.order_number ?? 0,
+        status: "cerrado",
+        total_amount: netSubtotal,
+        tip_amount: data.tipAmount,
+        closed_at: closedAt,
+        payment_method: data.paymentMethod,
+        customer_id: data.creditCustomer?.id ?? targetOrder.customer_id ?? null,
+        client_name: data.creditCustomer?.name ?? targetOrder.client_name ?? null,
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const receiptItems: OrderItem[] = (splitItems ?? []).map((it: any) => ({
+        id: it.id,
+        order_id: it.order_id ?? targetOrder.id,
+        product_id: it.product_id,
+        product_name: it.products?.name || "Producto",
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+        notes: it.notes ?? null,
+        modifiers: it.modifiers ?? [],
+      }));
+      const triggerReceiptPrint = () => {
+        void printSaleReceiptSmart({
+          tenantId,
+          tenantSettings: tenant?.settings,
+          order: closedOrder,
+          items: receiptItems,
+          tableName: order?.tables?.name,
+          staffName: currentProfile?.full_name || user?.email || "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      };
+
+      toast.success("Pago registrado exitosamente", {
+        ...(!data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : {}),
+      });
+      if (data.printReceipt) {
+        triggerReceiptPrint();
+      }
       qc.invalidateQueries({ queryKey: ["temp_orders"] });
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
@@ -476,6 +542,7 @@ export default function TableTakeOrderPage() {
               consumedTotal={checkoutOrderOverride.total_amount || 0}
               closing={closing}
               tipRate={tipRate}
+              defaultPrintReceipt={autoPrintReceipt}
               initialCustomerId={checkoutOrderOverride.customer_id}
               onConfirm={handleCheckout}
             />
@@ -488,6 +555,7 @@ export default function TableTakeOrderPage() {
               consumedTotal={consumedTotal}
               closing={closing}
               tipRate={tipRate}
+              defaultPrintReceipt={autoPrintReceipt}
               initialCustomerId={order?.customer_id}
               onConfirm={handleCheckout}
             />

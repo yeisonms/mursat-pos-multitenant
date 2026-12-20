@@ -19,7 +19,7 @@ import type { Order, Product } from "@/types/database";
 import { format } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { printComanda, printControlReceipt } from "@/lib/printService";
+import { reprintOrder, printControlReceipt } from "@/lib/printService";
 import { formatWhatsAppPhone } from "@/lib/deliveryUtils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
@@ -201,9 +201,12 @@ export function OrderDetailPanel({ order, waiterName, onCheckout, onMoveTable, o
         toast.error("No hay productos válidos para reimprimir.");
         return;
       }
-      const { error } = await supabase.from('cola_impresion').insert({ pedido_id: order.id });
-      if (error) throw error;
-      toast.success("Comanda enviada a reimpresión manual");
+      const ok = await reprintOrder(order.id);
+      if (ok) {
+        toast.success("Comanda enviada a reimpresión");
+      } else {
+        toast.error("No se pudo reimprimir la comanda");
+      }
     } catch (err: any) {
       console.error(err);
       toast.error("Error al solicitar reimpresión");

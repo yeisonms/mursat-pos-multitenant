@@ -232,7 +232,7 @@ export default function PrintListener() {
               `
               )
               .eq("order_id", orderId)
-              .eq("status", "activo");
+              .neq("status", "cancelado");
 
             if (itemsErr || !itemsData || itemsData.length === 0) return;
 
@@ -263,17 +263,20 @@ export default function PrintListener() {
               modifiers: row.modifiers || [],
             }));
 
-            await executePrintJob({
-              items: printItems,
-              orderLabel,
-              clientName: order.client_name || undefined,
-              waiterName,
-              orderType: order.type as "mesa" | "domicilio" | "recoger",
-              deliveryAddress: order.delivery_address,
-              deliveryPhone: order.delivery_phone,
-              generalNotes: order.general_notes,
-              totalAmount: order.total_amount,
-            });
+            await executePrintJob(
+              {
+                items: printItems,
+                orderLabel,
+                clientName: order.client_name || undefined,
+                waiterName,
+                orderType: order.type as "mesa" | "domicilio" | "recoger",
+                deliveryAddress: order.delivery_address,
+                deliveryPhone: order.delivery_phone,
+                generalNotes: order.general_notes,
+                totalAmount: order.total_amount,
+              },
+              tenantId
+            );
           } catch (err) {
             console.error("Error en reimpresión paralela:", err);
             toast.error("Error de Reimpresión", {

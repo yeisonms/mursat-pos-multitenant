@@ -67,9 +67,11 @@ export default function CartPanel({
                     </p>
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
                     className="shrink-0"
+                    aria-label={`Eliminar ${item.product_name}`}
                     onClick={() => removeItem(item.id)}
                   >
                     <Trash2 className="w-4 h-4" />

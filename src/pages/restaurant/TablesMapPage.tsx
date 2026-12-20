@@ -31,11 +31,11 @@ import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
 import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
 import { recordOrderCreditCharge } from "@/lib/creditUtils";
-import type { Table } from "@/types/database";
+import type { Order, OrderItem, Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { useFavoriteProducts } from "@/hooks/useOrders";
 import { usePendingTableRequests, useApproveTableRequest, useRejectTableRequest, useTenantTablesMap } from "@/hooks/useTableOrderRequests";
-import { printComanda } from "@/lib/printService";
+import { printComanda, printSaleReceiptSmart } from "@/lib/printService";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 
@@ -49,7 +49,8 @@ export default function TablesMapPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
-  const { user, role, tenantId } = useAuth();
+  const { user, role, tenantId, tenant, hasModule } = useAuth();
+  const autoPrintReceipt = hasModule("auto_impresion_recibo");
   const isMobile = useIsMobile();
   const { info: restaurantInfo } = useRestaurantInfo();
   const tipRate = restaurantInfo?.default_tip_percentage ?? 0;
@@ -223,10 +224,10 @@ export default function TablesMapPage() {
     if (!targetOrderId || !checkoutTable) return;
     setClosing(true);
     try {
-      // Get existing items total
+      // Get existing items total and details for receipt printing
       const { data: orderItems } = await supabase
         .from("order_items")
-        .select("quantity, unit_price")
+        .select("id, order_id, product_id, quantity, unit_price, notes, modifiers, products:product_id(name)")
         .eq("order_id", targetOrderId)
         .neq("status", "cancelado");
       const consumedTotal = (orderItems ?? []).reduce((s, i) => s + i.unit_price * i.quantity, 0);
@@ -260,13 +261,14 @@ export default function TablesMapPage() {
       const { error: payErr } = await supabase.from("payments").insert(paymentRows);
       if (payErr) throw payErr;
 
+      const closedAt = new Date().toISOString();
       const { error: orderErr } = await supabase
         .from("orders")
         .update({
           status: "cerrado",
           total_amount: netSubtotal,
           tip_amount: data.tipAmount,
-          closed_at: new Date().toISOString(),
+          closed_at: closedAt,
           payment_method: data.paymentMethod,
           ...(data.creditCustomer
             ? {
@@ -312,12 +314,90 @@ export default function TablesMapPage() {
         }
       }
 
+      const baseOrder = (checkoutOrderOverride ??
+        allActiveOrders.find((o) => o.id === targetOrderId)) as Partial<Order> | undefined;
+      const closedOrder: Order = {
+        ...(baseOrder as Order),
+        id: targetOrderId,
+        tenant_id: tenantId ?? baseOrder?.tenant_id,
+        order_number: baseOrder?.order_number ?? checkoutOrderNumber ?? 0,
+        table_id: checkoutTable.id,
+        waiter_id: baseOrder?.waiter_id ?? user?.id ?? null,
+        customer_id: data.creditCustomer?.id ?? baseOrder?.customer_id ?? null,
+        client_name: data.creditCustomer?.name ?? baseOrder?.client_name ?? null,
+        general_notes: baseOrder?.general_notes ?? null,
+        status: "cerrado",
+        type: (baseOrder?.type ?? "mesa") as Order["type"],
+        total_amount: netSubtotal,
+        tip_amount: data.tipAmount,
+        diner_count: baseOrder?.diner_count ?? null,
+        created_at: baseOrder?.created_at ?? closedAt,
+        closed_at: closedAt,
+        invoice_status: baseOrder?.invoice_status ?? null,
+        payment_method: data.paymentMethod,
+        delivery_address: baseOrder?.delivery_address ?? null,
+        delivery_phone: baseOrder?.delivery_phone ?? null,
+        delivery_fee: baseOrder?.delivery_fee ?? null,
+        rejection_reason: baseOrder?.rejection_reason ?? null,
+        estimated_time: baseOrder?.estimated_time ?? null,
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const receiptItems: OrderItem[] = (orderItems ?? []).map((it: any) => ({
+        id: it.id,
+        order_id: it.order_id ?? targetOrderId,
+        product_id: it.product_id,
+        product_name: it.products?.name || "Producto",
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+        notes: it.notes ?? null,
+        modifiers: it.modifiers ?? [],
+      }));
+      const triggerReceiptPrint = () => {
+        void printSaleReceiptSmart({
+          tenantId,
+          tenantSettings: tenant?.settings,
+          order: closedOrder,
+          items: receiptItems,
+          tableName: checkoutTable.name,
+          staffName: profile?.full_name || user?.email || "Caja",
+          cashReceived: data.cashReceived,
+          changeAmount: data.changeAmount,
+          discountAmount: data.discountAmount,
+          discountLabel: data.discountLabel,
+          paymentSplits: data.paymentSplits,
+          businessInfo: {
+            name: restaurantInfo?.restaurant_name || tenant?.name || "COMPROBANTE DE VENTA",
+            logoUrl: tenant?.logo_url || restaurantInfo?.logo_url,
+            nit: restaurantInfo?.nit,
+            address: restaurantInfo?.address,
+            phone: restaurantInfo?.phone,
+            taxRegime: restaurantInfo?.tax_regime,
+            posResolution: restaurantInfo?.pos_resolution,
+            slogan: restaurantInfo?.slogan,
+            footerMessage: restaurantInfo?.footer_message,
+          },
+        });
+      };
+
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["active-orders"] });
       qc.invalidateQueries({ queryKey: ["tables"] });
       qc.invalidateQueries({ queryKey: ["sales-orders"] });
       qc.invalidateQueries({ queryKey: ["committed-stock"] });
-      toast.success("Mesa cerrada y cobro registrado");
+      toast.success("Mesa cerrada y cobro registrado", {
+        ...(!data.printReceipt
+          ? {
+              action: {
+                label: "Imprimir recibo",
+                onClick: triggerReceiptPrint,
+              },
+              duration: 7000,
+            }
+          : {}),
+      });
+      if (data.printReceipt) {
+        triggerReceiptPrint();
+      }
       setCheckoutOpen(false);
 
       if (targetOrderId === activeOrderId) {
@@ -886,6 +966,7 @@ export default function TablesMapPage() {
           consumedTotal={checkoutConsumedTotal}
           closing={closing}
           tipRate={tipRate}
+          defaultPrintReceipt={autoPrintReceipt}
           initialCustomerId={
             checkoutOrderOverride?.customer_id ??
             allActiveOrders.find((o) => o.id === checkoutOrderId)?.customer_id
