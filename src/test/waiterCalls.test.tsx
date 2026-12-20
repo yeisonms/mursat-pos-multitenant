@@ -46,6 +46,9 @@ const emptyRequests: any[] = [];
 const emptySupplies: any[] = [];
 const emptyProducts: any[] = [];
 const mockRpc = vi.fn();
+const mockChannel = vi.fn();
+const mockRemoveChannel = vi.fn();
+const mockFrom = vi.fn();
 const mockAttendMutateAsync = vi.fn().mockResolvedValue(undefined);
 const mockAttendMutate = vi.fn();
 
@@ -98,6 +101,9 @@ vi.mock("@/hooks/useProducts", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     rpc: (...args: any[]) => mockRpc(...args),
+    channel: (...args: any[]) => mockChannel(...args),
+    removeChannel: (...args: any[]) => mockRemoveChannel(...args),
+    from: (...args: any[]) => mockFrom(...args),
   },
 }));
 
@@ -294,5 +300,49 @@ describe("App Comensal V2.0 — Llamar al mesero", () => {
       expect(screen.getByText(/MESA 7 llama al mesero/i)).toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "Atender" })).toBeInTheDocument();
+  });
+
+  it("crea nombres de canal Realtime únicos al montar usePendingWaiterCalls en varios componentes", async () => {
+    const channelObj = {
+      on: vi.fn().mockReturnThis(),
+      subscribe: vi.fn().mockReturnThis(),
+    };
+    mockChannel.mockReturnValue(channelObj);
+    mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+    });
+
+    const { usePendingWaiterCalls: realUsePendingWaiterCalls } =
+      await vi.importActual<typeof import("@/hooks/useWaiterCalls")>(
+        "@/hooks/useWaiterCalls"
+      );
+
+    function Probe() {
+      realUsePendingWaiterCalls(true);
+      return null;
+    }
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <Probe />
+        <Probe />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(mockChannel).toHaveBeenCalledTimes(2);
+    });
+
+    const firstTopic = mockChannel.mock.calls[0][0] as string;
+    const secondTopic = mockChannel.mock.calls[1][0] as string;
+    expect(firstTopic).toMatch(/^table-waiter-calls-t-bistro-\d+$/);
+    expect(secondTopic).toMatch(/^table-waiter-calls-t-bistro-\d+$/);
+    expect(firstTopic).not.toBe(secondTopic);
+
+    unmount();
+    expect(mockRemoveChannel).toHaveBeenCalledTimes(2);
   });
 });

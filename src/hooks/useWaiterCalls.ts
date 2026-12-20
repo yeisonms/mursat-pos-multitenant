@@ -4,6 +4,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import type { TableWaiterCall } from "@/types/database";
 
+let waiterCallsChannelSeq = 0;
+
 export function usePendingWaiterCalls(enabled = true) {
   const { tenantId, hasModule } = useAuth();
   const qc = useQueryClient();
@@ -14,8 +16,9 @@ export function usePendingWaiterCalls(enabled = true) {
       return;
     }
 
+    const channelName = `table-waiter-calls-${tenantId}-${++waiterCallsChannelSeq}`;
     const channel = supabase
-      .channel(`table-waiter-calls-${tenantId}`)
+      .channel(channelName)
       .on(
         "postgres_changes",
         {

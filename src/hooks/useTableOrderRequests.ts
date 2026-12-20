@@ -5,6 +5,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { printComanda } from "@/lib/printService";
 import type { Table, TableOrderRequest, TableOrderRequestItem } from "@/types/database";
 
+let tableRequestsChannelSeq = 0;
+
 export function useTenantTablesMap(enabled = true) {
   const { tenantId } = useAuth();
   return useQuery<Table[]>({
@@ -33,8 +35,9 @@ export function usePendingTableRequests(enabled = true) {
       return;
     }
 
+    const channelName = `table-order-requests-${tenantId}-${++tableRequestsChannelSeq}`;
     const channel = supabase
-      .channel(`table-order-requests-${tenantId}`)
+      .channel(channelName)
       .on(
         "postgres_changes",
         {
