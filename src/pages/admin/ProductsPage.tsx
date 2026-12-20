@@ -1548,6 +1548,7 @@ export default function ProductsPage() {
                       <SelectContent>
                         <SelectItem value="thermal_50x25">Etiquetadora 50×25 mm</SelectItem>
                         <SelectItem value="thermal_32x25">Etiquetadora 32×25 mm</SelectItem>
+                        <SelectItem value="thermal_58mm">Térmica recibos 58 mm</SelectItem>
                         <SelectItem value="thermal_80mm">Térmica recibos 80 mm</SelectItem>
                         <SelectItem value="sheet_a4">Hoja A4 / Carta (3 col)</SelectItem>
                       </SelectContent>

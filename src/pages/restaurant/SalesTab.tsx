@@ -312,6 +312,7 @@ export default function SalesTab() {
     const staffId = selectedOrder.delivery_person_id || selectedOrder.waiter_id;
     void printSaleReceiptSmart({
       tenantId: tenant?.id ?? selectedOrder.tenant_id ?? null,
+      tenantSettings: tenant?.settings,
       order: selectedOrder,
       items: orderItems,
       tableName: selectedOrder.table_id ? tableMap[selectedOrder.table_id] : undefined,

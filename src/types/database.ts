@@ -197,12 +197,24 @@ export interface Area {
   name: string;
 }
 
+export type PrinterPaperWidth = "80mm" | "58mm";
+export type PrinterConnectionType =
+  | "network"
+  | "usb_windows"
+  | "usb_browser"
+  | "bluetooth_rawbt";
+
 export interface Printer {
   id: string;
   tenant_id?: string;
   name: string;
   ip_address: string | null;
   port: number | null;
+  paper_width?: PrinterPaperWidth | null;
+  connection_type?: PrinterConnectionType | null;
+  device_name?: string | null;
+  auto_cut?: boolean | null;
+  is_active?: boolean | null;
 }
 
 export interface CategoryPrinter {

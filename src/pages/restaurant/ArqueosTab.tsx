@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { TransferReconciliationDialog } from "@/components/restaurant/TransferReconciliationDialog";
 import { printCashRegisterSummary } from "@/lib/printableSummary";
+import { getReceiptPaperWidth } from "@/lib/printService";
 import { computeCashierShiftComparison } from "@/lib/enterpriseReports";
 import {
   computeCashRegisterBreakdown,
@@ -345,6 +346,7 @@ export default function ArqueosTab() {
         ? profileMap[selectedRegister.opened_by]
         : undefined,
       businessName: restaurantInfo?.restaurant_name || tenant?.name || "ARQUEO DE CAJA",
+      paperWidth: getReceiptPaperWidth(tenant?.id, tenant?.settings),
     });
     if (!ok) {
       toast.error("Permite ventanas emergentes en el navegador para imprimir el resumen.");

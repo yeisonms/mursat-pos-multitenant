@@ -1,4 +1,5 @@
 import { forwardRef } from "react";
+import type { PrinterPaperWidth } from "@/types/database";
 
 interface OrderItem {
   name: string;
@@ -11,10 +12,12 @@ interface TicketProps {
   table: string;
   items: OrderItem[];
   total: number;
+  paperWidth?: PrinterPaperWidth;
 }
 
 const TicketPreview = forwardRef<HTMLDivElement, TicketProps>(
-  ({ restaurant, table, items, total }, ref) => {
+  ({ restaurant, table, items, total, paperWidth = "80mm" }, ref) => {
+    const is58 = paperWidth === "58mm";
     const now = new Date();
     const date = now.toLocaleDateString("es-ES", {
       day: "2-digit",
@@ -26,14 +29,16 @@ const TicketPreview = forwardRef<HTMLDivElement, TicketProps>(
       minute: "2-digit",
     });
 
-    const dashes = "─".repeat(32);
-    const doubleDashes = "═".repeat(32);
+    const dashes = "─".repeat(is58 ? 24 : 32);
+    const doubleDashes = "═".repeat(is58 ? 24 : 32);
 
     return (
       <div
         id="ticket-preview"
         ref={ref}
-        className="w-[80mm] bg-ticket text-ticket-foreground font-mono text-sm leading-relaxed p-6 shadow-2xl mx-auto"
+        className={`${
+          is58 ? "w-[58mm] text-xs p-3" : "w-[80mm] text-sm p-6"
+        } bg-ticket text-ticket-foreground font-mono leading-relaxed shadow-2xl mx-auto`}
         style={{ minHeight: "200px" }}
       >
         {/* Header */}

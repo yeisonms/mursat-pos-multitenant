@@ -120,6 +120,7 @@ function escapeHtml(val: string | number | null | undefined): string {
 export type BarcodeLabelFormat =
   | "thermal_50x25"
   | "thermal_32x25"
+  | "thermal_58mm"
   | "thermal_80mm"
   | "sheet_a4";
 
@@ -150,6 +151,7 @@ export function loadBarcodeLabelPreferences(tenantId?: string | null): BarcodeLa
     const validFormats: BarcodeLabelFormat[] = [
       "thermal_50x25",
       "thermal_32x25",
+      "thermal_58mm",
       "thermal_80mm",
       "sheet_a4",
     ];
@@ -209,7 +211,9 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
 
   const is50x25 = params.format === "thermal_50x25";
   const is32x25 = params.format === "thermal_32x25";
+  const is58mm = params.format === "thermal_58mm";
   const is80mm = params.format === "thermal_80mm";
+  const isRoll = is58mm || is80mm;
   const isSticker = is50x25 || is32x25;
 
   const extraHeaderLines = (showBusinessName ? 1 : 0) + (showPrice ? 1 : 0);
@@ -227,6 +231,8 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
       : extraHeaderLines === 1
       ? 10.2
       : 12.5
+    : is58mm
+    ? 10
     : is80mm
     ? 12
     : 12;
@@ -258,24 +264,28 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
     ? "50mm 25mm"
     : is32x25
     ? "32mm 25mm"
+    : is58mm
+    ? "58mm auto"
     : is80mm
     ? "80mm auto"
     : "A4 portrait";
 
-  const pageMarginCss = isSticker ? "0" : is80mm ? "2mm" : "8mm";
+  const pageMarginCss = isSticker ? "0" : is58mm ? "1.5mm" : is80mm ? "2mm" : "8mm";
 
   const labelBoxCss = is50x25
     ? "width: 50mm; height: 25mm; padding: 1.2mm 2mm; page-break-after: always; break-after: page;"
     : is32x25
     ? "width: 32mm; height: 25mm; padding: 1mm 1.5mm; page-break-after: always; break-after: page;"
+    : is58mm
+    ? "width: 48mm; margin: 0 auto 2.5mm auto; padding: 2mm 1.5mm; border-bottom: 1px dashed #999; break-inside: avoid;"
     : is80mm
     ? "width: 74mm; margin: 0 auto 3mm auto; padding: 2.5mm 3mm; border-bottom: 1px dashed #999; break-inside: avoid;"
     : "border: 1px dashed #ccc; border-radius: 3px; padding: 3mm; break-inside: avoid; height: 34mm;";
 
-  const bizFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : "7.5pt";
-  const prodFontPt = is32x25 ? "6.2pt" : is50x25 ? "6.8pt" : "8.5pt";
-  const priceFontPt = is32x25 ? "7.5pt" : is50x25 ? "8.5pt" : "10pt";
-  const codeFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : "7.5pt";
+  const bizFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : is58mm ? "6.5pt" : "7.5pt";
+  const prodFontPt = is32x25 ? "6.2pt" : is50x25 ? "6.8pt" : is58mm ? "7.5pt" : "8.5pt";
+  const priceFontPt = is32x25 ? "7.5pt" : is50x25 ? "8.5pt" : is58mm ? "9pt" : "10pt";
+  const codeFontPt = is32x25 ? "5.5pt" : is50x25 ? "6pt" : is58mm ? "6.5pt" : "7.5pt";
 
   return `<!doctype html>
 <html lang="es">
@@ -296,7 +306,7 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
     }
     .grid {
       ${
-        isSticker || is80mm
+        isSticker || isRoll
           ? "display: block;"
           : "display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm;"
       }
@@ -314,7 +324,7 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
     .label:last-child {
       page-break-after: auto;
       break-after: auto;
-      ${is80mm ? "border-bottom: none;" : ""}
+      ${isRoll ? "border-bottom: none;" : ""}
     }
     .biz {
       flex-shrink: 0;
@@ -348,7 +358,7 @@ export function buildBarcodeLabelsHtml(params: BarcodeLabelPrintParams): string 
     .barcode {
       flex-shrink: 0;
       width: 100%;
-      max-width: ${is32x25 ? "29mm" : is50x25 ? "45mm" : "60mm"};
+      max-width: ${is32x25 ? "29mm" : is50x25 ? "45mm" : is58mm ? "44mm" : "60mm"};
       height: ${barcodeHeightMm}mm;
       display: flex;
       align-items: center;

@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateCashChange, type PaymentSplitEntry } from "@/lib/printableSummary";
+import { getReceiptPaperWidth } from "@/lib/printService";
 import { classifyPaymentMethod } from "@/lib/deliveryUtils";
 import { CustomerCombobox, type CustomerSelection } from "@/components/restaurant/CustomerCombobox";
 import { useCustomerCreditBalance } from "@/hooks/useCredits";
-import type { Customer } from "@/types/database";
+import type { Customer, PrinterPaperWidth } from "@/types/database";
 import { Loader2, Printer, Banknote, Percent, Split, BookOpenCheck, Phone, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -163,7 +164,23 @@ export function CheckoutDialog({
   initialCustomerName,
   onConfirm,
 }: CheckoutDialogProps) {
-  const { tenantId, hasModule } = useAuth();
+  const { tenantId, tenant, hasModule } = useAuth();
+  const [paperWidth, setPaperWidth] = useState<PrinterPaperWidth>(() =>
+    getReceiptPaperWidth(tenantId, tenant?.settings)
+  );
+
+  useEffect(() => {
+    setPaperWidth(getReceiptPaperWidth(tenantId, tenant?.settings));
+  }, [tenantId, tenant?.settings]);
+
+  useEffect(() => {
+    const onPaperWidthChanged = (e: Event) => {
+      const next = (e as CustomEvent<PrinterPaperWidth>).detail;
+      if (next === "58mm" || next === "80mm") setPaperWidth(next);
+    };
+    window.addEventListener("muvendi_paper_width_changed", onPaperWidthChanged);
+    return () => window.removeEventListener("muvendi_paper_width_changed", onPaperWidthChanged);
+  }, []);
   const creditsEnabled = !hasModule || hasModule("usa_creditos");
 
   const { data: rawMethods = [], isLoading: isLoadingMethods } = useQuery({
@@ -757,7 +774,7 @@ export function CheckoutDialog({
           <div className="flex items-center gap-2">
             <Printer className="h-4 w-4 text-primary" />
             <Label className="text-sm font-medium cursor-pointer">
-              Imprimir recibo de venta (80mm)
+              Imprimir recibo de venta ({paperWidth})
             </Label>
           </div>
           <Switch checked={printReceipt} onCheckedChange={setPrintReceipt} />

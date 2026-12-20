@@ -144,6 +144,7 @@ export default function CounterPage() {
       const triggerReceiptPrint = () => {
         void printSaleReceiptSmart({
           tenantId,
+          tenantSettings: tenant?.settings,
           order: closed,
           items: orderItemsForReceipt,
           staffName: user?.email ?? "Caja",
@@ -284,6 +285,7 @@ export default function CounterPage() {
       const triggerReceiptPrint = () => {
         void printSaleReceiptSmart({
           tenantId,
+          tenantSettings: tenant?.settings,
           order: {
             ...orderSnapshot,
             status: "cerrado",
