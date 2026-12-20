@@ -16,10 +16,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette, Smartphone, KeyRound } from "lucide-react";
+import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette, Smartphone, KeyRound, BellRing, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
-import type { TenantModuleKey, TenantModules } from "@/types/database";
+import { resolveWaiterCallRoles } from "@/lib/waiterCalls";
+import type { TenantModuleKey, TenantModules, WaiterCallNotifyRoles } from "@/types/database";
 
 const MODULE_DESCRIPTIONS: {
   key: TenantModuleKey;
@@ -132,10 +133,18 @@ export default function GeneralSettingsPage() {
 
   const [moduleDraft, setModuleDraft] = useState<TenantModules>(modules);
   const [savingModules, setSavingModules] = useState(false);
+  const [waiterCallRoles, setWaiterCallRoles] = useState<WaiterCallNotifyRoles>(() =>
+    resolveWaiterCallRoles(tenant?.settings)
+  );
+  const [savingWaiterRoles, setSavingWaiterRoles] = useState(false);
 
   useEffect(() => {
     setModuleDraft(modules);
   }, [modules]);
+
+  useEffect(() => {
+    setWaiterCallRoles(resolveWaiterCallRoles(tenant?.settings));
+  }, [tenant?.settings]);
 
   useEffect(() => {
     setTransferyaMerchantId(tenant?.transferya_merchant_id ?? "");
@@ -204,6 +213,35 @@ export default function GeneralSettingsPage() {
     } finally {
       setSavingModules(false);
     }
+  };
+
+  const handleSaveWaiterCallRoles = async () => {
+    if (!tenant) return;
+    setSavingWaiterRoles(true);
+    try {
+      const nextSettings = {
+        ...(tenant.settings ?? {}),
+        waiter_call_roles: waiterCallRoles,
+      };
+      const { error } = await supabase
+        .from("tenants")
+        .update({ settings: nextSettings as any, updated_at: new Date().toISOString() })
+        .eq("id", tenant.id);
+      if (error) throw error;
+      await refreshProfile();
+      toast.success("Preferencias de llamado a mesero guardadas");
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudieron guardar las preferencias");
+    } finally {
+      setSavingWaiterRoles(false);
+    }
+  };
+
+  const handleTestWaiterSound = () => {
+    const audio = new Audio("/waiter-call.wav");
+    audio.play().catch(() => {
+      toast.error("El navegador bloqueó el audio. Intenta hacer clic de nuevo.");
+    });
   };
 
   const currentLogoUrl = tenant?.logo_url || info?.logo_url || null;
@@ -431,6 +469,87 @@ export default function GeneralSettingsPage() {
               )}
               Guardar Módulos
             </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Alertas de Llamado a Mesero (App Comensal V2.0) */}
+      {tenant && modules.usa_mesas && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <BellRing className="h-5 w-5 text-primary" />
+              Alertas de Llamado a Mesero (App Comensal)
+            </CardTitle>
+            <CardDescription>
+              Elige qué roles recibirán la alerta visual y el sonido diferenciado cuando un comensal pulse &quot;Llamar al mesero&quot; desde el QR de su mesa.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-mesero" className="font-semibold">
+                    Meseros
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Reciben sonido y tarjeta flotante en sus celulares/tablets para atender la mesa.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-mesero"
+                  checked={waiterCallRoles.mesero}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, mesero: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-admin" className="font-semibold">
+                    Administradores / Subadministradores
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Supervisan y pueden atender llamados desde cualquier pantalla del sistema.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-admin"
+                  checked={waiterCallRoles.admin}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, admin: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-cajero" className="font-semibold">
+                    Cajeros
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Actívalo si la caja también apoya la atención de mesas.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-cajero"
+                  checked={waiterCallRoles.cajero}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, cajero: v }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button onClick={handleSaveWaiterCallRoles} disabled={savingWaiterRoles} className="gap-2">
+                {savingWaiterRoles ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Guardar preferencias
+              </Button>
+              <Button type="button" variant="outline" onClick={handleTestWaiterSound} className="gap-2">
+                <Volume2 className="h-4 w-4" />
+                Probar sonido
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}

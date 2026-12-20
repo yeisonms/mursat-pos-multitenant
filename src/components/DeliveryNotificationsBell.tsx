@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import {
   Bell,
+  BellRing,
+  Check,
   CheckCheck,
   ExternalLink,
   Trash2,
@@ -11,6 +13,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -19,6 +22,8 @@ import { useDeliveryNotificationStore } from "@/hooks/useDeliveryNotificationSto
 import { useLowStockSupplies, SUPPLY_CATEGORY_SHORT } from "@/hooks/useInventory";
 import { useLowStockProducts } from "@/hooks/useProducts";
 import { usePendingTableRequests, useTenantTablesMap } from "@/hooks/useTableOrderRequests";
+import { usePendingWaiterCalls, useAttendWaiterCall } from "@/hooks/useWaiterCalls";
+import { shouldRoleReceiveWaiterCalls } from "@/lib/waiterCalls";
 import { formatTableTitle } from "@/hooks/useTables";
 import { getPaymentBadgeClasses } from "@/lib/deliveryUtils";
 import { useAuth } from "@/contexts/AuthContext";
@@ -47,18 +52,22 @@ interface UnifiedLowStockAlert {
 }
 
 export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
-  const { role, hasModule } = useAuth();
+  const { role, tenant, isSuperadmin, hasModule } = useAuth();
   const navigate = useNavigate();
   const isAllowed = ["admin", "subadmin", "cajero"].includes(role || "");
   const usesMesas = hasModule("usa_mesas");
   const canSeeMesas = usesMesas && ["admin", "subadmin", "cajero", "mesero"].includes(role || "");
+  const canSeeWaiterCalls =
+    usesMesas && shouldRoleReceiveWaiterCalls(role, tenant?.settings, isSuperadmin);
   const usesRecipes = hasModule("usa_recetas_insumos");
   const usesDirectStock = hasModule("usa_stock_directo") || hasModule("usa_codigo_barras");
   const { notifications, markAllAsRead, clearAll } = useDeliveryNotificationStore();
   const { data: lowStockSupplies = [] } = useLowStockSupplies(isAllowed && usesRecipes);
   const { data: lowStockProducts = [] } = useLowStockProducts(isAllowed && usesDirectStock);
   const { data: pendingTableRequests = [] } = usePendingTableRequests(canSeeMesas);
-  const { data: tenantTables = [] } = useTenantTablesMap(canSeeMesas);
+  const { data: pendingWaiterCalls = [] } = usePendingWaiterCalls(canSeeWaiterCalls);
+  const attendWaiterCall = useAttendWaiterCall();
+  const { data: tenantTables = [] } = useTenantTablesMap(canSeeMesas || canSeeWaiterCalls);
 
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"tables" | "stock" | "deliveries">(
@@ -110,7 +119,8 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
 
   const unreadDeliveries = isAllowed ? notifications.filter((n) => !n.read).length : 0;
   const lowStockCount = isAllowed ? lowStockAlerts.length : 0;
-  const pendingTableCount = canSeeMesas ? pendingTableRequests.length : 0;
+  const pendingWaiterCount = canSeeWaiterCalls ? pendingWaiterCalls.length : 0;
+  const pendingTableCount = (canSeeMesas ? pendingTableRequests.length : 0) + pendingWaiterCount;
   const hasOutOfStock = isAllowed && lowStockAlerts.some((item) => item.currentStock <= 0);
   const totalBadgeCount = lowStockCount + unreadDeliveries + pendingTableCount;
 
@@ -285,16 +295,66 @@ export function DeliveryNotificationsBell({ variant = "dark" }: Props) {
         {activeTab === "tables" ? (
           <>
             <ScrollArea className="max-h-80">
-              {pendingTableRequests.length === 0 ? (
+              {pendingTableRequests.length === 0 && (!canSeeWaiterCalls || pendingWaiterCalls.length === 0) ? (
                 <div className="py-8 px-4 text-center text-xs text-muted-foreground space-y-1">
                   <UtensilsCrossed className="h-6 w-6 mx-auto text-muted-foreground/50 mb-1" />
-                  <p className="font-medium text-foreground">Sin pedidos pendientes</p>
+                  <p className="font-medium text-foreground">Sin alertas de mesas</p>
                   <p className="text-[11px]">
-                    Cuando un comensal envíe un pedido desde el QR de mesa, aparecerá aquí al instante.
+                    Cuando un comensal llame al mesero o envíe un pedido desde el QR de mesa, aparecerá aquí al instante.
                   </p>
                 </div>
               ) : (
                 <div className="divide-y divide-border">
+                  {canSeeWaiterCalls &&
+                    pendingWaiterCalls.map((call) => {
+                      const tableLabel = tableNameById.get(call.table_id) || "MESA";
+                      return (
+                        <div
+                          key={`call-${call.id}`}
+                          className="px-4 py-3 bg-sky-50/70 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpen(false);
+                                navigate(`/restaurant/tables?mesa=${call.table_id}`);
+                              }}
+                              className="text-left min-w-0 flex-1"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <BellRing className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                <span className="font-bold text-xs text-sky-950 truncate">
+                                  {tableLabel} llama al mesero
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-sky-800 mt-0.5 truncate">
+                                {call.reason}
+                                {call.note ? ` · ${call.note}` : ""}
+                              </p>
+                            </button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px] bg-sky-600 hover:bg-sky-700 text-white gap-1 shrink-0"
+                              disabled={attendWaiterCall.isPending}
+                              onClick={async () => {
+                                try {
+                                  await attendWaiterCall.mutateAsync(call.id);
+                                  toast.success(`${tableLabel} marcada como atendida`);
+                                } catch {
+                                  toast.error("No se pudo marcar como atendida");
+                                }
+                              }}
+                            >
+                              <Check className="h-3 w-3" />
+                              Atender
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
                   {pendingTableRequests.map((req) => {
                     const tableLabel = tableNameById.get(req.table_id) || "MESA";
                     const itemsSummary = (req.items || [])

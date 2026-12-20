@@ -15,8 +15,14 @@ import {
   CheckCircle2,
   XCircle,
   Store,
+  BellRing,
 } from "lucide-react";
-import { useTableDinerSession, useSubmitTableDinerRequest } from "@/hooks/useTableDinerSession";
+import {
+  useTableDinerSession,
+  useSubmitTableDinerRequest,
+  useCreateTableWaiterCall,
+} from "@/hooks/useTableDinerSession";
+import { WAITER_CALL_QUICK_REASONS } from "@/lib/waiterCalls";
 import { applyStoreBranding } from "@/lib/storeBranding";
 import { getAvailableStock, getCartQuantityForProduct, hasDirectStockControl } from "@/lib/stockValidation";
 import { generateUUID } from "@/lib/utils";
@@ -29,6 +35,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { BRAND_STORE_CREDIT } from "@/config/brand";
 
@@ -46,6 +60,7 @@ export default function TableDinerPage() {
   const { slug, tableToken } = useParams<{ slug?: string; tableToken?: string }>();
   const { data: session, isLoading, error } = useTableDinerSession(slug, tableToken);
   const submitRequest = useSubmitTableDinerRequest();
+  const createWaiterCall = useCreateTableWaiterCall();
 
   const [view, setView] = useState<DinerView>("welcome");
   const [search, setSearch] = useState("");
@@ -54,6 +69,9 @@ export default function TableDinerPage() {
   const [roundSheetOpen, setRoundSheetOpen] = useState(false);
   const [dinerName, setDinerName] = useState("");
   const [roundNotes, setRoundNotes] = useState("");
+  const [callDialogOpen, setCallDialogOpen] = useState(false);
+  const [callReason, setCallReason] = useState<string>(WAITER_CALL_QUICK_REASONS[0]);
+  const [callNote, setCallNote] = useState("");
 
   const tenant = session?.tenant ?? null;
   const info = session?.info ?? null;
@@ -187,6 +205,101 @@ export default function TableDinerPage() {
     0
   );
 
+  const activeCall = session.activeWaiterCall ?? null;
+  const isWaiterCallPending = activeCall?.status === "pendiente";
+  const isWaiterOnTheWay = activeCall?.status === "atendido";
+
+  const handleConfirmWaiterCall = async () => {
+    if (!slug || !tableToken) return;
+    try {
+      const res = await createWaiterCall.mutateAsync({
+        slug,
+        tableToken,
+        reason: callReason,
+        note: callNote,
+        dinerName,
+      });
+      setCallDialogOpen(false);
+      setCallNote("");
+      toast.success(
+        res.already_pending
+          ? "Tu mesa ya tiene un llamado pendiente. En breve te atienden."
+          : "Listo, ya notificamos al mesero."
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo enviar el llamado al mesero");
+    }
+  };
+
+  const waiterCallDialog = (
+    <Dialog open={callDialogOpen} onOpenChange={setCallDialogOpen}>
+      <DialogContent className="sm:max-w-sm rounded-3xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <BellRing className="w-5 h-5 text-sky-600" />
+            Llamar al mesero
+          </DialogTitle>
+          <DialogDescription>
+            Elige el motivo rápido para que el personal llegue preparado a la Mesa {table.name}.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-1">
+          <div className="flex flex-wrap gap-2">
+            {WAITER_CALL_QUICK_REASONS.map((reason) => {
+              const selected = callReason === reason;
+              return (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setCallReason(reason)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                    selected
+                      ? "bg-sky-600 text-white border-sky-600 shadow-sm"
+                      : "bg-background text-foreground border-border hover:bg-muted"
+                  }`}
+                >
+                  {reason}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="call-note" className="text-xs">
+              Detalle adicional (opcional)
+            </Label>
+            <Input
+              id="call-note"
+              placeholder="Ej: 2 vasos con agua o servilletas"
+              value={callNote}
+              onChange={(e) => setCallNote(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button type="button" variant="outline" onClick={() => setCallDialogOpen(false)}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            className="bg-sky-600 hover:bg-sky-700 text-white gap-1.5"
+            disabled={createWaiterCall.isPending}
+            onClick={handleConfirmWaiterCall}
+          >
+            {createWaiterCall.isPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <BellRing className="w-4 h-4" />
+            )}
+            Confirmar y llamar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
   if (view === "welcome") {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-6">
@@ -264,8 +377,33 @@ export default function TableDinerPage() {
                 Ver mi cuenta · {formatPrice(currentAccountSubtotal)}
               </Button>
             )}
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isWaiterCallPending}
+              onClick={() => setCallDialogOpen(true)}
+              className={`w-full rounded-2xl h-12 gap-2 ${
+                isWaiterCallPending
+                  ? "bg-sky-50 border-sky-300 text-sky-800 opacity-100"
+                  : "bg-white border-sky-200 text-sky-700 hover:bg-sky-50"
+              }`}
+            >
+              <BellRing className="w-4 h-4" />
+              {isWaiterCallPending
+                ? `Mesero notificado · ${activeCall?.reason || "En espera"}`
+                : "Llamar al mesero"}
+            </Button>
+
+            {isWaiterOnTheWay && (
+              <p className="text-center text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl py-2 px-3">
+                ¡Un mesero va en camino a tu mesa!
+              </p>
+            )}
           </div>
         </div>
+
+        {waiterCallDialog}
 
         <footer className="text-center text-xs text-gray-400 pt-6 pb-2">
           {BRAND_STORE_CREDIT}
@@ -299,17 +437,46 @@ export default function TableDinerPage() {
             </div>
           </div>
 
-          {roundCount > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <Button
+              type="button"
               size="sm"
-              className="gap-1.5 rounded-full shrink-0"
-              onClick={() => setRoundSheetOpen(true)}
+              variant="outline"
+              disabled={isWaiterCallPending}
+              onClick={() => setCallDialogOpen(true)}
+              className={`gap-1.5 rounded-full text-xs h-8 ${
+                isWaiterCallPending
+                  ? "border-sky-300 bg-sky-50 text-sky-800 opacity-100"
+                  : "border-sky-200 text-sky-700 hover:bg-sky-50"
+              }`}
+              title="Llamar al mesero"
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{roundCount}</span>
+              <BellRing className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {isWaiterCallPending ? "Mesero notificado" : "Llamar mesero"}
+              </span>
             </Button>
-          )}
+
+            {roundCount > 0 && (
+              <Button
+                size="sm"
+                className="gap-1.5 rounded-full shrink-0"
+                onClick={() => setRoundSheetOpen(true)}
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>{roundCount}</span>
+              </Button>
+            )}
+          </div>
         </div>
+
+        {isWaiterOnTheWay && (
+          <div className="max-w-5xl mx-auto px-4 pb-2">
+            <p className="text-center text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-1 px-2">
+              ¡Un mesero va en camino a tu mesa!
+            </p>
+          </div>
+        )}
 
         {/* 3 Pestañas principales */}
         <div className="max-w-5xl mx-auto px-4 pb-3 flex gap-2">
@@ -690,6 +857,8 @@ export default function TableDinerPage() {
           </div>
         </SheetContent>
       </Sheet>
+
+      {waiterCallDialog}
     </div>
   );
 }

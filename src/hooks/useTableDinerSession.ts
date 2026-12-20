@@ -7,6 +7,7 @@ import type {
   Product,
   SelectedModifier,
   TableOrderRequest,
+  TableWaiterCall,
   Tenant,
 } from "@/types/database";
 import type { RestaurantInfo } from "@/hooks/useRestaurantInfo";
@@ -52,6 +53,7 @@ export interface PublicTableSessionData {
   currentOrder: PublicCurrentOrderSummary | null;
   currentOrderItems: PublicCurrentOrderItem[];
   recentRequests: TableOrderRequest[];
+  activeWaiterCall: TableWaiterCall | null;
   notFound: boolean;
 }
 
@@ -87,6 +89,7 @@ export function useTableDinerSession(slug?: string, tableToken?: string) {
           currentOrder: null,
           currentOrderItems: [],
           recentRequests: [],
+          activeWaiterCall: null,
           notFound: true,
         };
       }
@@ -108,6 +111,7 @@ export function useTableDinerSession(slug?: string, tableToken?: string) {
         currentOrder: (payload.current_order ?? null) as PublicCurrentOrderSummary | null,
         currentOrderItems: (payload.current_order_items ?? []) as PublicCurrentOrderItem[],
         recentRequests: (payload.recent_requests ?? []) as TableOrderRequest[],
+        activeWaiterCall: (payload.active_waiter_call ?? null) as TableWaiterCall | null,
         notFound: false,
       };
     },
@@ -143,6 +147,42 @@ export function useSubmitTableDinerRequest() {
       );
       if (error) throw error;
       return data as { id: string; total_amount: number; status: string };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["public-table-session"] });
+    },
+  });
+}
+
+export function useCreateTableWaiterCall() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      slug: string;
+      tableToken: string;
+      reason: string;
+      note?: string;
+      dinerName?: string;
+    }) => {
+      const { data, error } = await supabase.rpc(
+        "create_table_waiter_call" as any,
+        {
+          p_slug: input.slug.trim().toLowerCase(),
+          p_table_token: input.tableToken.trim(),
+          p_reason: input.reason.trim() || "Atención en mesa",
+          p_note: input.note?.trim() || null,
+          p_diner_name: input.dinerName?.trim() || null,
+        }
+      );
+      if (error) throw error;
+      return data as {
+        id: string;
+        reason: string;
+        note: string | null;
+        status: "pendiente" | "atendido";
+        already_pending: boolean;
+        created_at: string;
+      };
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["public-table-session"] });

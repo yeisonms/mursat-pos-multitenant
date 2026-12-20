@@ -169,6 +169,13 @@ vi.mock("@/hooks/useTables", async (importOriginal) => {
   };
 });
 
+const emptyWaiterCalls: any[] = [];
+
+vi.mock("@/hooks/useWaiterCalls", () => ({
+  usePendingWaiterCalls: () => ({ data: emptyWaiterCalls }),
+  useAttendWaiterCall: () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }),
+}));
+
 vi.mock("@/hooks/useTableOrderRequests", () => ({
   usePendingTableRequests: () => ({ data: mockPendingRequests }),
   useTenantTablesMap: () => ({ data: mockTables }),

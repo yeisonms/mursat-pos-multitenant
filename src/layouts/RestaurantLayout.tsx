@@ -26,6 +26,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { DateTimeHeader } from "@/components/ui/DateTimeHeader";
 import { DeliveryNotificationsBell } from "@/components/DeliveryNotificationsBell";
 import { usePendingTableRequests } from "@/hooks/useTableOrderRequests";
+import { usePendingWaiterCalls } from "@/hooks/useWaiterCalls";
+import { shouldRoleReceiveWaiterCalls } from "@/lib/waiterCalls";
 import { SupportModeBanner } from "@/components/SupportModeBanner";
 import {
   ROUTE_ROLE_GROUPS,
@@ -75,7 +77,10 @@ export default function RestaurantLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const { data: pendingTableRequests = [] } = usePendingTableRequests(hasModule("usa_mesas"));
-  const pendingTableCount = pendingTableRequests.length;
+  const canReceiveWaiterCalls =
+    hasModule("usa_mesas") && shouldRoleReceiveWaiterCalls(role, tenant?.settings, isSuperadmin);
+  const { data: pendingWaiterCalls = [] } = usePendingWaiterCalls(canReceiveWaiterCalls);
+  const pendingTableCount = pendingTableRequests.length + pendingWaiterCalls.length;
 
   const brandName = tenant?.name || BRAND.productName;
   const BrandIcon =

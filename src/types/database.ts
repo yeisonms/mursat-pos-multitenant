@@ -191,6 +191,25 @@ export interface TableOrderRequest {
   created_at: string;
 }
 
+export interface WaiterCallNotifyRoles {
+  mesero: boolean;
+  admin: boolean;
+  cajero: boolean;
+}
+
+export interface TableWaiterCall {
+  id: string;
+  tenant_id: string;
+  table_id: string;
+  diner_name: string | null;
+  reason: string;
+  note: string | null;
+  status: 'pendiente' | 'atendido';
+  attended_by: string | null;
+  attended_at: string | null;
+  created_at: string;
+}
+
 export interface Area {
   id: string;
   tenant_id?: string;

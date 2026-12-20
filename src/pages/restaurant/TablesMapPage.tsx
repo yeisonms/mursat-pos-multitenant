@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Minus, Plus, X, Receipt, ShoppingCart, ArrowLeft, RotateCcw, ArrowRightLeft, Bell, Check, Ban } from "lucide-react";
+import { Loader2, Minus, Plus, X, Receipt, ShoppingCart, ArrowLeft, RotateCcw, ArrowRightLeft, Bell, BellRing, Check, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +35,8 @@ import type { Order, OrderItem, Table } from "@/types/database";
 import type { CartItem } from "@/components/restaurant/NewOrderSheet";
 import { useFavoriteProducts } from "@/hooks/useOrders";
 import { usePendingTableRequests, useApproveTableRequest, useRejectTableRequest, useTenantTablesMap } from "@/hooks/useTableOrderRequests";
+import { usePendingWaiterCalls, useAttendWaiterCall } from "@/hooks/useWaiterCalls";
+import { shouldRoleReceiveWaiterCalls } from "@/lib/waiterCalls";
 import { printComanda, printSaleReceiptSmart } from "@/lib/printService";
 import { OrderDetailPanel } from "@/components/restaurant/OrderDetailPanel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -49,7 +51,10 @@ export default function TablesMapPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
-  const { user, role, tenantId, tenant, hasModule } = useAuth();
+  const { user, role, tenantId, tenant, isSuperadmin, hasModule } = useAuth();
+  const canReceiveWaiterCalls =
+    (!hasModule || hasModule("usa_mesas")) &&
+    shouldRoleReceiveWaiterCalls(role, tenant?.settings, isSuperadmin);
   const autoPrintReceipt = hasModule("auto_impresion_recibo");
   const isMobile = useIsMobile();
   const { info: restaurantInfo } = useRestaurantInfo();
@@ -76,6 +81,8 @@ export default function TablesMapPage() {
   const { data: tables = [] } = useTablesByArea(selectedAreaId);
   const { data: allTenantTables = [] } = useTenantTablesMap(!!tenantId);
   const { data: pendingTableRequests = [] } = usePendingTableRequests();
+  const { data: pendingWaiterCalls = [] } = usePendingWaiterCalls(canReceiveWaiterCalls);
+  const attendWaiterCall = useAttendWaiterCall();
   const approveTableRequest = useApproveTableRequest();
   const rejectTableRequest = useRejectTableRequest();
 
@@ -186,6 +193,10 @@ export default function TablesMapPage() {
 
   const pendingRequestsForSelectedTable = selectedTable
     ? pendingTableRequests.filter((r) => r.table_id === selectedTable.id)
+    : [];
+
+  const pendingWaiterCallsForSelectedTable = selectedTable
+    ? pendingWaiterCalls.filter((c) => c.table_id === selectedTable.id)
     : [];
 
   const selectedOrder = activeOrderId
@@ -466,6 +477,43 @@ export default function TablesMapPage() {
       </div>
 
       <div className="flex-1 px-4 space-y-3 pb-8">
+        {pendingWaiterCallsForSelectedTable.length > 0 && (
+          <div className="space-y-2 mb-4">
+            <Label className="text-sm text-sky-700 px-2 font-semibold flex items-center gap-1.5">
+              <BellRing className="h-4 w-4" />
+              Llamado a mesero activo
+            </Label>
+            {pendingWaiterCallsForSelectedTable.map((call) => (
+              <div
+                key={call.id}
+                className="bg-sky-50 border border-sky-300 rounded-xl p-3.5 space-y-2 shadow-sm"
+              >
+                <div className="text-xs font-bold text-sky-950">
+                  {call.reason}
+                  {call.diner_name ? ` · ${call.diner_name}` : ""}
+                </div>
+                {call.note && <p className="text-xs text-sky-900">{call.note}</p>}
+                <Button
+                  size="sm"
+                  className="w-full gap-1.5 bg-sky-600 hover:bg-sky-700 text-white"
+                  disabled={attendWaiterCall.isPending}
+                  onClick={async () => {
+                    try {
+                      await attendWaiterCall.mutateAsync(call.id);
+                      toast.success(`Mesa ${selectedTable?.name} marcada como atendida`);
+                    } catch {
+                      toast.error("No se pudo marcar como atendida");
+                    }
+                  }}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Marcar como atendido
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {pendingRequestsForSelectedTable.length > 0 && (
           <div className="space-y-2.5 mb-4">
             <Label className="text-sm text-amber-700 px-2 font-semibold flex items-center gap-1.5">
@@ -609,17 +657,23 @@ export default function TablesMapPage() {
         const isSelected = selectedTable?.id === table.id;
         const isPrinted = table.printed_control; // O simplified check
         const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
+        const hasWaiterCall = pendingWaiterCalls.some((c) => c.table_id === table.id);
         return (
           <button
             key={table.id}
             onClick={() => handleTableClick(table)}
             className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold aspect-square transition-all hover:scale-[1.02] active:scale-95 shadow-md ${table.shape === "round" ? "rounded-full" : "rounded-2xl"
-              } ${isSelected ? "ring-4 ring-primary ring-offset-2 ring-offset-background shadow-premium" : ""}`}
+              } ${isSelected ? "ring-4 ring-primary ring-offset-2 ring-offset-background shadow-premium" : hasWaiterCall ? "ring-4 ring-sky-400 ring-offset-2 ring-offset-background" : ""}`}
             style={{
               backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981", // Blue if printed, Emerald if free
               minHeight: 72,
             }}
           >
+            {hasWaiterCall && (
+              <span className="absolute -top-1.5 -left-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-sky-600 text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
+                <BellRing className="w-3 h-3" />
+              </span>
+            )}
             {pendingReqCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
                 {pendingReqCount}
@@ -655,6 +709,61 @@ export default function TablesMapPage() {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Pending Waiter Calls Banner */}
+      {canReceiveWaiterCalls && pendingWaiterCalls.length > 0 && (
+        <div className="px-6 py-2.5 bg-sky-50 border-b border-sky-200 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 text-sky-900 text-sm font-medium">
+            <BellRing className="h-4 w-4 text-sky-600 animate-bounce" />
+            <span>
+              <strong>{pendingWaiterCalls.length}</strong> mesa(s) llamando al mesero
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {pendingWaiterCalls.map((call) => {
+              const targetTable =
+                tables.find((t) => t.id === call.table_id) ||
+                allTenantTables.find((t) => t.id === call.table_id);
+              const tableLabel = targetTable ? `Mesa ${targetTable.name}` : "Mesa";
+              return (
+                <div key={call.id} className="flex items-center gap-1">
+                  <Button
+                    size="sm"
+                    className="h-7 text-xs bg-sky-600 hover:bg-sky-700 text-white gap-1"
+                    disabled={attendWaiterCall.isPending}
+                    onClick={async () => {
+                      try {
+                        await attendWaiterCall.mutateAsync(call.id);
+                        toast.success(`${tableLabel} marcada como atendida`);
+                      } catch {
+                        toast.error("No se pudo marcar como atendida");
+                      }
+                    }}
+                  >
+                    <Check className="h-3 w-3" />
+                    Atender {tableLabel}
+                  </Button>
+                  {targetTable && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs border-sky-300 bg-white text-sky-900 hover:bg-sky-100"
+                      onClick={() => {
+                        if (targetTable.area_id && targetTable.area_id !== selectedAreaId) {
+                          setActiveAreaId(targetTable.area_id);
+                        }
+                        handleTableClick(targetTable);
+                      }}
+                    >
+                      Ver
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -801,12 +910,13 @@ export default function TablesMapPage() {
                     const isOccupied = activeCount > 0;
                     const isPrinted = table.printed_control;
                     const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
+                    const hasWaiterCall = pendingWaiterCalls.some((c) => c.table_id === table.id);
                     return (
                       <button
                         key={`${x}-${y}`}
                         onClick={() => handleTableClick(table)}
                         className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold transition-all hover:scale-[1.05] active:scale-95 shadow-md hover:shadow-premium-hover ${table.shape === "round" ? "rounded-full" : "rounded-[1.25rem]"
-                          }`}
+                          } ${hasWaiterCall ? "ring-4 ring-sky-400 ring-offset-2 ring-offset-background" : ""}`}
                         style={{
                           backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981",
                           width: table.size_label === "medium" ? 76 : 64,
@@ -814,6 +924,11 @@ export default function TablesMapPage() {
                           margin: "auto",
                         }}
                       >
+                        {hasWaiterCall && (
+                          <span className="absolute -top-1.5 -left-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-sky-600 text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
+                            <BellRing className="w-3 h-3" />
+                          </span>
+                        )}
                         {pendingReqCount > 0 && (
                           <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-white animate-pulse">
                             {pendingReqCount}
