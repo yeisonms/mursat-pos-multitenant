@@ -21,7 +21,12 @@ import {
   DrawerTitle,
   DrawerFooter,
 } from "@/components/ui/drawer";
-import { useAreas, useTablesByArea } from "@/hooks/useTables";
+import {
+  useAreas,
+  useTablesByArea,
+  getTableVisualState,
+  syncTableOccupancyAfterChange,
+} from "@/hooks/useTables";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOpenTable } from "@/hooks/useOpenTable";
 import { supabase } from "@/integrations/supabase/client";
@@ -86,10 +91,33 @@ export default function TablesMapPage() {
   const approveTableRequest = useApproveTableRequest();
   const rejectTableRequest = useRejectTableRequest();
 
-  // Fetch waiter names for occupied tables
-  const waiterIds = tables
-    .filter((t) => t.status === "ocupada" && t.current_waiter_id)
-    .map((t) => t.current_waiter_id!);
+  const tableIds = tables.map((t) => t.id);
+  const { data: allActiveOrders = [] } = useQuery({
+    queryKey: ["active-orders", tableIds],
+    queryFn: async () => {
+      if (tableIds.length === 0) return [];
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .in("table_id", tableIds)
+        .neq("status", "cerrado")
+        .neq("status", "cancelado")
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return data;
+    },
+    enabled: tableIds.length > 0,
+  });
+
+  // Fetch waiter names from both tables and active orders (handles stale table.current_waiter_id)
+  const waiterIds = Array.from(
+    new Set(
+      [
+        ...tables.map((t) => t.current_waiter_id),
+        ...allActiveOrders.map((o) => o.waiter_id),
+      ].filter((id): id is string => Boolean(id))
+    )
+  );
   const { data: waiterProfiles = [] } = useQuery({
     queryKey: ["waiter-profiles", waiterIds],
     queryFn: async () => {
@@ -114,8 +142,13 @@ export default function TablesMapPage() {
   const [dinerCount, setDinerCount] = useState(1);
   const [comment, setComment] = useState("");
 
-  // Mobile: selected occupied table for split-panel
-  const [selectedTable, setSelectedTable] = useState<Table | null>(null);
+  // Selected table derived from live query data so it never holds stale status/order pointers
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const selectedTable = selectedTableId
+    ? tables.find((t) => t.id === selectedTableId) ??
+      allTenantTables.find((t) => t.id === selectedTableId) ??
+      null
+    : null;
   const [moveTableOpen, setMoveTableOpen] = useState(false);
 
   // Checkout state
@@ -140,7 +173,7 @@ export default function TablesMapPage() {
     if (target.area_id && target.area_id !== selectedAreaId) {
       setActiveAreaId(target.area_id);
     }
-    setSelectedTable(target);
+    setSelectedTableId(target.id);
     setActiveOrderId(null);
     const next = new URLSearchParams(searchParams);
     next.delete("mesa");
@@ -169,24 +202,6 @@ export default function TablesMapPage() {
     }
   };
 
-  const tableIds = tables.map(t => t.id);
-  const { data: allActiveOrders = [] } = useQuery({
-    queryKey: ["active-orders", tableIds],
-    queryFn: async () => {
-      if (tableIds.length === 0) return [];
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .in("table_id", tableIds)
-        .neq("status", "cerrado")
-        .neq("status", "cancelado")
-        .order("created_at", { ascending: true });
-      if (error) throw error;
-      return data;
-    },
-    enabled: tableIds.length > 0,
-  });
-
   const activeOrdersForSelectedTable = selectedTable
     ? allActiveOrders.filter(o => o.table_id === selectedTable.id)
     : [];
@@ -207,7 +222,7 @@ export default function TablesMapPage() {
     tables.find((t) => t.x_position === x && t.y_position === y);
 
   const handleTableClick = (table: Table) => {
-    setSelectedTable(table);
+    setSelectedTableId(table.id);
     setActiveOrderId(null); // Reset detail view to show Dashboard
   };
 
@@ -310,19 +325,7 @@ export default function TablesMapPage() {
       }
 
       if (checkoutTable.id) {
-        const { count: remainingCount } = await supabase
-          .from("orders")
-          .select("id", { count: "exact", head: true })
-          .eq("table_id", checkoutTable.id)
-          .neq("status", "cerrado")
-          .neq("status", "cancelado");
-
-        if (remainingCount === 0) {
-          await supabase
-            .from("tables")
-            .update({ status: "libre", current_order_id: null, current_waiter_id: null, printed_control: false })
-            .eq("id", checkoutTable.id);
-        }
+        await syncTableOccupancyAfterChange(checkoutTable.id);
       }
 
       const baseOrder = (checkoutOrderOverride ??
@@ -652,10 +655,11 @@ export default function TablesMapPage() {
   const mobileTableGrid = (
     <div className="grid grid-cols-3 gap-3 p-4">
       {tables.map((table) => {
-        const orderCount = allActiveOrders.filter(o => o.table_id === table.id).length;
-        const isOccupied = orderCount > 0;
+        const activeOrdersOnTable = allActiveOrders.filter((o) => o.table_id === table.id);
+        const isOccupied = activeOrdersOnTable.length > 0;
         const isSelected = selectedTable?.id === table.id;
-        const isPrinted = table.printed_control; // O simplified check
+        const { backgroundColor } = getTableVisualState(table, isOccupied);
+        const tileWaiterId = table.current_waiter_id || activeOrdersOnTable[0]?.waiter_id;
         const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
         const hasWaiterCall = pendingWaiterCalls.some((c) => c.table_id === table.id);
         return (
@@ -665,7 +669,7 @@ export default function TablesMapPage() {
             className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold aspect-square transition-all hover:scale-[1.02] active:scale-95 shadow-md ${table.shape === "round" ? "rounded-full" : "rounded-2xl"
               } ${isSelected ? "ring-4 ring-primary ring-offset-2 ring-offset-background shadow-premium" : hasWaiterCall ? "ring-4 ring-sky-400 ring-offset-2 ring-offset-background" : ""}`}
             style={{
-              backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981", // Blue if printed, Emerald if free
+              backgroundColor,
               minHeight: 72,
             }}
           >
@@ -680,9 +684,9 @@ export default function TablesMapPage() {
               </span>
             )}
             <span className="text-xl leading-none tracking-tight">{table.name}</span>
-            {isOccupied && table.current_waiter_id && waiterNameMap[table.current_waiter_id] && (
+            {isOccupied && tileWaiterId && waiterNameMap[tileWaiterId] && (
               <span className="text-[10px] uppercase font-medium leading-tight opacity-90 max-w-full truncate px-2 text-center bg-black/20 rounded-full py-0.5 mt-1">
-                {waiterNameMap[table.current_waiter_id]}
+                {waiterNameMap[tileWaiterId]}
               </span>
             )}
           </button>
@@ -693,22 +697,38 @@ export default function TablesMapPage() {
 
   return (
     <div className="flex flex-col h-full bg-background/50">
-      {/* Area Tabs */}
+      {/* Area Tabs + Legend */}
       {areas.length > 0 && (
-        <div className="flex items-center gap-2 px-6 py-3 border-b border-border/50 bg-background/80 backdrop-blur-md overflow-x-auto shrink-0 sticky top-0 z-20">
-          {areas.map((area) => {
-            const isActive = area.id === selectedAreaId;
-            return (
-              <button
-                key={area.id}
-                onClick={() => { setActiveAreaId(area.id); setSelectedTable(null); }}
-                className={`px-5 py-2 text-sm font-semibold rounded-full transition-all whitespace-nowrap ${isActive ? "bg-primary text-primary-foreground shadow-sm" : "bg-secondary/50 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
-              >
-                {area.name}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between flex-wrap gap-2 px-6 py-3 border-b border-border/50 bg-background/80 backdrop-blur-md shrink-0 sticky top-0 z-20">
+          <div className="flex items-center gap-2 overflow-x-auto">
+            {areas.map((area) => {
+              const isActive = area.id === selectedAreaId;
+              return (
+                <button
+                  key={area.id}
+                  onClick={() => { setActiveAreaId(area.id); setSelectedTableId(null); }}
+                  className={`px-5 py-2 text-sm font-semibold rounded-full transition-all whitespace-nowrap ${isActive ? "bg-primary text-primary-foreground shadow-sm" : "bg-secondary/50 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                >
+                  {area.name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground shrink-0">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: "#10b981" }} />
+              Libre
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: "#f97316" }} />
+              Ocupada
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: "#3b82f6" }} />
+              Control impreso
+            </span>
+          </div>
         </div>
       )}
 
@@ -837,8 +857,9 @@ export default function TablesMapPage() {
                 /* Compact single-column when panel is open */
                 <div className="flex flex-col gap-2 p-2">
                   {tables.map((table) => {
-                    const isOccupied = allActiveOrders.some(o => o.table_id === table.id);
+                    const isOccupied = allActiveOrders.some((o) => o.table_id === table.id);
                     const isSelected = selectedTable?.id === table.id;
+                    const { backgroundColor } = getTableVisualState(table, isOccupied);
                     return (
                       <button
                         key={table.id}
@@ -846,7 +867,7 @@ export default function TablesMapPage() {
                         className={`flex flex-col items-center justify-center text-white font-bold py-3 transition-all ${table.shape === "round" ? "rounded-full" : "rounded-xl"
                           } ${isSelected ? "ring-2 ring-white ring-offset-1" : ""}`}
                         style={{
-                          backgroundColor: isOccupied ? "hsl(0 72% 51%)" : "hsl(142 40% 55%)",
+                          backgroundColor,
                           minHeight: 56,
                         }}
                       >
@@ -906,9 +927,10 @@ export default function TablesMapPage() {
                 Array.from({ length: GRID_COLS }).map((_, x) => {
                   const table = tableAt(x, y);
                   if (table) {
-                    const activeCount = allActiveOrders.filter(o => o.table_id === table.id).length;
-                    const isOccupied = activeCount > 0;
-                    const isPrinted = table.printed_control;
+                    const activeOrdersOnTable = allActiveOrders.filter((o) => o.table_id === table.id);
+                    const isOccupied = activeOrdersOnTable.length > 0;
+                    const { backgroundColor } = getTableVisualState(table, isOccupied);
+                    const tileWaiterId = table.current_waiter_id || activeOrdersOnTable[0]?.waiter_id;
                     const pendingReqCount = pendingTableRequests.filter((r) => r.table_id === table.id).length;
                     const hasWaiterCall = pendingWaiterCalls.some((c) => c.table_id === table.id);
                     return (
@@ -918,7 +940,7 @@ export default function TablesMapPage() {
                         className={`relative flex flex-col items-center justify-center gap-1 text-white font-bold transition-all hover:scale-[1.05] active:scale-95 shadow-md hover:shadow-premium-hover ${table.shape === "round" ? "rounded-full" : "rounded-[1.25rem]"
                           } ${hasWaiterCall ? "ring-4 ring-sky-400 ring-offset-2 ring-offset-background" : ""}`}
                         style={{
-                          backgroundColor: isPrinted ? "#3b82f6" : isOccupied ? "hsl(var(--primary))" : "#10b981",
+                          backgroundColor,
                           width: table.size_label === "medium" ? 76 : 64,
                           height: table.size_label === "medium" ? 76 : 64,
                           margin: "auto",
@@ -935,9 +957,9 @@ export default function TablesMapPage() {
                           </span>
                         )}
                         <span className="text-xl leading-none tracking-tight">{table.name}</span>
-                        {isOccupied && table.current_waiter_id && waiterNameMap[table.current_waiter_id] && (
+                        {isOccupied && tileWaiterId && waiterNameMap[tileWaiterId] && (
                           <span className="text-[9px] uppercase font-medium leading-tight opacity-90 max-w-full truncate px-2 text-center bg-black/20 rounded-full py-0.5 mt-0.5">
-                            {waiterNameMap[table.current_waiter_id]}
+                            {waiterNameMap[tileWaiterId]}
                           </span>
                         )}
                       </button>
@@ -955,7 +977,7 @@ export default function TablesMapPage() {
 
       {/* Desktop Sheet Override */}
       {!isMobile && (
-        <Sheet open={!!selectedTable} onOpenChange={(v) => !v && setSelectedTable(null)}>
+        <Sheet open={!!selectedTable} onOpenChange={(v) => !v && setSelectedTableId(null)}>
           <SheetContent className="w-full sm:max-w-md p-0 flex flex-col gap-0 border-l border-border/50 shadow-2xl">
             {activeOrderId && selectedOrder ? (
               <div className="flex flex-col h-full w-full">
@@ -1006,7 +1028,7 @@ export default function TablesMapPage() {
               </>
             ) : (
               <>
-                <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-white/10" onClick={() => setSelectedTable(null)}>
+                <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-white/10" onClick={() => setSelectedTableId(null)}>
                   <X className="h-5 w-5" />
                 </Button>
                 <div className="flex-1">
@@ -1095,6 +1117,13 @@ export default function TablesMapPage() {
         open={moveTableOpen}
         onOpenChange={setMoveTableOpen}
         sourceTable={selectedTable}
+        order={selectedOrder}
+        onMoved={({ targetTable }) => {
+          if (targetTable.area_id && targetTable.area_id !== selectedAreaId) {
+            setActiveAreaId(targetTable.area_id);
+          }
+          setSelectedTableId(targetTable.id);
+        }}
       />
     </div>
   );

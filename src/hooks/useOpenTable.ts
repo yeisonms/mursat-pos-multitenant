@@ -48,6 +48,8 @@ export function useOpenTable() {
     },
     onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: ["tables", variables.areaId] });
+      qc.invalidateQueries({ queryKey: ["all-tenant-tables"] });
+      qc.invalidateQueries({ queryKey: ["active-orders"] });
       qc.invalidateQueries({ queryKey: ["orders"] });
     },
   });

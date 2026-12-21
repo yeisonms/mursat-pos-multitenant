@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2, Receipt, Printer, ArrowRightLeft } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { CheckoutDialog, type CheckoutConfirmData } from "@/components/restaurant/CheckoutDialog";
 import { MoveTableDialog } from "@/components/restaurant/MoveTableDialog";
+import { syncTableOccupancyAfterChange } from "@/hooks/useTables";
 import { recordOrderCreditCharge } from "@/lib/creditUtils";
 import TableControlReceipt from "@/components/restaurant/TableControlReceipt";
 import { useRestaurantInfo } from "@/hooks/useRestaurantInfo";
@@ -115,6 +116,7 @@ export default function TableTakeOrderPage() {
 
       if (order?.table_id) {
         await supabase.from("tables").update({ printed_control: true }).eq("id", order.table_id);
+        qc.invalidateQueries({ queryKey: ["tables"] });
       }
       toast.success("Control impreso correctamente");
     } catch (error) {
@@ -355,16 +357,7 @@ export default function TableTakeOrderPage() {
       }
 
       if (targetOrder.table_id) {
-        const { count: remainingCount } = await supabase
-          .from("orders")
-          .select("id", { count: "exact", head: true })
-          .eq("table_id", targetOrder.table_id)
-          .neq("status", "cerrado")
-          .neq("status", "cancelado");
-
-        if (remainingCount === 0) {
-          await supabase.from("tables").update({ status: "libre", current_order_id: null, printed_control: false }).eq("id", targetOrder.table_id);
-        }
+        await syncTableOccupancyAfterChange(targetOrder.table_id);
       }
 
       const closedOrder: Order = {
@@ -568,6 +561,7 @@ export default function TableTakeOrderPage() {
           open={moveTableOpen}
           onOpenChange={setMoveTableOpen}
           sourceTable={order.tables}
+          order={order}
         />
       )}
     </div>

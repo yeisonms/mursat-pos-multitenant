@@ -273,7 +273,7 @@ export async function cancelOrVoidOrder(
       .eq("id", order.id);
     if (ordErr) throw ordErr;
 
-    // 6. Liberar mesa si no quedan otras órdenes abiertas en ella
+    // 6. Sincronizar mesa: liberar si no quedan órdenes abiertas o apuntar a la siguiente
     if (order.table_id) {
       const { count: remainingCount, error: countErr } = await supabase
         .from("orders")
@@ -293,6 +293,27 @@ export async function cancelOrVoidOrder(
           })
           .eq("id", order.table_id);
         releasedTable = true;
+      } else if (!countErr && (remainingCount ?? 0) > 0) {
+        const { data: nextOpen } = await supabase
+          .from("orders")
+          .select("id, waiter_id")
+          .eq("table_id", order.table_id)
+          .neq("status", "cerrado")
+          .neq("status", "cancelado")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (nextOpen) {
+          await supabase
+            .from("tables")
+            .update({
+              status: "ocupada",
+              current_order_id: nextOpen.id,
+              current_waiter_id: nextOpen.waiter_id ?? null,
+            })
+            .eq("id", order.table_id);
+        }
       }
     }
 

@@ -67,6 +67,79 @@ export function isTableInsideGrid(table: Table, cols = 10, rows = 8): boolean {
   return x >= 0 && x < cols && y >= 0 && y < rows;
 }
 
+export function getAvailableTargetTables(
+  tables: Table[],
+  activeOrders: Array<{ table_id: string | null }>,
+  sourceTableId: string | null
+): Table[] {
+  const occupiedIds = new Set(
+    activeOrders.map((o) => o.table_id).filter((id): id is string => Boolean(id))
+  );
+  return tables.filter(
+    (t) => t.id !== sourceTableId && t.status !== "reservada" && !occupiedIds.has(t.id)
+  );
+}
+
+export function getTableVisualState(
+  table: Table,
+  isOccupied: boolean
+): { state: "free" | "occupied" | "printed"; backgroundColor: string } {
+  if (isOccupied && Boolean(table.printed_control)) {
+    return { state: "printed", backgroundColor: "#3b82f6" };
+  }
+  if (isOccupied) {
+    return { state: "occupied", backgroundColor: "#f97316" };
+  }
+  return { state: "free", backgroundColor: "#10b981" };
+}
+
+export async function syncTableOccupancyAfterChange(tableId: string): Promise<boolean> {
+  const { data: openOrders, error: openErr } = await supabase
+    .from("orders")
+    .select("id, waiter_id")
+    .eq("table_id", tableId)
+    .neq("status", "cerrado")
+    .neq("status", "cancelado")
+    .order("created_at", { ascending: false });
+  if (openErr) throw openErr;
+
+  if (!openOrders || openOrders.length === 0) {
+    const { error: freeErr } = await supabase
+      .from("tables")
+      .update({
+        status: "libre",
+        current_order_id: null,
+        current_waiter_id: null,
+        printed_control: false,
+      })
+      .eq("id", tableId);
+    if (freeErr) throw freeErr;
+    return true;
+  }
+
+  const nextOrder = openOrders[0];
+  const { error: occErr } = await supabase
+    .from("tables")
+    .update({
+      status: "ocupada",
+      current_order_id: nextOrder.id,
+      current_waiter_id: nextOrder.waiter_id ?? null,
+    })
+    .eq("id", tableId);
+  if (occErr) throw occErr;
+  return false;
+}
+
+function isMissingMoveTableRpcError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  if (err.code === "42883" || err.code === "PGRST202") return true;
+  const msg = (err.message || "").toLowerCase();
+  return (
+    msg.includes("move_table_order") &&
+    (msg.includes("could not find") || msg.includes("does not exist"))
+  );
+}
+
 export function useTablesByArea(areaId: string | null) {
   return useQuery<Table[]>({
     queryKey: ["tables", areaId],
@@ -121,6 +194,7 @@ export function useMoveTable() {
       waiterId,
       targetAreaId, // To invalidate the target area UI
       sourceAreaId, // To invalidate the source area UI
+      sourcePrintedControl,
     }: {
       sourceTableId: string;
       targetTableId: string;
@@ -128,44 +202,80 @@ export function useMoveTable() {
       waiterId: string | null;
       targetAreaId: string;
       sourceAreaId: string;
+      sourcePrintedControl?: boolean;
     }) => {
-      // 1. Point the order to the new table
+      if (!orderId) {
+        throw new Error("No se encontró la orden activa para trasladar.");
+      }
+      if (sourceTableId === targetTableId) {
+        throw new Error("No puedes trasladar un pedido a la misma mesa.");
+      }
+
+      // 1. Preferir RPC atómico en Postgres
+      const { error: rpcErr } = await supabase.rpc("move_table_order" as never, {
+        p_order_id: orderId,
+        p_target_table_id: targetTableId,
+      } as never);
+
+      if (!rpcErr) {
+        return { sourceAreaId, targetAreaId, orderId };
+      }
+
+      if (!isMissingMoveTableRpcError(rpcErr)) {
+        throw rpcErr;
+      }
+
+      // 2. Fallback endurecido en cliente (solo si aún no se ha aplicado 16_move_table_atomic_and_sync.sql)
+      const { data: targetOpenOrders, error: targetCheckErr } = await supabase
+        .from("orders")
+        .select("id")
+        .eq("table_id", targetTableId)
+        .neq("status", "cerrado")
+        .neq("status", "cancelado");
+      if (targetCheckErr) throw targetCheckErr;
+      if (targetOpenOrders && targetOpenOrders.length > 0) {
+        throw new Error("La mesa destino ya tiene una orden activa.");
+      }
+
+      const { count: remainingOnSource, error: srcCountErr } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("table_id", sourceTableId)
+        .neq("id", orderId)
+        .neq("status", "cerrado")
+        .neq("status", "cancelado");
+      if (srcCountErr) throw srcCountErr;
+
       const { error: orderErr } = await supabase
         .from("orders")
         .update({ table_id: targetTableId })
         .eq("id", orderId);
       if (orderErr) throw orderErr;
 
-      // 2. Mark target table as occupied
       const { error: targetErr } = await supabase
         .from("tables")
         .update({
           status: "ocupada",
           current_order_id: orderId,
           current_waiter_id: waiterId,
+          printed_control:
+            (remainingOnSource ?? 0) === 0 ? Boolean(sourcePrintedControl) : false,
         })
         .eq("id", targetTableId);
       if (targetErr) throw targetErr;
 
-      // 3. Mark source table as free
-      const { error: sourceErr } = await supabase
-        .from("tables")
-        .update({
-          status: "libre",
-          current_order_id: null,
-          current_waiter_id: null,
-        })
-        .eq("id", sourceTableId);
-      if (sourceErr) throw sourceErr;
+      await syncTableOccupancyAfterChange(sourceTableId);
 
-      return { sourceAreaId, targetAreaId };
+      return { sourceAreaId, targetAreaId, orderId };
     },
-    onSuccess: ({ sourceAreaId, targetAreaId }) => {
-      qc.invalidateQueries({ queryKey: ["tables", sourceAreaId] });
-      if (sourceAreaId !== targetAreaId) {
-        qc.invalidateQueries({ queryKey: ["tables", targetAreaId] });
-      }
+    onSuccess: ({ orderId }) => {
+      qc.invalidateQueries({ queryKey: ["tables"] });
+      qc.invalidateQueries({ queryKey: ["all-tenant-tables"] });
+      qc.invalidateQueries({ queryKey: ["active-orders"] });
       qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["order", orderId] });
+      qc.invalidateQueries({ queryKey: ["table-order-requests"] });
+      qc.invalidateQueries({ queryKey: ["waiter-calls"] });
     },
   });
 }
