@@ -43,6 +43,14 @@ import {
   type SubscriptionStatus,
   type TenantThemePreset,
 } from "@/lib/themes";
+import {
+  addDaysToIso,
+  buildSuperadminPaymentReminderMessage,
+  buildSuperadminPaymentReminderUrl,
+  diffCalendarDays,
+  evaluateTenantSubscription,
+  getTodayIsoInTimezone,
+} from "@/lib/subscription";
 import { ROLE_LABELS } from "@/lib/roleAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,9 +105,7 @@ function slugifyName(value: string): string {
 }
 
 function addDaysIso(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return addDaysToIso(getTodayIsoInTimezone(), days);
 }
 
 const BUSINESS_TYPE_META: Record<
@@ -380,30 +386,22 @@ export default function SuperadminDashboardPage() {
     let trialCount = 0;
     let alertCount = 0;
     let mrr = 0;
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const soonIso = addDaysIso(5);
 
     for (const t of tenants) {
-      const st: SubscriptionStatus = t.subscription_status
-        ? t.subscription_status
-        : t.is_active
-        ? "active"
-        : "suspended";
+      const subEval = evaluateTenantSubscription(t);
+      const st = subEval.rawStatus;
       const price = Number(t.monthly_price ?? SAAS_PLANS.pro.suggestedMonthlyCop);
 
       if (st === "active" && t.is_active !== false) {
-        activeCount++;
         mrr += price;
-      } else if (st === "trial" && t.is_active !== false) {
+        if (!subEval.isBlocked) {
+          activeCount++;
+        }
+      } else if (st === "trial" && !subEval.isBlocked) {
         trialCount++;
       }
 
-      if (
-        st === "past_due" ||
-        st === "suspended" ||
-        t.is_active === false ||
-        (t.subscription_ends_at && t.subscription_ends_at >= todayIso && t.subscription_ends_at <= soonIso)
-      ) {
+      if (subEval.superadminNeedsAttention) {
         alertCount++;
       }
     }
@@ -419,12 +417,13 @@ export default function SuperadminDashboardPage() {
 
   const filteredTenants = useMemo(() => {
     return tenants.filter((t) => {
-      const st: SubscriptionStatus = t.subscription_status
-        ? t.subscription_status
-        : t.is_active
-        ? "active"
-        : "suspended";
-      if (statusFilter !== "all" && st !== statusFilter) return false;
+      const subEval = evaluateTenantSubscription(t);
+      const st = subEval.rawStatus;
+      if (statusFilter === "alerts") {
+        if (!subEval.superadminNeedsAttention) return false;
+      } else if (statusFilter !== "all" && st !== statusFilter) {
+        return false;
+      }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return (
@@ -903,7 +902,7 @@ export default function SuperadminDashboardPage() {
                 Alertas / Renovaciones
               </p>
               <p className="text-2xl font-extrabold text-amber-600 mt-1">{kpis.alertCount}</p>
-              <p className="text-xs text-slate-500 mt-0.5">Por vencer (≤5d) o suspendidos</p>
+              <p className="text-xs text-slate-500 mt-0.5">Vencidos, por vencer (≤5d) o suspendidos</p>
             </div>
             <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <AlertTriangle className="h-5 w-5" />
@@ -993,6 +992,7 @@ export default function SuperadminDashboardPage() {
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
                 { id: "all", label: "Todos" },
+                { id: "alerts", label: "Por vencer / Vencidos" },
                 { id: "active", label: "Activos" },
                 { id: "trial", label: "En Prueba" },
                 { id: "past_due", label: "Pago Pendiente" },
@@ -1049,12 +1049,21 @@ export default function SuperadminDashboardPage() {
                 const rubroMeta =
                   BUSINESS_TYPE_META[t.business_type] || BUSINESS_TYPE_META.restaurante;
                 const RubroIcon = rubroMeta.icon;
-                const st: SubscriptionStatus = t.subscription_status
-                  ? t.subscription_status
-                  : t.is_active
-                  ? "active"
-                  : "suspended";
+                const subEval = evaluateTenantSubscription(t);
+                const st = subEval.rawStatus;
                 const statusMeta = SUBSCRIPTION_STATUS_META[st];
+                const reminderUrl = subEval.superadminNeedsAttention
+                  ? buildSuperadminPaymentReminderUrl(t, subEval)
+                  : null;
+                const reminderMsg = subEval.superadminNeedsAttention
+                  ? buildSuperadminPaymentReminderMessage(t, subEval)
+                  : "";
+                const shortBadgeClass =
+                  subEval.isBlocked ||
+                  subEval.phase === "grace" ||
+                  subEval.bannerTone === "danger"
+                    ? "bg-red-500/15 text-red-700 border-red-500/30"
+                    : "bg-amber-500/15 text-amber-700 border-amber-500/30";
                 const planKey = (t.plan_code in SAAS_PLANS ? t.plan_code : "pro") as PlanCode;
                 const planDef = SAAS_PLANS[planKey];
                 const themeDef =
@@ -1093,13 +1102,26 @@ export default function SuperadminDashboardPage() {
                           </div>
                         </div>
 
-                        <Badge variant="outline" className={`shrink-0 ${statusMeta.badgeClass}`}>
-                          {statusMeta.label}
-                        </Badge>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <Badge variant="outline" className={`shrink-0 ${statusMeta.badgeClass}`}>
+                            {statusMeta.label}
+                          </Badge>
+                          {subEval.shortBadge && subEval.shortBadge !== statusMeta.label && (
+                            <Badge variant="outline" className={`text-[10px] px-2 py-0.5 ${shortBadgeClass}`}>
+                              {subEval.shortBadge}
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                     </CardHeader>
 
                     <CardContent className="space-y-4">
+                      {subEval.isBlocked && st !== "suspended" && (
+                        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-700 flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>Bloqueo automático activo — el cliente no puede ingresar</span>
+                        </div>
+                      )}
                       {/* Fila comercial: Plan + Precio + Vencimiento */}
                       <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-2.5 text-xs">
                         <div>
@@ -1185,6 +1207,40 @@ export default function SuperadminDashboardPage() {
                             <Share2 className="h-3.5 w-3.5" />
                             Enviar Acceso
                           </Button>
+                          {subEval.superadminNeedsAttention &&
+                            (reminderUrl ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                asChild
+                                className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <a href={reminderUrl} target="_blank" rel="noreferrer">
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  {subEval.isTrial ? "Recordar" : "Cobrar"}
+                                </a>
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  copyText(
+                                    `remind-${t.id}`,
+                                    reminderMsg,
+                                    "Recordatorio de pago copiado"
+                                  )
+                                }
+                                className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              >
+                                {copiedKey === `remind-${t.id}` ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                )}
+                                {subEval.isTrial ? "Recordar" : "Cobrar"}
+                              </Button>
+                            ))}
                         </div>
 
                         <Button
@@ -1618,20 +1674,38 @@ export default function SuperadminDashboardPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="active">Activo (Al día)</SelectItem>
-                          <SelectItem value="trial">En Prueba</SelectItem>
-                          <SelectItem value="past_due">Pago Pendiente (Aviso)</SelectItem>
+                          <SelectItem value="active">Activo (3d de gracia al vencer)</SelectItem>
+                          <SelectItem value="trial">En Prueba (Bloqueo automático al vencer)</SelectItem>
+                          <SelectItem value="past_due">Pago Pendiente (Muestra aviso urgente)</SelectItem>
                           <SelectItem value="suspended">
-                            Suspendido (Bloquea acceso al cliente)
+                            Suspendido (Bloqueo inmediato manual)
                           </SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
                     <div>
-                      <Label className="flex items-center justify-between">
+                      <Label className="flex items-center justify-between gap-2">
                         <span>Fecha de Vencimiento</span>
-                        <span className="space-x-1">
+                        <span className="space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const todayIso = getTodayIsoInTimezone();
+                              const baseIso =
+                                editEndsAt && /^\d{4}-\d{2}-\d{2}$/.test(editEndsAt) && diffCalendarDays(todayIso, editEndsAt) > 0
+                                  ? editEndsAt
+                                  : todayIso;
+                              setEditEndsAt(addDaysToIso(baseIso, 30));
+                              setEditSubStatus("active");
+                              toast.info(
+                                "Estado cambiado a Activo y vencimiento extendido +30 días. Pulsa «Guardar Plan y Estado»."
+                              );
+                            }}
+                            className="text-[11px] text-emerald-700 hover:underline font-semibold"
+                          >
+                            +30d y Activar
+                          </button>
                           <button
                             type="button"
                             onClick={() => setEditEndsAt(addDaysIso(30))}
@@ -1642,7 +1716,7 @@ export default function SuperadminDashboardPage() {
                           <button
                             type="button"
                             onClick={() => setEditEndsAt(addDaysIso(365))}
-                            className="text-[11px] text-indigo-600 hover:underline font-semibold ml-1.5"
+                            className="text-[11px] text-indigo-600 hover:underline font-semibold"
                           >
                             +1 año
                           </button>
@@ -1659,6 +1733,76 @@ export default function SuperadminDashboardPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Recordatorio rápido de pago / fin de prueba por WhatsApp */}
+                  {(() => {
+                    const draftTenant: Tenant = {
+                      ...managedTenant,
+                      contact_phone: editPhone.trim() || managedTenant.contact_phone,
+                      plan_code: editPlan,
+                      monthly_price: Number(editPrice) || 0,
+                      subscription_status: editSubStatus,
+                      subscription_ends_at: editEndsAt || null,
+                    };
+                    const draftEval = evaluateTenantSubscription(draftTenant);
+                    const draftMsg = buildSuperadminPaymentReminderMessage(
+                      draftTenant,
+                      draftEval
+                    );
+                    const draftUrl = buildSuperadminPaymentReminderUrl(
+                      draftTenant,
+                      draftEval
+                    );
+                    return (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-emerald-950">
+                            Recordatorio de pago / fin de prueba (WhatsApp)
+                          </p>
+                          <p className="text-[11px] text-emerald-800/80">
+                            {draftEval.shortBadge
+                              ? `Estado actual: ${draftEval.shortBadge}`
+                              : "Envía el resumen de plan, valor y fecha de corte al dueño."}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              copyText(
+                                "modal-remind",
+                                draftMsg,
+                                "Recordatorio copiado al portapapeles"
+                              )
+                            }
+                            className="h-8 text-xs gap-1.5 bg-white"
+                          >
+                            {copiedKey === "modal-remind" ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            Copiar
+                          </Button>
+                          {draftUrl && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              asChild
+                              className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              <a href={draftUrl} target="_blank" rel="noreferrer">
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                Abrir WhatsApp
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div>
                     <Label>Notas Internas de {BRAND.productName}</Label>

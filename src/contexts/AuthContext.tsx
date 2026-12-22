@@ -86,12 +86,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isProfileLoaded = useRef(false);
   const previousTenantRef = useRef<string | null>(null);
   const previousUserRef = useRef<string | null>(null);
+  const lastProfileSyncAtRef = useRef<number>(0);
 
   const checkProfile = useCallback(
     async (userId: string) => {
       if (!isProfileLoaded.current) {
         setProfileLoading(true);
       }
+      lastProfileSyncAtRef.current = Date.now();
 
       const { data, error } = await supabase
         .from("profiles")
@@ -193,6 +195,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (session?.user?.id) {
       await checkProfile(session.user.id);
     }
+  }, [session?.user?.id, checkProfile]);
+
+  // Refrescar silenciosamente el estado del negocio (suscripción/bloqueo) al volver a la pestaña
+  // y cada 10 minutos para que los cambios del Superadmin se apliquen sin cerrar sesión.
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId) return;
+
+    const FOCUS_THROTTLE_MS = 60 * 1000;
+    const POLL_INTERVAL_MS = 10 * 60 * 1000;
+
+    const maybeSilentSync = () => {
+      if (Date.now() - lastProfileSyncAtRef.current >= FOCUS_THROTTLE_MS) {
+        checkProfile(userId);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        maybeSilentSync();
+      }
+    };
+
+    window.addEventListener("focus", maybeSilentSync);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      checkProfile(userId);
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      window.removeEventListener("focus", maybeSilentSync);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
   }, [session?.user?.id, checkProfile]);
 
   const syncProfileForUser = useCallback(

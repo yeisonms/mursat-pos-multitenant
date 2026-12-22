@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShieldAlert, ArrowLeft, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { evaluateTenantSubscription } from "@/lib/subscription";
 import { BRAND } from "@/config/brand";
 
 export function SupportModeBanner() {
@@ -10,6 +11,19 @@ export function SupportModeBanner() {
   const [exiting, setExiting] = useState(false);
 
   if (!isSupportMode || !tenant) return null;
+
+  const subEval = evaluateTenantSubscription(tenant);
+  const statusPill = subEval.isBlocked
+    ? {
+        text: `Cliente bloqueado: ${subEval.shortBadge || "Sin acceso"}`,
+        className: "bg-red-600/90 text-white",
+      }
+    : subEval.phase === "grace"
+    ? {
+        text: `Cliente en gracia: ${subEval.shortBadge || "Pago pendiente"}`,
+        className: "bg-amber-500 text-slate-950",
+      }
+    : null;
 
   const handleExit = async () => {
     setExiting(true);
@@ -33,6 +47,13 @@ export function SupportModeBanner() {
           <strong className="text-white">{tenant.name}</strong>{" "}
           <span className="font-mono text-slate-400">(/t/{tenant.slug})</span>
         </span>
+        {statusPill && (
+          <span
+            className={`hidden md:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${statusPill.className}`}
+          >
+            {statusPill.text}
+          </span>
+        )}
       </div>
 
       <button

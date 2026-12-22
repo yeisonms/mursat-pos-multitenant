@@ -29,6 +29,7 @@ import { usePendingTableRequests } from "@/hooks/useTableOrderRequests";
 import { usePendingWaiterCalls } from "@/hooks/useWaiterCalls";
 import { shouldRoleReceiveWaiterCalls } from "@/lib/waiterCalls";
 import { SupportModeBanner } from "@/components/SupportModeBanner";
+import { SubscriptionNotice } from "@/components/SubscriptionNotice";
 import {
   ROUTE_ROLE_GROUPS,
   hasAllowedRole,
@@ -120,6 +121,7 @@ export default function RestaurantLayout() {
     return (
       <div className="min-h-screen flex flex-col w-full bg-background">
         <SupportModeBanner />
+        <SubscriptionNotice />
         <header className="bg-navbar text-navbar-foreground h-14 flex items-center px-4 justify-between shrink-0 z-50 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -222,6 +224,7 @@ export default function RestaurantLayout() {
   return (
     <div className="min-h-screen flex flex-col w-full bg-background">
       <SupportModeBanner />
+      <SubscriptionNotice />
       <DateTimeHeader />
 
       <header className="bg-navbar text-navbar-foreground shadow-sm">
