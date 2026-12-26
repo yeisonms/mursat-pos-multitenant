@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Users, ShieldAlert, Plus, Pencil, CheckCircle2, XCircle, Mail, Phone, CalendarDays, KeyRound } from "lucide-react";
+import { Loader2, Users, ShieldAlert, Plus, Pencil, CheckCircle2, XCircle, Mail, Phone, CalendarDays, KeyRound, User } from "lucide-react";
 import { toast } from "sonner";
 import { UserFormDialog } from "@/components/admin/UserFormDialog";
 import { ResetUserPasswordDialog } from "@/components/admin/ResetUserPasswordDialog";
@@ -193,7 +193,7 @@ export default function TeamPage() {
                       >
                         <TableCell>
                           <div className="flex items-center gap-3">
-                            <Avatar className="h-8 w-8 hidden sm:block">
+                            <Avatar className="h-8 w-8 hidden sm:flex">
                               <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
                                 {getInitials(member.full_name)}
                               </AvatarFallback>
@@ -223,46 +223,53 @@ export default function TeamPage() {
         <div className="lg:col-span-1">
           {selectedUser ? (
             <Card className="sticky top-6 shadow-md border-0 bg-white overflow-hidden ring-1 ring-black/5">
-              <div className="bg-orange-500 p-4 pb-12 relative flex items-start justify-between">
-                <div>
-                  <h3 className="text-white font-semibold text-lg truncate max-w-[200px]">{selectedUser.email}</h3>
+              <div className="bg-orange-500 p-4 pb-10 relative flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-white font-semibold text-lg truncate">{selectedUser.email}</h3>
                   <p className="text-orange-100 text-sm opacity-90">{roleMeta[selectedUser.role]?.label || selectedUser.role}</p>
                 </div>
                 <Button
                   size="icon"
                   variant="secondary"
-                  className="h-8 w-8 rounded-full bg-white/20 text-white hover:bg-white/30 border-0"
+                  aria-label="Editar usuario"
+                  className="h-8 w-8 rounded-full bg-white/20 text-white hover:bg-white/30 border-0 shrink-0"
                   onClick={handleOpenEdit}
                 >
                   <Pencil className="h-4 w-4" />
                 </Button>
               </div>
 
-              <div className="px-5 pb-6 pt-0 relative">
-                {/* Avatar flotante */}
-                <Avatar className="h-16 w-16 border-4 border-white absolute -top-8 bg-white shadow-sm">
-                  <AvatarFallback className="bg-orange-100 text-orange-700 text-xl font-bold">
-                    {getInitials(selectedUser.full_name)}
-                  </AvatarFallback>
-                </Avatar>
+              <div className="px-5 pb-6 flex flex-col">
+                {/* Avatar en flujo normal sobre el borde del encabezado (evita solapamiento) */}
+                <div className="-mt-8 mb-4 relative z-10">
+                  <Avatar className="h-16 w-16 border-4 border-white bg-white shadow-sm">
+                    <AvatarFallback className="bg-orange-100 text-orange-700 text-xl font-bold">
+                      {getInitials(selectedUser.full_name)}
+                    </AvatarFallback>
+                  </Avatar>
+                </div>
 
-                <div className="mt-12 space-y-5">
-                  <div className="flex justify-between items-center py-2 border-b border-gray-100">
-                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2">
-                      Nombre
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center gap-3 py-2 border-b border-gray-100">
+                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2 shrink-0">
+                      <User className="h-4 w-4" /> Nombre
                     </span>
-                    <span className="text-sm font-semibold text-gray-900">{selectedUser.full_name || "-"}</span>
+                    <span className="text-sm font-semibold text-gray-900 text-right truncate">
+                      {selectedUser.full_name || "-"}
+                    </span>
                   </div>
 
-                  <div className="flex justify-between items-center py-2 border-b border-gray-100">
-                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2">
+                  <div className="flex justify-between items-center gap-3 py-2 border-b border-gray-100">
+                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2 shrink-0">
                       <Mail className="h-4 w-4" /> E-mail
                     </span>
-                    <span className="text-sm text-gray-900 truncate max-w-[150px]">{selectedUser.email}</span>
+                    <span className="text-sm text-gray-900 text-right truncate min-w-0">
+                      {selectedUser.email}
+                    </span>
                   </div>
 
-                  <div className="flex justify-between items-center py-2 border-b border-gray-100">
-                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2">
+                  <div className="flex justify-between items-center gap-3 py-2 border-b border-gray-100">
+                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2 shrink-0">
                       <CheckCircle2 className="h-4 w-4" /> Estado
                     </span>
                     <span className="text-sm">
@@ -273,15 +280,15 @@ export default function TeamPage() {
                     </span>
                   </div>
 
-                  <div className="flex justify-between items-center py-2 border-b border-gray-100">
-                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2">
+                  <div className="flex justify-between items-center gap-3 py-2 border-b border-gray-100">
+                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2 shrink-0">
                       <CalendarDays className="h-4 w-4" /> Último Login
                     </span>
                     <span className="text-sm text-gray-900">{formatDate(selectedUser.last_sign_in_at)}</span>
                   </div>
 
-                  <div className="flex justify-between items-center py-2 border-b border-gray-100">
-                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2">
+                  <div className="flex justify-between items-center gap-3 py-2 border-b border-gray-100">
+                    <span className="text-sm font-medium text-gray-500 flex items-center gap-2 shrink-0">
                       <CalendarDays className="h-4 w-4" /> Creado el
                     </span>
                     <span className="text-sm text-gray-900">{formatDate(selectedUser.created_at)}</span>
