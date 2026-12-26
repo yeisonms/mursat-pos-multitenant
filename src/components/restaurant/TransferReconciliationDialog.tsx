@@ -168,7 +168,7 @@ export function TransferReconciliationDialog({
   cashRegisterId,
 }: Props) {
   const qc = useQueryClient();
-  const { tenant, tenantId } = useAuth();
+  const { tenant, tenantId, isSuperadmin } = useAuth();
   const [shiftDate, setShiftDate] = useState<string>(
     defaultShiftDate || getTodayColombiaDate()
   );
@@ -423,14 +423,28 @@ export function TransferReconciliationDialog({
                 </div>
                 <p className="text-xs leading-relaxed">{(error as Error).message}</p>
                 {(error as any)?.code === "MISSING_TRANSFERYA_CONFIG" && (
-                  <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 font-mono space-y-0.5">
-                    <div>TRANSFERYA_SUPABASE_URL=https://...supabase.co</div>
-                    <div>TRANSFERYA_SUPABASE_SERVICE_ROLE_KEY=eyJ...</div>
-                  </div>
+                  isSuperadmin ? (
+                    <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 font-mono space-y-0.5">
+                      <div>TRANSFERYA_SUPABASE_URL=https://...supabase.co</div>
+                      <div>TRANSFERYA_SUPABASE_SERVICE_ROLE_KEY=eyJ...</div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 text-red-900">
+                      La conexión con transferYA requiere configuración de soporte técnico. Escríbenos para habilitarla en tu cuenta.
+                    </div>
+                  )
                 )}
                 {(error as any)?.code === "MISSING_TENANT_MERCHANT_ID" && (
                   <div className="text-[11px] bg-white/80 rounded-lg p-2.5 border border-red-200 text-red-900">
-                    Ve a <strong>Configuración → General</strong> (o desde <strong>/superadmin → Módulos y Tema</strong>) y pega el <strong>Merchant ID</strong> propio de <strong>{tenant?.name || "este negocio"}</strong>.
+                    {isSuperadmin ? (
+                      <>
+                        Ve a <strong>Configuración → General</strong> (o desde <strong>/superadmin → Módulos y Tema</strong>) y pega el <strong>Merchant ID</strong> propio de <strong>{tenant?.name || "este negocio"}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Ve a <strong>Configuración → General</strong> y pega el <strong>Merchant ID</strong> de transferYA de <strong>{tenant?.name || "tu negocio"}</strong> en la sección <strong>Integración transferYA</strong>.
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -440,10 +454,16 @@ export function TransferReconciliationDialog({
             {data?.reconciliationTableMissing && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                <span>
-                  El cruce en vivo está activo. Para guardar revisiones manuales en base de datos, ejecuta{" "}
-                  <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de tu proyecto Supabase.
-                </span>
+                {isSuperadmin ? (
+                  <span>
+                    El cruce en vivo está activo. Para guardar revisiones manuales en base de datos, ejecuta{" "}
+                    <strong>setup-transfer-reconciliation.sql</strong> en el SQL Editor de tu proyecto Supabase.
+                  </span>
+                ) : (
+                  <span>
+                    El cruce en vivo está activo. Si necesitas habilitar el historial guardado de revisiones manuales, comunícate con soporte técnico.
+                  </span>
+                )}
               </div>
             )}
 

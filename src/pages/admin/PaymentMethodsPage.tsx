@@ -9,10 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, CreditCard, BookOpenCheck, Lock } from "lucide-react";
+import { Loader2, Plus, CreditCard, BookOpenCheck, Lock, MessageCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { classifyPaymentMethod } from "@/lib/deliveryUtils";
+import { BRAND } from "@/config/brand";
+import { normalizeWhatsappPhone } from "@/lib/subscription";
+import { SAAS_PLANS, type PlanCode } from "@/lib/themes";
 import { toast } from "sonner";
 import type { PaymentMethod } from "@/types/database";
 
@@ -131,6 +134,19 @@ export default function PaymentMethodsPage() {
     };
 
     const hasCreditMethodRow = methods.some((m) => classifyPaymentMethod(m.name) === "credito");
+    const currentPlanCode = (
+        tenant?.plan_code && tenant.plan_code in SAAS_PLANS ? tenant.plan_code : "pro"
+    ) as PlanCode;
+    const currentPlanName = SAAS_PLANS[currentPlanCode].name;
+    const isEmprendedorPlan = currentPlanCode === "emprendedor";
+    const supportPhone = normalizeWhatsappPhone(BRAND.supportWhatsapp);
+    const businessName = tenant?.name || "mi negocio";
+    const creditsWhatsAppMessage = isEmprendedorPlan
+        ? `Hola, soy de ${businessName} (${currentPlanName}) en ${BRAND.productName}. Quiero información para mejorar a Plan Pro o agregar el módulo de Créditos y Cartera (Fiados).`
+        : `Hola, soy de ${businessName} (${currentPlanName}) en ${BRAND.productName}. Me gustaría solicitar la activación del módulo Créditos y Cartera (Fiados).`;
+    const creditsUpgradeWhatsAppUrl = supportPhone
+        ? `https://wa.me/${supportPhone}?text=${encodeURIComponent(creditsWhatsAppMessage)}`
+        : null;
 
     if (isLoading) {
         return (
@@ -170,21 +186,72 @@ export default function PaymentMethodsPage() {
                         <Alert className="border-amber-300 bg-amber-50 text-amber-950">
                             <BookOpenCheck className="h-4 w-4 text-amber-700" />
                             <AlertDescription className="ml-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                                <span>
-                                    El módulo <strong>Créditos y Cartera (Fiados)</strong> está desactivado en este negocio, por eso <strong>Crédito</strong> no aparece en Caja.
-                                    {!isSuperadmin && " Actívalo desde Superadmin → Gestionar → Módulos y Tema."}
-                                </span>
-                                {isSuperadmin && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        onClick={handleEnableCreditsModule}
-                                        disabled={activatingCredits}
-                                        className="shrink-0 h-8 text-xs"
-                                    >
-                                        {activatingCredits && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
-                                        Activar módulo Créditos ahora
-                                    </Button>
+                                {isSuperadmin ? (
+                                    <>
+                                        <span>
+                                            <Badge
+                                                variant="outline"
+                                                className="text-[10px] border-amber-400 bg-amber-100/70 text-amber-900 mr-1.5 align-middle"
+                                            >
+                                                Solo Superadmin
+                                            </Badge>
+                                            El módulo <strong>Créditos y Cartera (Fiados)</strong> está desactivado en este negocio, por eso <strong>Crédito</strong> no aparece en Caja.
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={handleEnableCreditsModule}
+                                            disabled={activatingCredits}
+                                            className="shrink-0 h-8 text-xs"
+                                        >
+                                            {activatingCredits && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
+                                            Activar módulo Créditos ahora
+                                        </Button>
+                                    </>
+                                ) : isEmprendedorPlan ? (
+                                    <>
+                                        <span>
+                                            ¿Vendes fiado o a crédito? El módulo <strong>Créditos y Cartera (Fiados)</strong> está disponible desde el <strong>Plan Pro</strong> (o como módulo adicional) para controlar saldos, registrar abonos en arqueo y enviar recordatorios por WhatsApp.
+                                        </span>
+                                        {creditsUpgradeWhatsAppUrl && (
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                className="shrink-0 h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            >
+                                                <a
+                                                    href={creditsUpgradeWhatsAppUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    <MessageCircle className="h-3.5 w-3.5" />
+                                                    Mejorar plan / Solicitar módulo
+                                                </a>
+                                            </Button>
+                                        )}
+                                    </>
+                                ) : (
+                                    <>
+                                        <span>
+                                            El módulo <strong>Créditos y Cartera (Fiados)</strong> no está habilitado actualmente en tu negocio, por eso <strong>Crédito</strong> no aparece en Caja. Escríbenos si deseas activarlo.
+                                        </span>
+                                        {creditsUpgradeWhatsAppUrl && (
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                className="shrink-0 h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            >
+                                                <a
+                                                    href={creditsUpgradeWhatsAppUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    <MessageCircle className="h-3.5 w-3.5" />
+                                                    Solicitar activación
+                                                </a>
+                                            </Button>
+                                        )}
+                                    </>
                                 )}
                             </AlertDescription>
                         </Alert>
@@ -214,7 +281,11 @@ export default function PaymentMethodsPage() {
                                                         {lockedByModule && (
                                                             <Badge variant="outline" className="text-[11px] border-amber-300 bg-amber-50 text-amber-800 gap-1">
                                                                 <Lock className="h-3 w-3" />
-                                                                Módulo apagado
+                                                                {isSuperadmin
+                                                                    ? "Módulo apagado"
+                                                                    : isEmprendedorPlan
+                                                                        ? "Disponible en Plan Pro"
+                                                                        : "No habilitado"}
                                                             </Badge>
                                                         )}
                                                     </div>
