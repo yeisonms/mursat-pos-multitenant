@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette, Smartphone, KeyRound, BellRing, Volume2 } from "lucide-react";
+import { Loader2, Save, Sliders, ExternalLink, ImageIcon, Upload, Trash2, Palette, Smartphone, KeyRound, BellRing, Volume2, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { ChangePasswordDialog } from "@/components/admin/ChangePasswordDialog";
 import { resolveWaiterCallRoles } from "@/lib/waiterCalls";
@@ -406,159 +406,14 @@ export default function GeneralSettingsPage() {
         )}
       </div>
 
-      {/* Módulos activables: editables por Mursat Solutions; vista informativa para el cliente */}
-      {tenant && isSuperadmin && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-primary" />
-              Módulos y Modo de Operación
-            </CardTitle>
-            <CardDescription>
-              Activa o desactiva módulos según el rubro del negocio (Restaurante, Heladería o Tienda Retail con lector de código de barras).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="divide-y divide-border/60">
-              {MODULE_DESCRIPTIONS.map((item) => (
-                <div
-                  key={item.key}
-                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
-                >
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-semibold text-foreground">{item.title}</p>
-                    <p className="text-xs text-muted-foreground">{item.description}</p>
-                  </div>
-                  <Switch
-                    checked={Boolean(moduleDraft[item.key])}
-                    onCheckedChange={(checked) =>
-                      setModuleDraft((prev) => ({
-                        ...prev,
-                        [item.key]: checked,
-                        ...(item.key === "usa_creditos" && checked
-                          ? { usa_clientes: true }
-                          : {}),
-                      }))
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-
-            {publicUrl && moduleDraft.usa_pedidos_web && (
-              <div className="rounded-xl bg-secondary/40 px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="text-muted-foreground truncate">
-                  Tienda pública activa: <strong className="text-foreground font-mono">{publicUrl}</strong>
-                </span>
-                <a
-                  href={publicUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-primary font-semibold shrink-0 hover:underline"
-                >
-                  Abrir <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            )}
-
-            <Button onClick={handleSaveModules} disabled={savingModules} className="gap-2">
-              {savingModules ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Save className="h-4 w-4" />
-              )}
-              Guardar Módulos
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Alertas de Llamado a Mesero (App Comensal V2.0) */}
-      {tenant && modules.usa_mesas && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <BellRing className="h-5 w-5 text-primary" />
-              Alertas de Llamado a Mesero (App Comensal)
-            </CardTitle>
-            <CardDescription>
-              Elige qué roles recibirán la alerta visual y el sonido diferenciado cuando un comensal pulse &quot;Llamar al mesero&quot; desde el QR de su mesa.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
-                <div>
-                  <Label htmlFor="wc-mesero" className="font-semibold">
-                    Meseros
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Reciben sonido y tarjeta flotante en sus celulares/tablets para atender la mesa.
-                  </p>
-                </div>
-                <Switch
-                  id="wc-mesero"
-                  checked={waiterCallRoles.mesero}
-                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, mesero: v }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
-                <div>
-                  <Label htmlFor="wc-admin" className="font-semibold">
-                    Administradores / Subadministradores
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Supervisan y pueden atender llamados desde cualquier pantalla del sistema.
-                  </p>
-                </div>
-                <Switch
-                  id="wc-admin"
-                  checked={waiterCallRoles.admin}
-                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, admin: v }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
-                <div>
-                  <Label htmlFor="wc-cajero" className="font-semibold">
-                    Cajeros
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Actívalo si la caja también apoya la atención de mesas.
-                  </p>
-                </div>
-                <Switch
-                  id="wc-cajero"
-                  checked={waiterCallRoles.cajero}
-                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, cajero: v }))}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button onClick={handleSaveWaiterCallRoles} disabled={savingWaiterRoles} className="gap-2">
-                {savingWaiterRoles ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                Guardar preferencias
-              </Button>
-              <Button type="button" variant="outline" onClick={handleTestWaiterSound} className="gap-2">
-                <Volume2 className="h-4 w-4" />
-                Probar sonido
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Identidad Visual y Logo Propio */}
+      {/* 1. Identidad Visual y Logo Propio */}
       {tenant && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0">
+                1
+              </span>
               <Palette className="h-5 w-5 text-primary" />
               Identidad Visual y Logo del Negocio
             </CardTitle>
@@ -664,92 +519,16 @@ export default function GeneralSettingsPage() {
         </Card>
       )}
 
-      {/* Integración transferYA (Merchant ID independiente por negocio) */}
-      {tenant && (
-        <Card className="border-violet-200/80">
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Smartphone className="h-5 w-5 text-violet-600" />
-                Integración transferYA (Conciliación de Transferencias)
-              </CardTitle>
-              <Badge
-                variant={tenant.transferya_merchant_id ? "default" : "secondary"}
-                className="text-xs"
-              >
-                {tenant.transferya_merchant_id ? "Conectado" : "Sin vincular"}
-              </Badge>
-            </div>
-            <CardDescription>
-              Vincula el <strong>Merchant ID</strong> propio de <strong>{tenant.name}</strong> en transferYA para cruzar únicamente las notificaciones bancarias de este negocio en <em>Ventas → Arqueos</em>.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="transferya_merchant_id">Merchant ID de transferYA (UUID)</Label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  id="transferya_merchant_id"
-                  value={transferyaMerchantId}
-                  onChange={(e) => setTransferyaMerchantId(e.target.value)}
-                  placeholder="Ej: 7ba727b7-5f0a-402c-ad47-e020a259e0c3"
-                  className="font-mono text-xs"
-                />
-                <Button
-                  type="button"
-                  onClick={handleSaveMerchantId}
-                  disabled={savingMerchantId}
-                  className="gap-2 shrink-0"
-                >
-                  {savingMerchantId ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  Guardar Merchant ID
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Aislamiento garantizado: cada comercio solo consulta dispositivos y pagos de su propio Merchant ID.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Seguridad y Contraseña */}
+      {/* 2. Datos del Ticket / Factura */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-primary" />
-            Seguridad de Acceso
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0">
+              2
+            </span>
+            <Receipt className="h-5 w-5 text-primary" />
+            Datos del Ticket / Factura
           </CardTitle>
-          <CardDescription>
-            Cambia tu contraseña actual o restablece claves de cajeros/vendedores desde Configuración → Equipo.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setChangePasswordOpen(true)}
-            className="gap-2"
-          >
-            <KeyRound className="h-4 w-4" />
-            Cambiar Mi Contraseña
-          </Button>
-        </CardContent>
-      </Card>
-
-      <ChangePasswordDialog
-        open={changePasswordOpen}
-        onOpenChange={setChangePasswordOpen}
-      />
-
-      {/* Datos del Ticket / Factura */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Datos del Ticket / Factura</CardTitle>
           <CardDescription>
             Estos datos se imprimirán en los recibos de caja, controles de mesa y pre-cuentas.
           </CardDescription>
@@ -849,6 +628,242 @@ export default function GeneralSettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {/* 3. Seguridad de Acceso */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0">
+              3
+            </span>
+            <KeyRound className="h-5 w-5 text-primary" />
+            Seguridad de Acceso
+          </CardTitle>
+          <CardDescription>
+            Cambia tu contraseña actual o restablece claves de cajeros/vendedores desde Configuración → Equipo.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setChangePasswordOpen(true)}
+            className="gap-2"
+          >
+            <KeyRound className="h-4 w-4" />
+            Cambiar Mi Contraseña
+          </Button>
+        </CardContent>
+      </Card>
+
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+      />
+
+      {/* 4. Alertas de Llamado a Mesero (App Comensal V2.0) */}
+      {tenant && modules.usa_mesas && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold shrink-0">
+                4
+              </span>
+              <BellRing className="h-5 w-5 text-primary" />
+              Alertas de Llamado a Mesero (App Comensal)
+            </CardTitle>
+            <CardDescription>
+              Elige qué roles recibirán la alerta visual y el sonido diferenciado cuando un comensal pulse &quot;Llamar al mesero&quot; desde el QR de su mesa.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-mesero" className="font-semibold">
+                    Meseros
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Reciben sonido y tarjeta flotante en sus celulares/tablets para atender la mesa.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-mesero"
+                  checked={waiterCallRoles.mesero}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, mesero: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-admin" className="font-semibold">
+                    Administradores / Subadministradores
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Supervisan y pueden atender llamados desde cualquier pantalla del sistema.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-admin"
+                  checked={waiterCallRoles.admin}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, admin: v }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-3">
+                <div>
+                  <Label htmlFor="wc-cajero" className="font-semibold">
+                    Cajeros
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Actívalo si la caja también apoya la atención de mesas.
+                  </p>
+                </div>
+                <Switch
+                  id="wc-cajero"
+                  checked={waiterCallRoles.cajero}
+                  onCheckedChange={(v) => setWaiterCallRoles((prev) => ({ ...prev, cajero: v }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button onClick={handleSaveWaiterCallRoles} disabled={savingWaiterRoles} className="gap-2">
+                {savingWaiterRoles ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Guardar preferencias
+              </Button>
+              <Button type="button" variant="outline" onClick={handleTestWaiterSound} className="gap-2">
+                <Volume2 className="h-4 w-4" />
+                Probar sonido
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Integración transferYA (Merchant ID independiente por negocio) */}
+      {tenant && (
+        <Card className="border-violet-200/80">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Smartphone className="h-5 w-5 text-violet-600" />
+                Integración transferYA (Conciliación de Transferencias)
+              </CardTitle>
+              <Badge
+                variant={tenant.transferya_merchant_id ? "default" : "secondary"}
+                className="text-xs"
+              >
+                {tenant.transferya_merchant_id ? "Conectado" : "Sin vincular"}
+              </Badge>
+            </div>
+            <CardDescription>
+              Vincula el <strong>Merchant ID</strong> propio de <strong>{tenant.name}</strong> en transferYA para cruzar únicamente las notificaciones bancarias de este negocio en <em>Ventas → Arqueos</em>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="transferya_merchant_id">Merchant ID de transferYA (UUID)</Label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  id="transferya_merchant_id"
+                  value={transferyaMerchantId}
+                  onChange={(e) => setTransferyaMerchantId(e.target.value)}
+                  placeholder="Ej: 7ba727b7-5f0a-402c-ad47-e020a259e0c3"
+                  className="font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  onClick={handleSaveMerchantId}
+                  disabled={savingMerchantId}
+                  className="gap-2 shrink-0"
+                >
+                  {savingMerchantId ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Guardar Merchant ID
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Aislamiento garantizado: cada comercio solo consulta dispositivos y pagos de su propio Merchant ID.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Módulos activables: editables por Mursat Solutions; vista informativa para el cliente */}
+      {tenant && isSuperadmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Sliders className="h-5 w-5 text-primary" />
+              Módulos y Modo de Operación
+            </CardTitle>
+            <CardDescription>
+              Activa o desactiva módulos según el rubro del negocio (Restaurante, Heladería o Tienda Retail con lector de código de barras).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="divide-y divide-border/60">
+              {MODULE_DESCRIPTIONS.map((item) => (
+                <div
+                  key={item.key}
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-foreground">{item.title}</p>
+                    <p className="text-xs text-muted-foreground">{item.description}</p>
+                  </div>
+                  <Switch
+                    checked={Boolean(moduleDraft[item.key])}
+                    onCheckedChange={(checked) =>
+                      setModuleDraft((prev) => ({
+                        ...prev,
+                        [item.key]: checked,
+                        ...(item.key === "usa_creditos" && checked
+                          ? { usa_clientes: true }
+                          : {}),
+                      }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+
+            {publicUrl && moduleDraft.usa_pedidos_web && (
+              <div className="rounded-xl bg-secondary/40 px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground truncate">
+                  Tienda pública activa: <strong className="text-foreground font-mono">{publicUrl}</strong>
+                </span>
+                <a
+                  href={publicUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-primary font-semibold shrink-0 hover:underline"
+                >
+                  Abrir <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
+            <Button onClick={handleSaveModules} disabled={savingModules} className="gap-2">
+              {savingModules ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Guardar Módulos
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
