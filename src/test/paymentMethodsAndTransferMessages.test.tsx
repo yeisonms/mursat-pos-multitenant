@@ -169,14 +169,14 @@ describe("TransferReconciliationDialog — mensajes cliente vs. Superadmin", () 
     vi.unstubAllGlobals();
   });
 
-  it("cliente con MISSING_TENANT_MERCHANT_ID ve Configuración → General sin rutas de /superadmin", async () => {
+  it("cliente con MISSING_TENANT_MERCHANT_ID ve aviso de vinculación con soporte técnico sin rutas de /superadmin ni Merchant ID", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: false,
         status: 400,
         json: async () => ({
-          error: "Falta configurar el Merchant ID.",
+          error: "Cuenta sin vincular.",
           code: "MISSING_TENANT_MERCHANT_ID",
         }),
       })
@@ -186,10 +186,11 @@ describe("TransferReconciliationDialog — mensajes cliente vs. Superadmin", () 
       <TransferReconciliationDialog open onOpenChange={vi.fn()} defaultShiftDate="2026-12-25" />
     );
 
-    expect(await screen.findByText(/Integración transferYA/i)).toBeInTheDocument();
-    expect(screen.getByText(/Configuración → General/i)).toBeInTheDocument();
+    expect(await screen.findByText(/aún no está vinculada/i)).toBeInTheDocument();
+    expect(screen.getByText(/soporte técnico/i)).toBeInTheDocument();
     expect(screen.queryByText(/\/superadmin/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Módulos y Tema/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Merchant ID/i)).not.toBeInTheDocument();
   });
 
   it("cliente con MISSING_TRANSFERYA_CONFIG no ve nombres de variables de entorno", async () => {

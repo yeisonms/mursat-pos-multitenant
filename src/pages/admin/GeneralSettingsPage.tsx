@@ -746,7 +746,7 @@ export default function GeneralSettingsPage() {
       )}
 
       {/* Integración transferYA (Merchant ID independiente por negocio) */}
-      {tenant && (
+      {tenant && isSuperadmin && (
         <Card className="border-violet-200/80">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -754,12 +754,20 @@ export default function GeneralSettingsPage() {
                 <Smartphone className="h-5 w-5 text-violet-600" />
                 Integración transferYA (Conciliación de Transferencias)
               </CardTitle>
-              <Badge
-                variant={tenant.transferya_merchant_id ? "default" : "secondary"}
-                className="text-xs"
-              >
-                {tenant.transferya_merchant_id ? "Conectado" : "Sin vincular"}
-              </Badge>
+              <div className="flex items-center gap-1.5">
+                <Badge
+                  variant="outline"
+                  className="text-[11px] border-violet-300 bg-violet-50 text-violet-800"
+                >
+                  Solo Superadmin
+                </Badge>
+                <Badge
+                  variant={tenant.transferya_merchant_id ? "default" : "secondary"}
+                  className="text-xs"
+                >
+                  {tenant.transferya_merchant_id ? "Conectado" : "Sin vincular"}
+                </Badge>
+              </div>
             </div>
             <CardDescription>
               Vincula el <strong>Merchant ID</strong> propio de <strong>{tenant.name}</strong> en transferYA para cruzar únicamente las notificaciones bancarias de este negocio en <em>Ventas → Arqueos</em>.

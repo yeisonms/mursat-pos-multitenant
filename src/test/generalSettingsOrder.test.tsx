@@ -114,20 +114,22 @@ describe("GeneralSettingsPage — orden de secciones", () => {
     };
   });
 
-  it("cliente con mesas ve las secciones 1→2→3→4 y luego transferYA, sin módulos de superadmin", () => {
+  it("cliente con mesas ve las secciones 1→2→3→4, sin transferYA ni módulos de superadmin", () => {
     renderPage();
 
     const s1 = screen.getByText("Identidad Visual y Logo del Negocio");
     const s2 = screen.getByText("Datos del Ticket / Factura");
     const s3 = screen.getByText("Seguridad de Acceso");
     const s4 = screen.getByText("Alertas de Llamado a Mesero (App Comensal)");
-    const transferYa = screen.getByText("Integración transferYA (Conciliación de Transferencias)");
 
-    expectInOrder([s1, s2, s3, s4, transferYa]);
+    expectInOrder([s1, s2, s3, s4]);
+    expect(
+      screen.queryByText("Integración transferYA (Conciliación de Transferencias)")
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Módulos y Modo de Operación")).not.toBeInTheDocument();
   });
 
-  it("cliente retail sin mesas oculta Alertas de Llamado a Mesero y conserva el orden 1→2→3", () => {
+  it("cliente retail sin mesas oculta Alertas de Llamado a Mesero y transferYA, y conserva el orden 1→2→3", () => {
     mockModules = { ...DEFAULT_TENANT_MODULES, usa_mesas: false };
     mockTenant = { ...mockTenant, business_type: "retail", active_modules: mockModules };
 
@@ -136,15 +138,17 @@ describe("GeneralSettingsPage — orden de secciones", () => {
     const s1 = screen.getByText("Identidad Visual y Logo del Negocio");
     const s2 = screen.getByText("Datos del Ticket / Factura");
     const s3 = screen.getByText("Seguridad de Acceso");
-    const transferYa = screen.getByText("Integración transferYA (Conciliación de Transferencias)");
 
-    expectInOrder([s1, s2, s3, transferYa]);
+    expectInOrder([s1, s2, s3]);
     expect(
       screen.queryByText("Alertas de Llamado a Mesero (App Comensal)")
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Integración transferYA (Conciliación de Transferencias)")
+    ).not.toBeInTheDocument();
   });
 
-  it("superadmin ve Módulos y Modo de Operación después de Integración transferYA", () => {
+  it("superadmin ve Integración transferYA (con badge Solo Superadmin) y Módulos y Modo de Operación al final", () => {
     mockIsSuperadmin = true;
 
     renderPage();
@@ -157,6 +161,7 @@ describe("GeneralSettingsPage — orden de secciones", () => {
     const modulos = screen.getByText("Módulos y Modo de Operación");
 
     expectInOrder([s1, s2, s3, s4, transferYa, modulos]);
+    expect(screen.getByText("Solo Superadmin")).toBeInTheDocument();
   });
 
   it("permite guardar datos fiscales invocando update con los datos del formulario", () => {

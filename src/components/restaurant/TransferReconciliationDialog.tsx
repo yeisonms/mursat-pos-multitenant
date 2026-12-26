@@ -442,7 +442,7 @@ export function TransferReconciliationDialog({
                       </>
                     ) : (
                       <>
-                        Ve a <strong>Configuración → General</strong> y pega el <strong>Merchant ID</strong> de transferYA de <strong>{tenant?.name || "tu negocio"}</strong> en la sección <strong>Integración transferYA</strong>.
+                        La cuenta de transferYA de <strong>{tenant?.name || "tu negocio"}</strong> aún no está vinculada. Comunícate con soporte técnico para completar la vinculación.
                       </>
                     )}
                   </div>
